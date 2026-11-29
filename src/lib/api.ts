@@ -1,0 +1,114 @@
+"use client";
+
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import type {
+  BoardSession,
+  DataHealth,
+  DecisionPackage,
+  DriverNode,
+  KpiTile,
+  LedgerEntry,
+  Lever,
+  QueueItem,
+  RiskFlag,
+  AgentId,
+} from "./types";
+import type { simulateScenario as simulate } from "@/server/quant/scenario";
+
+/** Swap to the FastAPI core-api by setting NEXT_PUBLIC_API_BASE, e.g. https://api.example.com */
+export const API_BASE = process.env.NEXT_PUBLIC_API_BASE ?? "/api";
+
+export class ApiError extends Error {
+  constructor(public status: number, message: string) {
+    super(message);
+  }
+}
+
+async function request<T>(path: string, init?: RequestInit & { idempotencyKey?: string }): Promise<T> {
+  const headers: Record<string, string> = { "Content-Type": "application/json" };
+  if (init?.idempotencyKey) headers["Idempotency-Key"] = init.idempotencyKey;
+  const res = await fetch(`${API_BASE}/v1${path}`, { ...init, headers: { ...headers, ...(init?.headers as object) } });
+  if (!res.ok) throw new ApiError(res.status, `${res.status} ${res.statusText}`);
+  return res.json() as Promise<T>;
+}
+
+const post = <T,>(path: string, body: unknown, idempotencyKey?: string) =>
+  request<T>(path, { method: "POST", body: JSON.stringify(body), idempotencyKey });
+
+export type SimResult = ReturnType<typeof simulate>;
+
+// ---- queries ---------------------------------------------------------------
+
+export const useKpis = () =>
+  useQuery({ queryKey: ["kpis"], queryFn: () => request<{ snapshot_version: string; kpis: KpiTile[]; risk_flags: RiskFlag[] }>("/kpis") });
+
+export const useDriverTree = () =>
+  useQuery({ queryKey: ["driver-tree"], queryFn: () => request<{ root: DriverNode; snapshot_version: string }>("/driver-tree") });
+
+export const useAlerts = () => useQuery({ queryKey: ["alerts"], queryFn: () => request<{ items: QueueItem[] }>("/alerts") });
+
+export const useLevers = () => useQuery({ queryKey: ["levers"], queryFn: () => request<{ levers: Lever[] }>("/levers") });
+
+export const useDataHealth = () => useQuery({ queryKey: ["data-health"], queryFn: () => request<DataHealth>("/data-health") });
+
+export const useLedger = () =>
+  useQuery({ queryKey: ["ledger"], queryFn: () => request<{ entries: LedgerEntry[]; subscription_monthly: number }>("/decisions") });
+
+export const useSessions = () =>
+  useQuery({ queryKey: ["sessions"], queryFn: () => request<{ sessions: BoardSession[] }>("/board-sessions") });
+
+export const useSession = (id: string) =>
+  useQuery({ queryKey: ["session", id], queryFn: () => request<BoardSession>(`/board-sessions/${id}`) });
+
+export const usePackage = (id: string | undefined, enabled = true) =>
+  useQuery({
+    queryKey: ["package", id],
+    queryFn: () => request<DecisionPackage>(`/decision-packages/${id}`),
+    enabled: !!id && enabled,
+  });
+
+// ---- mutations -------------------------------------------------------------
+
+export function useCreateSession() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: { question: string; horizon_months: number; depth: "standard" | "deep"; participants: AgentId[] }) =>
+      // Idempotent on question text within a window (§13.4): a double click can't start two sessions.
+      post<BoardSession>("/board-sessions", { ...body, objective_override: null }, `${body.question}:${Math.floor(Date.now() / 600_000)}`),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["sessions"] }),
+  });
+}
+
+export function useOverrideAssumption(packageId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: { assumption_id?: string; value?: number; reset?: boolean }) =>
+      post<DecisionPackage>(`/decision-packages/${packageId}/assumptions`, body),
+    onSuccess: (pkg) => qc.setQueryData(["package", packageId], pkg),
+  });
+}
+
+export function useCommitDecision(packageId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: { option_id: string; approver: string; planned_start: string }) =>
+      post<LedgerEntry>(`/decisions/${packageId}/commit`, body, `commit:${packageId}:${body.option_id}`),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["ledger"] }),
+  });
+}
+
+export const simulateScenario = (levers: Record<string, number>) => post<SimResult>("/scenarios/simulate", { levers });
+
+export const askAgent = (agent: AgentId, question: string) =>
+  post<{ agent: AgentId; answer: string; snapshot_version: string; citations: string[]; mode: "live" | "scripted"; model?: string }>(`/agents/${agent}/ask`, { question });
+
+export const uploadFile = (name: string) =>
+  post<{
+    job_id: string;
+    file: string;
+    sheet: string;
+    rows: number;
+    mapping: { source: string; sample: string; target: string; confidence: number }[];
+  }>("/ingest/files", { name });
+
+export const saveOnboarding = (answers: unknown) => post<{ ok: boolean }>("/onboarding/current/answers", answers);

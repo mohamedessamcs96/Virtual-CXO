@@ -1,9 +1,8 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  /* config options here */
-  cacheComponents: true,
-  partialPrefetching: true,
+  // HiGHS ships a WASM binary loaded from node_modules at runtime.
+  serverExternalPackages: ["highs"],
   turbopack: {
     rules: {
       "*.css": {

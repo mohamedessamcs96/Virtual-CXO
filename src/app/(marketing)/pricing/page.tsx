@@ -1,0 +1,122 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { Check, Minus } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
+
+export const metadata: Metadata = {
+  title: "Pricing",
+  description: "Plans priced by company revenue band. One primary user, a whole executive board.",
+};
+
+const PLANS = [
+  {
+    name: "Starter",
+    band: "Annual revenue EGP 10M to 50M",
+    price: "25,000",
+    blurb: "For owner-managed companies getting their first board.",
+    cta: "Book a demo",
+    features: ["Core board: Chair, CFO, CMO, CSO, Quant, Challenger", "Budget & spend allocation decisions", "Standard-depth sessions", "Excel & CSV intake with mapping assistant", "Decision ledger", "Email support"],
+  },
+  {
+    name: "Growth",
+    band: "Annual revenue EGP 50M to 150M",
+    price: "45,000",
+    blurb: "The full board for companies scaling past one founder's bandwidth.",
+    cta: "Book a demo",
+    featured: true,
+    features: ["Everything in Starter", "Full roster incl. COO, CHRO, Risk", "Deep sessions with two debate rounds", "Scenario Lab and trade-off frontier", "System-raised decisions from monitoring rules", "Onboarding with a decision analyst"],
+  },
+  {
+    name: "Scale",
+    band: "Annual revenue EGP 150M to 500M",
+    price: "80,000",
+    blurb: "For multi-team companies with a part-time CFO and investors to answer to.",
+    cta: "Talk to us",
+    features: ["Everything in Growth", "Accounting & ads connectors (as released)", "Multiple approvers and roles", "Quarterly model calibration review", "Data residency options", "Priority support"],
+  },
+];
+
+const COMPARE: [string, boolean | string, boolean | string, boolean | string][] = [
+  ["Board sessions per month", "20", "60", "Unlimited fair use"],
+  ["Every number traced to source", true, true, true],
+  ["Monte Carlo ranges & reversal triggers", true, true, true],
+  ["Edit assumptions and re-solve live", true, true, true],
+  ["Trade-off frontier", false, true, true],
+  ["Ask any single agent", true, true, true],
+  ["Benchmark priors (opt-in pool)", false, true, true],
+  ["Connectors", false, false, true],
+];
+
+export default function PricingPage() {
+  return (
+    <div className="mx-auto max-w-6xl px-4 py-16 sm:px-6 sm:py-20">
+      <div className="mx-auto mb-14 max-w-2xl space-y-3 text-center">
+        <p className="text-sm font-semibold text-primary">Pricing</p>
+        <h1 className="text-4xl font-semibold tracking-tight">Priced by company size, not seats</h1>
+        <p className="text-lg text-muted-foreground">A board serves one primary user, so per-seat pricing makes no sense. Pick the band that matches your revenue. Prices are per month, billed annually.</p>
+      </div>
+
+      <div className="grid gap-6 lg:grid-cols-3">
+        {PLANS.map((p) => (
+          <div key={p.name} className={cn("relative flex flex-col rounded-2xl border bg-card p-7", p.featured && "border-primary shadow-lg shadow-primary/10")}>
+            {p.featured ? <span className="absolute -top-3 left-7 rounded-full bg-primary px-3 py-0.5 text-xs font-semibold text-primary-foreground">Most chosen</span> : null}
+            <p className="text-lg font-semibold">{p.name}</p>
+            <p className="text-sm text-muted-foreground">{p.band}</p>
+            <p className="mt-5 flex items-baseline gap-1.5">
+              <span className="text-sm text-muted-foreground">EGP</span>
+              <span className="num text-4xl font-semibold tracking-tight">{p.price}</span>
+              <span className="text-sm text-muted-foreground">/ month</span>
+            </p>
+            <p className="mt-3 text-sm text-muted-foreground">{p.blurb}</p>
+            <Button className="mt-6" variant={p.featured ? "primary" : "secondary"} asChild>
+              <Link href="/book-demo">{p.cta}</Link>
+            </Button>
+            <ul className="mt-7 space-y-2.5 text-sm">
+              {p.features.map((f) => (
+                <li key={f} className="flex gap-2.5">
+                  <Check className="mt-0.5 size-4 shrink-0 text-success" aria-hidden />
+                  {f}
+                </li>
+              ))}
+            </ul>
+          </div>
+        ))}
+      </div>
+
+      <div className="mt-16 overflow-x-auto rounded-2xl border bg-card">
+        <table className="w-full min-w-[640px] text-left text-sm">
+          <caption className="sr-only">Plan comparison</caption>
+          <thead>
+            <tr className="border-b">
+              <th scope="col" className="px-6 py-4 font-semibold">Compare plans</th>
+              {PLANS.map((p) => (
+                <th key={p.name} scope="col" className="px-6 py-4 font-semibold">
+                  {p.name}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody className="divide-y">
+            {COMPARE.map(([label, ...vals]) => (
+              <tr key={label}>
+                <th scope="row" className="px-6 py-3.5 font-normal text-muted-foreground">
+                  {label}
+                </th>
+                {vals.map((v, i) => (
+                  <td key={i} className="px-6 py-3.5">
+                    {v === true ? <Check className="size-4 text-success" aria-label="Included" /> : v === false ? <Minus className="size-4 text-muted-foreground/50" aria-label="Not included" /> : <span className="num">{v}</span>}
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+
+      <div className="mt-12 rounded-2xl border bg-muted/40 p-6 text-sm text-muted-foreground">
+        <span className="font-medium text-foreground">Value-linked option for design partners.</span> We also offer a lower base fee plus a share of value measured in your decision ledger. Ask about it on the demo.
+      </div>
+    </div>
+  );
+}

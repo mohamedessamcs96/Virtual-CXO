@@ -1,0 +1,426 @@
+/**
+ * Board session state machine (spec §8). Phases and transitions are code; agents fill
+ * schema-validated slots. Domain proposals run in parallel and in isolation.
+ */
+import type { AgentId, Assumption, DecisionPackage, Provenance, SessionEventType, SessionPhase, Tier } from "@/lib/types";
+import { fmtMoney } from "@/lib/utils";
+import { TENANT } from "@/lib/mock/data";
+import { resolveAssumptions } from "../quant/model";
+import { quantify, type OptionSpec, type ParamDispute, type QuantResult } from "../quant/quantify";
+import type { ExtraConstraint } from "../quant/milp";
+import { sessions, type SessionRecord } from "../store";
+import { AGENT_PHASE_EFFORT, runAgent } from "./runtime";
+import { assumptionFacts, briefingDigest, metricFacts, structuralFacts } from "./briefing";
+import { checkGroundedness, groundedToString, type Fact } from "./groundedness";
+import { ArbitrationSchema, ChallengeSchema, DebateSchema, FrameSchema, OWNERSHIP, ProposalSchema, SCRIPTED, systemPrompt, type Arbitration, type Challenge } from "./agents";
+import { llmEnabled, MODEL } from "./llm";
+
+type Emit = (type: SessionEventType, phase: SessionPhase, payload: Record<string, unknown>) => void;
+
+export type QuantInputs = {
+  options: OptionSpec[];
+  constraints: ExtraConstraint[];
+  widen: ParamDispute[];
+  challenge: Challenge;
+  arbitration: Arbitration;
+  notes: string[];
+  constraints_added: string[];
+  omissions: string[];
+};
+
+const CONSTRAINT_LABEL: Record<ExtraConstraint["kind"], (v: number) => string> = {
+  cap_total_spend_increase: (v) => `total monthly spend increase ≤ ${fmtMoney(v * 1000)}`,
+  max_new_hires: (v) => `new sales hires ≤ ${v}`,
+  min_meta_spend: (v) => `Meta spend ≥ ${fmtMoney(v * 1000)}/mo`,
+  protect_cash_end: (v) => `cash at month 12 ≥ ${fmtMoney(v * 1000)}`,
+  objective_floor: (v) => `objective ≥ ${v}`,
+};
+
+function toConstraint(c: { kind: string; value: number }): ExtraConstraint | null {
+  if (c.kind === "cap_total_spend_increase" || c.kind === "min_meta_spend") return { kind: c.kind, value: Math.max(0, c.value) / 1000 };
+  if (c.kind === "max_new_hires") return { kind: "max_new_hires", value: Math.max(0, Math.round(c.value)) };
+  return null;
+}
+
+// ---------------------------------------------------------------------------
+// Facts registry and results table
+// ---------------------------------------------------------------------------
+
+function quantFacts(q: QuantResult): Fact[] {
+  const facts: Fact[] = [];
+  for (const o of q.options) {
+    const e = (v: number, kind: Fact["kind"], prov: Provenance) => facts.push({ value: v, kind, prov });
+    e(o.uplift.p50, "money", o.uplift.prov);
+    e(o.uplift.p10, "money", { ...o.uplift.prov, label: `${o.uplift.prov.label} (P10)` });
+    e(o.uplift.p90, "money", { ...o.uplift.prov, label: `${o.uplift.prov.label} (P90)` });
+    e(o.runway_delta.p50, "months", o.runway_delta.prov);
+    if (o.roi) e(o.roi.p50, "ratio", o.roi.prov);
+    e(Math.round(o.p_positive * 100), "pct", { kind: "simulation", ref: `${q.program_id}.${o.option_id}.p_positive`, label: `Chance ${o.title} beats today's plan` });
+    e(o.incremental_cost, "money", { kind: "derived", ref: `${q.program_id}.${o.option_id}.cost`, label: "Incremental 12-month cost" });
+    for (const [ch, x] of Object.entries(o.plan.spend)) e(x * 1000, "money", { kind: "solver", ref: `${q.program_id}.${o.option_id}.spend.${ch}`, label: `${ch} spend per month in this plan` });
+    o.levers.forEach((l) => {
+      const m = l.delta.match(/([\d.]+)([KM])/);
+      if (m) e(Number(m[1]) * (m[2] === "M" ? 1e6 : 1e3), "money", { kind: "solver", ref: `${q.program_id}.${o.option_id}.${l.lever_id}`, label: `${l.label} change` });
+    });
+    e(o.plan.hires, "count", { kind: "solver", ref: `${q.program_id}.${o.option_id}.hires`, label: "New sales hires in this plan" });
+  }
+  for (const f of q.frontier) {
+    facts.push({ value: f.profit, kind: "money", prov: { kind: "solver", ref: `${q.program_id}.frontier.${f.name}`, label: `${f.name}: 12-month profit` } });
+    facts.push({ value: Math.round(f.growth_pct), kind: "pct", prov: { kind: "solver", ref: `${q.program_id}.frontier.${f.name}.growth`, label: `${f.name}: revenue growth` } });
+    facts.push({ value: f.runway_months, kind: "months", prov: { kind: "solver", ref: `${q.program_id}.frontier.${f.name}.runway`, label: `${f.name}: runway at month 12` } });
+  }
+  facts.push({ value: q.solver.draws, kind: "count", prov: { kind: "derived", ref: `${q.program_id}.draws`, label: "Monte Carlo draws" } });
+  return facts;
+}
+
+function resultsTable(q: QuantResult) {
+  const k = (n: number) => fmtMoney(n, { sign: true });
+  return q.options
+    .map(
+      (o) =>
+        `- [${o.option_id}] ${o.title} | levers: ${o.levers.map((l) => `${l.label} ${l.delta}`).join(", ")} | 12m gross profit uplift: median ${k(o.uplift.p50)} (P10 ${k(o.uplift.p10)}, P90 ${k(o.uplift.p90)}) | chance it beats today's plan: ${Math.round(o.p_positive * 100)}% | ROI: ${o.roi ? `${o.roi.p50.toFixed(2)}×` : "n/a (no net new cost)"} | ${o.feasible ? "feasible" : "INFEASIBLE"}${o.solve.binding.length ? ` | binding: ${o.solve.binding.join(", ")}` : ""}`,
+    )
+    .join("\n");
+}
+
+// ---------------------------------------------------------------------------
+// Package
+// ---------------------------------------------------------------------------
+
+function computeTier(q: QuantResult, challenge: Challenge): { tier: Tier; reason: string } {
+  const feasible = q.options.filter((o) => o.feasible);
+  const lead = feasible[0];
+  if (!lead) return { tier: "needs_input", reason: "No option satisfies the hard constraints. The infeasible pair is reported on each option." };
+  if (lead.uplift.p50 <= 0) return { tier: "needs_input", reason: "No option is expected to beat today's plan under the current assumptions. Consider a small test first." };
+  const unresolved = challenge.findings.some((f) => f.material && !f.covered_by_reversal_trigger);
+  if (unresolved) return { tier: "needs_input", reason: "The Challenger raised a material objection that no reversal trigger covers." };
+  const second = feasible[1];
+  if (lead.p_positive < 0.8)
+    return { tier: "directional", reason: `The leading option beats today's plan in ${Math.round(lead.p_positive * 100)}% of simulations (Recommended requires 80%). Options are compared, not ranked.` };
+  if (second && (lead.uplift.p50 - second.uplift.p50) / lead.uplift.p50 < 0.04)
+    return { tier: "directional", reason: "The top two options are within 4% on expected profit. The choice depends on the trade-off, not the numbers." };
+  return {
+    tier: "recommended",
+    reason: `Quality gates passed · leading option beats today's plan in ${Math.round(lead.p_positive * 100)}% of ${q.solver.draws.toLocaleString()} simulations · no unresolved material objection.`,
+  };
+}
+
+export function buildPackage(rec: SessionRecord, q: QuantResult, inputs: QuantInputs, assumptions: Assumption[], rationaleText: string, llmStats: DecisionPackage["llm"]): DecisionPackage {
+  const s = rec.session;
+  const { tier, reason } = computeTier(q, inputs.challenge);
+  const feasible = q.options.filter((o) => o.feasible);
+  const lead = feasible[0] ?? q.options[0];
+  const facts = [...metricFacts(), ...assumptionFacts(assumptions), ...structuralFacts(s.horizon_months), ...quantFacts(q)];
+  const outbound = lead.plan.spend.outbound;
+  const meetingsTarget = Math.round(14 * Math.max(1, outbound / 60) * 0.85);
+  facts.push({ value: meetingsTarget, kind: "count", prov: { kind: "derived", ref: "trigger.meetings.outbound", label: "Meetings needed for the plan's outbound response" } });
+  const rationale = checkGroundedness(rationaleText, facts);
+  const failure = checkGroundedness(inputs.arbitration.failure_scenario, facts);
+
+  const recommendation =
+    tier === "recommended"
+      ? `${lead.title}: ${lead.levers.map((l) => `${l.label} ${l.delta}`).join(", ")}. Expected 12-month gross profit uplift of ${fmtMoney(lead.uplift.p50, { sign: true })}, with a ${Math.round(lead.p_positive * 100)}% chance of beating today's plan.`
+      : `No single ranked recommendation. ${lead.title} leads on expected profit, but the evidence is not strong enough to rank it.`;
+
+  const due = ["2026-12-05", "2026-12-08", "2026-12-12", "2027-01-09"];
+  const snap = TENANT.snapshot_version;
+  return {
+    id: `pkg-${s.id}`,
+    session_id: s.id,
+    question: s.question,
+    decision_class: "budget_allocation",
+    tier,
+    tier_reason: reason,
+    snapshot_version: snap,
+    program_id: q.program_id,
+    recommendation,
+    recommended_option_id: lead.option_id,
+    options: q.options.map((o, i) => ({
+      option_id: o.option_id,
+      title: o.title,
+      summary: o.summary,
+      proposed_by: o.proposed_by as AgentId[],
+      profit_impact: o.uplift,
+      roi: o.roi,
+      runway_delta: o.runway_delta,
+      levers: o.levers,
+      rank: i + 1,
+      feasible: o.feasible,
+      infeasible_reason: o.infeasible_reason,
+      p_positive: o.p_positive,
+      binding: o.solve.binding,
+    })),
+    frontier: q.frontier,
+    tradeoff_statement:
+      q.frontier.length === 3
+        ? `Balanced earns ${fmtMoney(q.frontier[1].profit, { sign: true })} over 12 months. Push Growth trades ${fmtMoney(Math.max(0, q.frontier[1].profit - q.frontier[2].profit))} of that profit for about ${Math.max(0, Math.round(q.frontier[2].growth_pct - q.frontier[1].growth_pct))} more points of revenue growth. Protect Cash adds no net spend or hires.`
+        : "Only one plan is feasible under the current constraints.",
+    assumptions,
+    failure_scenario: {
+      text: groundedToString(failure) || "Outbound cannot convert the extra budget into meetings.",
+      trigger: `Fewer than ${meetingsTarget} outbound meetings booked per month by end of February`,
+      prov: { kind: "derived", ref: "trigger.meetings.outbound", label: "Meetings needed for the plan's outbound response", detail: "Today's 14/month scaled by the plan's outbound spend, with a 15% margin" },
+    },
+    challenger: inputs.challenge.findings.map((f) => ({ kind: f.kind, text: groundedToString(checkGroundedness(f.text, facts)) || f.kind, resolved: !f.material || f.covered_by_reversal_trigger })),
+    steps: inputs.arbitration.steps.slice(0, 4).map((st, i) => ({ text: groundedToString(checkGroundedness(st.text, facts)) || st.text.replace(/\d/g, ""), owner: st.owner_role, due: due[i] })),
+    watch: [
+      { metric: "Outbound meetings booked / month", current: "14", trigger: `< ${meetingsTarget} by Feb 28 → revert outbound budget`, prov: { kind: "metric", ref: "meetings.channel.outbound", label: "Outbound meetings, Nov 2026", snapshot: snap } },
+      { metric: "Blended CAC", current: "EGP 8,420", trigger: "Up more than 25% over two months → reconvene the board", prov: { kind: "metric", ref: "cac.blended", label: "Blended CAC, Nov 2026", snapshot: snap } },
+      { metric: "Cash balance", current: "EGP 9.62M", trigger: "Any month within EGP 1M of the floor → freeze new hires", prov: { kind: "metric", ref: "cash_balance.month.2026-11", label: "Cash balance, Nov 2026", snapshot: snap } },
+    ],
+    omissions: inputs.omissions,
+    computed_at: new Date().toISOString(),
+    solver: q.solver,
+    rationale,
+    groundedness: {
+      numerals: rationale.numerals + failure.numerals,
+      resolved: rationale.resolved + failure.resolved,
+      stripped: [...rationale.stripped, ...failure.stripped],
+    },
+    llm: llmStats,
+    shadow_prices: feasible[0]?.solve.shadow,
+    tornado: q.tornado,
+    constraints_added: inputs.constraints_added,
+    qualitative_notes: inputs.notes,
+    program_object: q.program_object,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Session run
+// ---------------------------------------------------------------------------
+
+export async function runSession(id: string) {
+  // Claim synchronously so a second trigger (stream connect + after()) can't double-run.
+  if (sessions.isRunning(id)) return;
+  sessions.markRunning(id, true);
+  const rec = await sessions.get(id);
+  if (!rec || rec.session.status === "complete" || rec.session.status === "abstained") {
+    sessions.markRunning(id, false);
+    return;
+  }
+  rec.session.status = "running";
+  rec.events = [];
+  let seq = 0;
+  const emit: Emit = (type, phase, payload) => sessions.emit(id, { type, session_id: id, phase, seq: ++seq, payload });
+  const live = llmEnabled();
+  const stats = { calls: 0, input_tokens: 0, output_tokens: 0 };
+  const call = async <T,>(agent: AgentId, phase: SessionPhase, schema: Parameters<typeof runAgent>[0]["schema"], user: string, scripted: () => T): Promise<{ data: T; ok: boolean; error?: string }> => {
+    const r = await runAgent({ agent, system: systemPrompt(agent), user, schema, effort: AGENT_PHASE_EFFORT[phase], scripted, live });
+    stats.calls += r.usage ? 1 : 0;
+    stats.input_tokens += r.usage?.input_tokens ?? 0;
+    stats.output_tokens += r.usage?.output_tokens ?? 0;
+    return r as { data: T; ok: boolean; error?: string };
+  };
+
+  try {
+    const s = rec.session;
+    const assumptions = resolveAssumptions(rec.overrides);
+    const digest = briefingDigest(assumptions);
+    const facts = [...metricFacts(), ...assumptionFacts(assumptions), ...structuralFacts(s.horizon_months)];
+    const domain = s.participants.filter((p) => !["chair", "quant", "challenger"].includes(p));
+    const omissions: string[] = [];
+
+    emit("session.opened", "convene", { question: s.question, participants: ["chair", ...domain, "quant", "challenger"], depth: s.depth, snapshot_version: TENANT.snapshot_version, llm: live ? MODEL : "scripted" });
+
+    // 1. Convene and frame
+    emit("phase.changed", "convene", { status: "The Chair is framing the question" });
+    emit("agent.thinking", "convene", { agent: "chair", status: "Classifying the decision" });
+    const frame = await call("chair", "convene", FrameSchema, `CEO question: """${s.question}"""\nHorizon: ${s.horizon_months} months.\n\nBriefing:\n${digest}\n\nClassify the decision and frame it. Only budget_allocation and headcount decisions over channel spend and sales hiring can be quantified in this version; anything else needs missing_inputs.`, () => SCRIPTED.frame(s.question));
+    const fr = frame.data as ReturnType<typeof SCRIPTED.frame>;
+    emit("agent.position", "convene", { agent: "chair", stance: "frame", text: groundedToString(checkGroundedness(fr.framing, facts)), decision_class: fr.decision_class });
+
+    if (!["budget_allocation", "headcount"].includes(fr.decision_class)) {
+      emit("phase.changed", "quantification", { status: "The analyst is checking whether this can be quantified" });
+      emit("session.abstained", "quantification", {
+        agent: "quant",
+        reason: "insufficient_evidence",
+        text: `This is classified as ${fr.decision_class.replace("_", " ")}. The quantitative core has no identified model or data for it, so the board won't guess.`,
+        needs: fr.missing_inputs.length ? fr.missing_inputs : ["Data describing the decision's demand, costs and constraints"],
+      });
+      rec.session.status = "abstained";
+      await sessions.save(rec);
+      return;
+    }
+
+    // 2. State briefing (code)
+    emit("phase.changed", "briefing", { status: "Building the state briefing from the KPI snapshot" });
+    emit("agent.position", "briefing", {
+      agent: "system",
+      stance: "briefing",
+      text: `State briefing compiled by code from snapshot ${TENANT.snapshot_version}: ${digest.split("\n").length} lines, ${assumptions.length} open assumptions.`,
+      digest: ["Revenue 5.5% below plan in November", "Meta CAC +38% over two quarters", "Pipeline coverage 2.6× vs 3.0× target", "Cash EGP 9.62M · runway 7.4 months"],
+    });
+
+    // 3. Independent proposals, parallel and isolated
+    emit("phase.changed", "proposals", { status: `${domain.length} executives are drafting proposals independently. None can see the others.` });
+    domain.forEach((a) => emit("agent.thinking", "proposals", { agent: a, status: "Reviewing the briefing for its domain" }));
+    const proposals = await Promise.all(
+      domain.map(async (a) => {
+        const r = await call(a, "proposals", ProposalSchema, `CEO question: """${s.question}"""\n\nBriefing:\n${digest}\n\nGive your independent position.`, () => SCRIPTED.proposal(a));
+        return { agent: a, ...r };
+      }),
+    );
+    const options: OptionSpec[] = [];
+    const constraints: ExtraConstraint[] = [];
+    const constraintsAdded: string[] = [];
+    for (const p of proposals) {
+      const d = p.data as ReturnType<typeof SCRIPTED.proposal>;
+      if (!p.ok) omissions.push(`${p.agent.toUpperCase()} dropped from the session: ${p.error}`);
+      const owned = OWNERSHIP[p.agent] ?? [];
+      // Claims whose text has an ungrounded numeral are stripped (spec §7.3).
+      const claims = d.claims.filter((c) => checkGroundedness(c.text, facts).stripped.length === 0);
+      const stripped = d.claims.length - claims.length;
+      d.options.slice(0, 2).forEach((o, i) => {
+        const levers = o.levers.filter((l) => owned.includes(l.lever_id));
+        if (levers.length < o.levers.length) omissions.push(`${p.agent.toUpperCase()} proposed a lever it doesn't own; it was removed from "${o.title}".`);
+        if (!levers.length) return;
+        if (d.claims.length && stripped > d.claims.length / 3) {
+          omissions.push(`${p.agent.toUpperCase()} option "${o.title}" rejected: more than a third of its claims were unsupported.`);
+          return;
+        }
+        options.push({ option_id: `${p.agent}-${i + 1}`, title: o.title, summary: o.rationale, proposed_by: [p.agent], levers });
+      });
+      const c = d.constraint ? toConstraint(d.constraint) : null;
+      if (c) {
+        constraints.push(c);
+        constraintsAdded.push(`${p.agent.toUpperCase()}: ${CONSTRAINT_LABEL[c.kind](c.value)}`);
+      }
+      const position = checkGroundedness(d.position, facts);
+      emit("agent.position", "proposals", {
+        agent: p.agent,
+        stance: d.stance,
+        option: d.options[0]?.title ?? null,
+        text: groundedToString(position) || "(Position removed: it contained numbers the data does not support.)",
+        stripped: position.stripped.length,
+        claims: claims.map((c) => ({ text: c.text, ref: c.metric_ref })),
+        constraint: c ? { kind: "hard", expr: CONSTRAINT_LABEL[c.kind](c.value) } : null,
+      });
+    }
+
+    // 4. Quantification (code only)
+    emit("phase.changed", "quantification", { status: "The analyst is compiling every option into one mathematical program" });
+    emit("agent.thinking", "quantification", { agent: "quant", status: "Compiling the program object" });
+    let q = await quantify({ session_id: id, assumptions, options, constraints });
+    emit("program.compiled", "quantification", { program_id: q.program_id, class: "budget_allocation", variables: q.solver.variables, constraints: q.solver.constraints, horizon: `${s.horizon_months} periods · month` });
+    emit("solver.started", "quantification", { solver: q.solver.name, program_id: q.program_id });
+    const toLive = (qr: QuantResult, provisional: boolean) =>
+      qr.options.map((o) => ({ option_id: o.option_id, title: o.title, proposed_by: o.proposed_by, profit_impact: o.uplift, runway_delta: o.runway_delta, provisional, feasible: o.feasible }));
+    emit("solver.result", "quantification", { agent: "quant", gap_pct: q.solver.gap_pct, options: toLive(q, true) });
+    emit("simulation.result", "quantification", { draws: q.solver.draws, seed: q.solver.seed, runtime_ms: q.solver.runtime_ms, text: `Monte Carlo: ${q.solver.draws.toLocaleString()} paired draws over response curves, ramp and capacity priors.` });
+
+    // 5. Structured debate (one round at standard depth, two at deep)
+    const rounds = s.depth === "deep" ? 2 : 1;
+    const widen = new Set<ParamDispute>();
+    const notes: string[] = [];
+    for (let round = 1; round <= rounds; round++) {
+      emit("phase.changed", "debate", { status: `Structured debate: round ${round} of ${rounds}` });
+      const table = resultsTable(q);
+      const debate = await Promise.all(
+        domain.map(async (a) => ({ agent: a, ...(await call(a, "debate", DebateSchema, `CEO question: """${s.question}"""\n\nBriefing:\n${digest}\n\nQuantified options from the Quant Analyst:\n${table}\n\nRaise at most one objection in a machine-readable form, or none. Option ids: ${q.options.map((o) => o.option_id).join(", ")}.`, () => SCRIPTED.debate(a, q.options.map((o) => o.option_id)))) })),
+      );
+      let changed = false;
+      for (const d of debate) {
+        const obj = (d.data as ReturnType<typeof SCRIPTED.debate>).objection;
+        if (!obj) continue;
+        let resolution = "Recorded as a qualitative note. It does not change the recommendation.";
+        if (obj.form === "constraint" && obj.constraint) {
+          const c = toConstraint(obj.constraint);
+          if (c) {
+            constraints.push(c);
+            constraintsAdded.push(`${d.agent.toUpperCase()}: ${CONSTRAINT_LABEL[c.kind](c.value)}`);
+            resolution = `Added as a hard constraint (${CONSTRAINT_LABEL[c.kind](c.value)}) and the program was re-solved.`;
+            changed = true;
+          }
+        } else if (obj.form === "parameter" && obj.parameter) {
+          widen.add(obj.parameter);
+          resolution = "Both estimates now enter the Monte Carlo as a wider prior. The sensitivity output shows whether the dispute matters.";
+          changed = true;
+        } else if (obj.form === "missing_option" && obj.option) {
+          const owned = OWNERSHIP[d.agent] ?? [];
+          const levers = obj.option.levers.filter((l) => owned.includes(l.lever_id));
+          if (levers.length) {
+            options.push({ option_id: `${d.agent}-x${round}`, title: obj.option.title, summary: obj.option.rationale, proposed_by: [d.agent], levers });
+            resolution = "The option was added and quantified alongside the others.";
+            changed = true;
+          }
+        } else {
+          notes.push(`${d.agent.toUpperCase()}: ${groundedToString(checkGroundedness(obj.text, facts))}`);
+        }
+        emit("agent.objection", "debate", { agent: d.agent, to: obj.to_option_id, form: obj.form, text: groundedToString(checkGroundedness(obj.text, facts)), resolution });
+      }
+      if (changed) {
+        emit("phase.changed", "debate", { status: "Objections changed the program. The analyst is re-solving." });
+        emit("agent.thinking", "debate", { agent: "quant", status: "Re-solving with added constraints and wider priors" });
+        q = await quantify({ session_id: id, assumptions, options, constraints, widen: [...widen] });
+        emit("solver.result", "debate", { agent: "quant", gap_pct: q.solver.gap_pct, options: toLive(q, false) });
+      } else if (round === rounds) {
+        emit("solver.result", "debate", { agent: "quant", gap_pct: q.solver.gap_pct, options: toLive(q, false) });
+      }
+    }
+
+    // 6. Challenge
+    emit("phase.changed", "challenge", { status: "The Challenger is attacking the leading option" });
+    emit("agent.thinking", "challenge", { agent: "challenger", status: "Looking for the assumption that breaks the plan" });
+    const ch = await call("challenger", "challenge", ChallengeSchema, `CEO question: """${s.question}"""\n\nBriefing:\n${digest}\n\nQuantified options (ranked):\n${resultsTable(q)}\n\nAttack the leading option. One finding of each kind.`, () => SCRIPTED.challenge());
+    const challenge = ch.data as Challenge;
+    for (const f of challenge.findings) emit("challenger.finding", "challenge", { agent: "challenger", kind: f.kind, text: groundedToString(checkGroundedness(f.text, facts)), material: f.material });
+
+    // 7. Arbitration: code ranks, the Chair explains
+    emit("phase.changed", "arbitration", { status: "The Chair is arbitrating" });
+    emit("agent.thinking", "arbitration", { agent: "chair", status: "Explaining the result in business terms" });
+    const lead = q.options.find((o) => o.feasible) ?? q.options[0];
+    const arb = await call("chair", "arbitration", ArbitrationSchema, `CEO question: """${s.question}"""\n\nQuantified options, ranked by the solver (the ranking is final):\n${resultsTable(q)}\n\nThe recommended option is [${lead.option_id}] ${lead.title}.\nChallenger findings:\n${challenge.findings.map((f) => `- ${f.kind}: ${f.text}`).join("\n")}\n\nExplain the decision to the CEO. Copy any number exactly from the table above.`, () => SCRIPTED.arbitration());
+    const arbitration = arb.data as Arbitration;
+
+    const inputs: QuantInputs = { options, constraints, widen: [...widen], challenge, arbitration, notes, constraints_added: constraintsAdded, omissions };
+    const llmStats = { mode: live ? ("live" as const) : ("scripted" as const), model: live ? MODEL : undefined, ...stats, note: live ? undefined : "No ANTHROPIC_API_KEY set: agent text is scripted. Every number still comes from the real solver and simulation." };
+    const pkg = buildPackage(rec, q, inputs, assumptions, arbitration.rationale, llmStats);
+    emit("arbitration.result", "arbitration", { agent: "chair", recommended_option_id: pkg.recommended_option_id, tier: pkg.tier, text: groundedToString(pkg.rationale!) });
+
+    // 8. Package (groundedness gate)
+    emit("phase.changed", "package", { status: "Running the groundedness check on every numeral" });
+    rec.package = pkg;
+    rec.quant_inputs = inputs as unknown as Record<string, unknown>;
+    rec.session.status = "complete";
+    rec.session.package_id = pkg.id;
+    emit("package.ready", "package", { package_id: pkg.id, numerals: pkg.groundedness!.numerals, resolved: pkg.groundedness!.resolved, stripped: pkg.groundedness!.stripped.length, tier: pkg.tier });
+    await sessions.save(rec);
+  } catch (e) {
+    emit("error", "package", { message: `The session failed: ${e instanceof Error ? e.message : String(e)}` });
+    rec.session.status = "error";
+    await sessions.save(rec);
+  } finally {
+    sessions.markRunning(id, false);
+  }
+}
+
+/** Assumption edit: re-run quantification with stored agent inputs (spec §12.3). */
+export async function rerunWithOverrides(id: string, overrides: Record<string, number>) {
+  const rec = await sessions.get(id);
+  if (!rec?.quant_inputs || !rec.package) return null;
+  const inputs = rec.quant_inputs as unknown as QuantInputs;
+  rec.overrides = overrides;
+  const assumptions = resolveAssumptions(overrides);
+  const q = await quantify({ session_id: id, assumptions, options: inputs.options, constraints: inputs.constraints, widen: inputs.widen });
+  let rationale = inputs.arbitration.rationale;
+  let llmStats = rec.package.llm;
+  if (llmEnabled()) {
+    const lead = q.options.find((o) => o.feasible) ?? q.options[0];
+    const r = await runAgent({
+      agent: "chair",
+      system: systemPrompt("chair"),
+      user: `The CEO changed an assumption and the program was re-solved.\nQuantified options, ranked (final):\n${resultsTable(q)}\n\nRecommended: [${lead.option_id}] ${lead.title}.\nExplain the decision to the CEO. Copy any number exactly from the table above.`,
+      schema: ArbitrationSchema,
+      effort: "low",
+      scripted: () => SCRIPTED.arbitration(),
+      live: true,
+    });
+    rationale = (r.data as Arbitration).rationale;
+    if (llmStats && r.usage) llmStats = { ...llmStats, calls: llmStats.calls + 1, input_tokens: llmStats.input_tokens + r.usage.input_tokens, output_tokens: llmStats.output_tokens + r.usage.output_tokens };
+  }
+  const pkg = buildPackage(rec, q, inputs, assumptions, rationale, llmStats);
+  rec.package = pkg;
+  await sessions.save(rec);
+  return pkg;
+}

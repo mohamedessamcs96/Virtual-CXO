@@ -1,36 +1,40 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Virtual CXO Board
 
-## Getting Started
-
-First, run the development server:
+A B2B web app that gives an SME CEO a standing board of AI executives, backed by a real optimization engine. It follows the *Virtual CXO Board Technical Solution Document*.
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+npm install
+cp .env.example .env.local     # add ANTHROPIC_API_KEY for live agents
+npm run dev                    # http://localhost:3000
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+## What's in it
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+| Area | Routes |
+| --- | --- |
+| Marketing site | `/` landing, `/pricing`, `/book-demo` (scheduler with .ics and Google Calendar links) |
+| Auth | `/sign-in`, and `/app/*` is protected by `src/proxy.ts` |
+| Product | `/app` cockpit, `/app/decision-room`, `/app/scenario-lab`, `/app/ledger`, `/app/data-health`, `/app/settings`, `/app/demo-requests` (sales inbox for bookings), `/onboarding` |
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+## The decision engine (`src/server`)
 
-## Learn More
+The spec's central rule holds: **agents never produce numbers.**
 
-To learn more about Next.js, take a look at the following resources:
+- **Board agents** (`board/agents.ts`, `board/llm.ts`). Claude (`claude-opus-5-5`) is called through `@anthropic-ai/sdk`, with structured outputs (zod schemas from spec §7.3), prompt caching on role prompts, and server-side refusal fallback. A failed call is retried once, then the agent is dropped and the omission is recorded. Agents can only propose levers they own.
+- **Orchestrator** (`board/orchestrator.ts`). The 8-phase state machine from spec §8. Proposals run in parallel and in isolation. Objections must be one of four machine-readable forms: a constraint is added and the program re-solved, a parameter dispute widens the Monte Carlo prior, a missing option is added and quantified, and anything else becomes a note. The Challenger runs, and the tier is computed by code.
+- **Quant core** (`quant/`)
+  - `milp.ts`: compiles a multi-period budget-allocation MILP (spec Appendix A.1). It has concave Hill response curves linearized into segments, adstock carryover, binary hiring steps with ramp and diminishing returns, a cash floor in every month, and outbound absorption capacity. It solves with **HiGHS (WASM)** and gets shadow prices from an LP re-solve.
+  - `quantify.ts`: 10,000-draw paired Monte Carlo on the nonlinear model (seeded, reproducible), P10/P50/P90, chance of beating today's plan, tornado sensitivity, and an epsilon-constraint frontier (Protect Cash / Balanced / Push Growth).
+  - `scenario.ts`: the same model for the Scenario Lab.
+- **Groundedness checker** (`board/groundedness.ts`). Deterministic. Every numeral in agent prose must resolve to a KPI, a solver output, a simulation percentile or an assumption. Otherwise the sentence is removed. Resolved numerals carry provenance into the UI.
+- **Storage** (`store.ts`). JSON files under `.data/` for sessions (events, program object, package, overrides), the ledger and bookings. Swap for Postgres in production.
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+Without `ANTHROPIC_API_KEY` the app runs **scripted agents** and says so in the UI. The solver, simulation and checker still run for real.
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+## Still to do before real customers
 
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+- **Auth** is a signed-cookie placeholder: any email with a 6+ character password opens the demo tenant. Replace it with Clerk or Auth0 (spec §14).
+- **Firm State Model data** (KPIs, driver tree, data health) is still a fixed snapshot fixture. File upload and mapping are visual only. Real ingestion is phase 0 in the roadmap.
+- **Booking emails** are not sent. Bookings are stored and appear in `/app/demo-requests`. Hook up an email provider and a video-link generator.
+- Only the **budget allocation** decision class (channel spend and sales hiring) is modelled. Other questions abstain, as the spec intends.
+- Model parameters are calibrated priors for the demo tenant, not fitted from data.

@@ -1,0 +1,268 @@
+/**
+ * Frontend view of the three frozen contracts (spec §17.3):
+ * KPI snapshot, decision package, and board-session events.
+ * Field names follow the API (snake_case) so the mock and the
+ * FastAPI backend are interchangeable.
+ */
+
+export type AgentId =
+  | "chair"
+  | "cfo"
+  | "cmo"
+  | "cso"
+  | "coo"
+  | "chro"
+  | "ctio"
+  | "cpo"
+  | "risk"
+  | "quant"
+  | "challenger";
+
+export type Tier = "recommended" | "directional" | "needs_input" | "abstain";
+
+export type Money = { amount: number; currency: "EGP" | "USD" };
+
+/** Where a numeral came from. Powers "show me where this came from" (§11.2). */
+export type Provenance = {
+  kind: "metric" | "solver" | "simulation" | "assumption" | "derived" | "forecast";
+  ref: string;
+  label: string;
+  detail?: string;
+  snapshot?: string;
+};
+
+/** A quantity with its uncertainty. A point estimate with no range is a bug (§12.8). */
+export type Estimate = {
+  p50: number;
+  p10: number;
+  p90: number;
+  unit: "EGP" | "%" | "months" | "count" | "ratio";
+  prov: Provenance;
+};
+
+export type KpiTile = {
+  id: string;
+  label: string;
+  value: Estimate;
+  target?: number;
+  delta_pct?: number;
+  direction: "higher_is_better" | "lower_is_better";
+  series: { period: string; actual: number | null; p10?: number; p90?: number; forecast?: number }[];
+  owner_agent: AgentId;
+};
+
+export type RiskFlag = {
+  id: string;
+  title: string;
+  detail: string;
+  severity: "low" | "medium" | "high";
+  prov: Provenance;
+};
+
+export type DriverNode = {
+  id: string;
+  label: string;
+  owner_agent: AgentId;
+  unit: "EGP" | "%" | "count" | "ratio";
+  value: number;
+  forecast: number;
+  p10: number;
+  p90: number;
+  /** actual vs forecast, as a fraction */
+  variance: number;
+  levers: string[];
+  children?: DriverNode[];
+  history: { period: string; actual: number; forecast: number; p10: number; p90: number }[];
+};
+
+export type Lever = {
+  lever_id: string;
+  label: string;
+  type: "continuous" | "integer" | "binary";
+  lb: number;
+  ub: number;
+  step: number;
+  current_value: number;
+  unit: string;
+  owner_agent: AgentId;
+  lead_time_days: number;
+  reversibility: "free" | "costly" | "irreversible";
+};
+
+export type DecisionClass =
+  | "budget_allocation"
+  | "headcount"
+  | "pricing"
+  | "capacity"
+  | "cash"
+  | "portfolio"
+  | "roadmap"
+  | "risk";
+
+export type QueueItem = {
+  id: string;
+  title: string;
+  source: "system" | "ceo";
+  trigger?: string;
+  decision_class: DecisionClass;
+  tier: Tier;
+  value_at_stake: Estimate;
+  opened_at: string;
+  session_id?: string;
+};
+
+export type Assumption = {
+  id: string;
+  text: string;
+  value: number;
+  unit: string;
+  min: number;
+  max: number;
+  step: number;
+  source: "ceo_stated" | "benchmark" | "model_estimate" | "agent_judgment";
+  confidence: number;
+  owner_agent: AgentId;
+  expires: string;
+  editable: boolean;
+};
+
+export type PackageOption = {
+  option_id: string;
+  title: string;
+  summary: string;
+  proposed_by: AgentId[];
+  profit_impact: Estimate;
+  /** null when the option has no incremental cost (a pure reallocation) */
+  roi: Estimate | null;
+  runway_delta: Estimate;
+  levers: { lever_id: string; label: string; delta: string }[];
+  rank: number;
+  feasible: boolean;
+  infeasible_reason?: string;
+  p_positive: number;
+  binding: string[];
+};
+
+/** Agent prose after the groundedness checker: every numeral carries provenance. */
+export type GroundedText = {
+  segments: ({ t: "text"; v: string } | { t: "num"; v: string; prov: Provenance })[];
+  numerals: number;
+  resolved: number;
+  stripped: string[];
+};
+
+export type FrontierPoint = {
+  name: "Protect Cash" | "Balanced" | "Push Growth";
+  profit: number;
+  growth_pct: number;
+  runway_months: number;
+  option_id: string;
+};
+
+export type DecisionPackage = {
+  id: string;
+  session_id: string;
+  question: string;
+  decision_class: DecisionClass;
+  tier: Tier;
+  tier_reason: string;
+  snapshot_version: string;
+  program_id: string;
+  recommendation: string;
+  recommended_option_id: string;
+  options: PackageOption[];
+  frontier: FrontierPoint[];
+  tradeoff_statement: string;
+  assumptions: Assumption[];
+  failure_scenario: { text: string; trigger: string; prov: Provenance };
+  challenger: { kind: string; text: string; resolved: boolean }[];
+  steps: { text: string; owner: string; due: string }[];
+  watch: { metric: string; current: string; trigger: string; prov: Provenance }[];
+  omissions: string[];
+  computed_at: string;
+  solver: { name: string; gap_pct: number; seed: number; draws: number; runtime_ms: number; variables?: number; constraints?: number };
+  rationale?: GroundedText;
+  groundedness?: { numerals: number; resolved: number; stripped: string[] };
+  llm?: { mode: "live" | "scripted"; model?: string; calls: number; input_tokens: number; output_tokens: number; note?: string };
+  shadow_prices?: { cash_floor: number; outbound_capacity: number };
+  tornado?: { param: string; low: number; high: number }[];
+  constraints_added?: string[];
+  qualitative_notes?: string[];
+  program_object?: Record<string, unknown>;
+};
+
+export type SessionPhase =
+  | "convene"
+  | "briefing"
+  | "proposals"
+  | "quantification"
+  | "debate"
+  | "challenge"
+  | "arbitration"
+  | "package";
+
+export type SessionEventType =
+  | "session.opened"
+  | "phase.changed"
+  | "agent.thinking"
+  | "agent.position"
+  | "agent.objection"
+  | "program.compiled"
+  | "solver.started"
+  | "solver.result"
+  | "simulation.result"
+  | "challenger.finding"
+  | "arbitration.result"
+  | "package.ready"
+  | "session.abstained"
+  | "error";
+
+export type SessionEvent = {
+  type: SessionEventType;
+  session_id: string;
+  phase: SessionPhase;
+  seq: number;
+  payload: Record<string, unknown>;
+};
+
+export type BoardSession = {
+  id: string;
+  question: string;
+  horizon_months: number;
+  depth: "standard" | "deep";
+  participants: AgentId[];
+  created_at: string;
+  status: "queued" | "running" | "complete" | "abstained" | "error";
+  package_id?: string;
+};
+
+export type LedgerEntry = {
+  id: string;
+  title: string;
+  decision_class: DecisionClass;
+  committed_at: string;
+  approver: string;
+  predicted: Estimate;
+  realized: number | null;
+  status: "tracking" | "inside" | "outside_high" | "outside_low";
+  variance_note?: string;
+  months_elapsed: number;
+};
+
+export type GateStatus = "pass" | "warn" | "fail";
+
+export type DataHealth = {
+  overall: Tier;
+  classes: { decision_class: DecisionClass; label: string; tier: Tier }[];
+  gates: {
+    id: string;
+    label: string;
+    test: string;
+    threshold: string;
+    observed: string;
+    status: GateStatus;
+    fix?: string;
+  }[];
+  sources: { name: string; kind: "upload" | "manual" | "connector"; last_ingested: string; freshness: GateStatus; rows: number }[];
+  remediation: { id: string; title: string; why: string; confidence_gain: number; effort: "5 min" | "15 min" | "1 hour"; unlocks?: string }[];
+};

@@ -1,0 +1,157 @@
+"use client";
+
+import * as React from "react";
+import {
+  Area,
+  Bar,
+  BarChart,
+  CartesianGrid,
+  ComposedChart,
+  Line,
+  ReferenceLine,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+  Cell,
+} from "recharts";
+import { fmtMoney, fmtValue } from "@/lib/utils";
+
+const AXIS = { fontSize: 11, fill: "var(--muted-foreground)" };
+
+function ChartTooltip({ active, payload, label, unit }: { active?: boolean; payload?: { name: string; value: number | [number, number]; color?: string; dataKey: string }[]; label?: string; unit: string }) {
+  if (!active || !payload?.length) return null;
+  return (
+    <div className="rounded-lg border bg-card px-3 py-2 text-xs shadow-lg">
+      <div className="mb-1 font-medium">{label}</div>
+      {payload
+        .filter((p) => p.value != null && p.dataKey !== "join")
+        .map((p) => (
+          <div key={p.dataKey} className="num flex items-center justify-between gap-4 text-muted-foreground">
+            <span>{p.name}</span>
+            <span className="text-foreground">
+              {Array.isArray(p.value) ? `${fmtValue(p.value[0], unit)} to ${fmtValue(p.value[1], unit)}` : fmtValue(p.value, unit)}
+            </span>
+          </div>
+        ))}
+    </div>
+  );
+}
+
+/** Small KPI sparkline: actuals solid, forecast dashed with an interval band. */
+export function Sparkline({ data, unit, height = 56 }: { data: { period: string; actual: number | null; forecast?: number; p10?: number; p90?: number }[]; unit: string; height?: number }) {
+  const rows = data.map((d) => ({ ...d, band: d.p10 != null && d.p90 != null ? [d.p10, d.p90] : undefined }));
+  return (
+    <div style={{ height }} className="-mx-1">
+      <ResponsiveContainer width="100%" height="100%">
+        <ComposedChart data={rows} margin={{ top: 4, right: 4, bottom: 0, left: 4 }}>
+          <YAxis hide domain={["dataMin", "dataMax"]} />
+          <XAxis dataKey="period" hide />
+          <Tooltip content={<ChartTooltip unit={unit} />} cursor={{ stroke: "var(--border)" }} />
+          <Area dataKey="band" name="Forecast range (P10 to P90)" stroke="none" fill="var(--chart-band)" isAnimationActive={false} />
+          <Line dataKey="actual" name="Actual" stroke="var(--chart-1)" strokeWidth={1.75} dot={false} isAnimationActive={false} />
+          <Line dataKey="forecast" name="Forecast" stroke="var(--chart-1)" strokeWidth={1.5} strokeDasharray="3 3" dot={false} isAnimationActive={false} />
+        </ComposedChart>
+      </ResponsiveContainer>
+    </div>
+  );
+}
+
+/** Full history chart: actual vs forecast with interval band. */
+export function HistoryChart({ data, unit, height = 220 }: { data: { period: string; actual: number; forecast: number; p10: number; p90: number }[]; unit: string; height?: number }) {
+  const rows = data.map((d) => ({ ...d, band: [d.p10, d.p90] }));
+  return (
+    <div style={{ height }}>
+      <ResponsiveContainer width="100%" height="100%">
+        <ComposedChart data={rows} margin={{ top: 8, right: 8, bottom: 0, left: 0 }}>
+          <CartesianGrid stroke="var(--border)" vertical={false} />
+          <XAxis dataKey="period" tick={AXIS} tickLine={false} axisLine={false} interval="preserveStartEnd" />
+          <YAxis tick={AXIS} tickLine={false} axisLine={false} width={64} tickFormatter={(v) => fmtValue(v, unit)} domain={["auto", "auto"]} />
+          <Tooltip content={<ChartTooltip unit={unit} />} />
+          <Area dataKey="band" name="Forecast range (P10 to P90)" stroke="none" fill="var(--chart-band)" isAnimationActive={false} />
+          <Line dataKey="forecast" name="Forecast" stroke="var(--muted-foreground)" strokeDasharray="4 3" dot={false} strokeWidth={1.5} isAnimationActive={false} />
+          <Line dataKey="actual" name="Actual" stroke="var(--chart-1)" strokeWidth={2} dot={{ r: 2.5, fill: "var(--chart-1)" }} isAnimationActive={false} />
+        </ComposedChart>
+      </ResponsiveContainer>
+    </div>
+  );
+}
+
+/** Monthly cash path with P10–P90 band and the cash floor (Scenario Lab). */
+export function CashFanChart({ data, floor, height = 240 }: { data: { period: string; p50: number; band: [number, number] }[]; floor: number; height?: number }) {
+  return (
+    <div style={{ height }}>
+      <ResponsiveContainer width="100%" height="100%">
+        <ComposedChart data={data} margin={{ top: 8, right: 8, bottom: 0, left: 0 }}>
+          <CartesianGrid stroke="var(--border)" vertical={false} />
+          <XAxis dataKey="period" tick={AXIS} tickLine={false} axisLine={false} />
+          <YAxis tick={AXIS} tickLine={false} axisLine={false} width={88} tickFormatter={(v) => fmtMoney(v)} domain={[0, "auto"]} />
+          <Tooltip content={<ChartTooltip unit="EGP" />} />
+          <ReferenceLine y={floor} stroke="var(--danger)" strokeDasharray="4 3" label={{ value: "Cash floor", position: "insideBottomLeft", fontSize: 11, fill: "var(--danger)" }} />
+          <Area dataKey="band" name="Cash range (P10 to P90)" stroke="none" fill="var(--chart-band)" isAnimationActive={false} />
+          <Line dataKey="p50" name="Median cash" stroke="var(--chart-1)" strokeWidth={2} dot={false} isAnimationActive={false} />
+        </ComposedChart>
+      </ResponsiveContainer>
+    </div>
+  );
+}
+
+/** Tornado: which parameters move the objective most. */
+export function TornadoChart({ data, height }: { data: { param: string; low: number; high: number }[]; height?: number }) {
+  const rows = data.map((d) => ({ param: d.param, low: Math.min(d.low, d.high), high: Math.max(d.low, d.high) }));
+  return (
+    <div style={{ height: height ?? 44 * rows.length + 30 }}>
+      <ResponsiveContainer width="100%" height="100%">
+        <BarChart data={rows} layout="vertical" stackOffset="sign" margin={{ top: 0, right: 16, bottom: 0, left: 0 }} barCategoryGap={10}>
+          <CartesianGrid stroke="var(--border)" horizontal={false} />
+          <XAxis type="number" tick={AXIS} tickLine={false} axisLine={false} tickFormatter={(v) => fmtMoney(v, { sign: true })} />
+          <YAxis type="category" dataKey="param" tick={{ ...AXIS, width: 150 }} width={160} tickLine={false} axisLine={false} />
+          <Tooltip content={<ChartTooltip unit="EGP" />} cursor={{ fill: "var(--muted)" }} />
+          <ReferenceLine x={0} stroke="var(--muted-foreground)" />
+          <Bar dataKey="low" name="25% worse than estimated" stackId="t" fill="var(--chart-5)" radius={[4, 0, 0, 4]} isAnimationActive={false} />
+          <Bar dataKey="high" name="25% better than estimated" stackId="t" fill="var(--chart-2)" radius={[0, 4, 4, 0]} isAnimationActive={false} />
+        </BarChart>
+      </ResponsiveContainer>
+    </div>
+  );
+}
+
+/** Ledger: cumulative value created vs cumulative subscription cost. */
+export function ValueVsCostChart({ data, height = 240 }: { data: { period: string; value: number; cost: number; predicted: number }[]; height?: number }) {
+  return (
+    <div style={{ height }}>
+      <ResponsiveContainer width="100%" height="100%">
+        <ComposedChart data={data} margin={{ top: 8, right: 8, bottom: 0, left: 0 }}>
+          <CartesianGrid stroke="var(--border)" vertical={false} />
+          <XAxis dataKey="period" tick={AXIS} tickLine={false} axisLine={false} />
+          <YAxis tick={AXIS} tickLine={false} axisLine={false} width={88} tickFormatter={(v) => fmtMoney(v)} />
+          <Tooltip content={<ChartTooltip unit="EGP" />} />
+          <Area dataKey="value" name="Realized value, cumulative" stroke="var(--chart-2)" fill="var(--chart-2)" fillOpacity={0.12} strokeWidth={2} isAnimationActive={false} />
+          <Line dataKey="predicted" name="Predicted value, cumulative" stroke="var(--chart-1)" strokeDasharray="4 3" dot={false} strokeWidth={1.5} isAnimationActive={false} />
+          <Line dataKey="cost" name="Subscription cost, cumulative" stroke="var(--muted-foreground)" dot={false} strokeWidth={1.5} isAnimationActive={false} />
+        </ComposedChart>
+      </ResponsiveContainer>
+    </div>
+  );
+}
+
+/** Option comparison: P10–P90 range bars for each option. */
+export function BaselineBars({ data, height = 200 }: { data: { name: string; value: number; highlight?: boolean }[]; height?: number }) {
+  return (
+    <div style={{ height }}>
+      <ResponsiveContainer width="100%" height="100%">
+        <BarChart data={data} margin={{ top: 8, right: 8, bottom: 0, left: 0 }}>
+          <CartesianGrid stroke="var(--border)" vertical={false} />
+          <XAxis dataKey="name" tick={AXIS} tickLine={false} axisLine={false} />
+          <YAxis tick={AXIS} tickLine={false} axisLine={false} width={64} tickFormatter={(v) => fmtMoney(v)} />
+          <Tooltip content={<ChartTooltip unit="EGP" />} cursor={{ fill: "var(--muted)" }} />
+          <Bar dataKey="value" name="Value" radius={[4, 4, 0, 0]} isAnimationActive={false}>
+            {data.map((d) => (
+              <Cell key={d.name} fill={d.highlight ? "var(--chart-1)" : "var(--chart-band)"} />
+            ))}
+          </Bar>
+        </BarChart>
+      </ResponsiveContainer>
+    </div>
+  );
+}

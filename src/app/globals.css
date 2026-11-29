@@ -1,26 +1,142 @@
 @import "tailwindcss";
 
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* ---------------------------------------------------------------
+   Design tokens. Every colour in the app resolves to one of these,
+   so light/dark and future white-labelling are a token swap.
+   Contrast checked against WCAG 2.1 AA (spec §15.5).
+---------------------------------------------------------------- */
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  --background: #f6f7f9;
+  --foreground: #0f172a;
+  --card: #ffffff;
+  --card-foreground: #0f172a;
+  --muted: #eff1f5;
+  --muted-foreground: #556070;
+  --border: #e2e6ec;
+  --input: #d5dae2;
+  --ring: #2453d6;
+
+  --primary: #2453d6;
+  --primary-foreground: #ffffff;
+  --primary-soft: #e8eefc;
+
+  --success: #0b7a53;
+  --success-soft: #e3f4ec;
+  --warning: #9a5b00;
+  --warning-soft: #fcf1dc;
+  --danger: #b42a21;
+  --danger-soft: #fbe7e5;
+  --info: #5b3fc4;
+  --info-soft: #eeeafc;
+
+  --chart-1: #2453d6;
+  --chart-2: #0b7a53;
+  --chart-3: #c07a00;
+  --chart-4: #7c4ddb;
+  --chart-5: #d1495b;
+  --chart-band: rgba(36, 83, 214, 0.14);
+}
+
+.dark {
+  --background: #0a0d13;
+  --foreground: #e7eaf0;
+  --card: #10141c;
+  --card-foreground: #e7eaf0;
+  --muted: #171c26;
+  --muted-foreground: #9aa4b4;
+  --border: #232a36;
+  --input: #2d3543;
+  --ring: #7896ff;
+
+  --primary: #7896ff;
+  --primary-foreground: #0a0d13;
+  --primary-soft: #1a2340;
+
+  --success: #3cc994;
+  --success-soft: #10291f;
+  --warning: #f0b54a;
+  --warning-soft: #2c2210;
+  --danger: #f2766d;
+  --danger-soft: #2f1513;
+  --info: #a894ff;
+  --info-soft: #1f1a38;
+
+  --chart-1: #7896ff;
+  --chart-2: #3cc994;
+  --chart-3: #f0b54a;
+  --chart-4: #b49cff;
+  --chart-5: #f2766d;
+  --chart-band: rgba(120, 150, 255, 0.18);
 }
 
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-primary-soft: var(--primary-soft);
+  --color-success: var(--success);
+  --color-success-soft: var(--success-soft);
+  --color-warning: var(--warning);
+  --color-warning-soft: var(--warning-soft);
+  --color-danger: var(--danger);
+  --color-danger-soft: var(--danger-soft);
+  --color-info: var(--info);
+  --color-info-soft: var(--info-soft);
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
+
+  --animate-pulse-soft: pulse-soft 1.6s ease-in-out infinite;
+  --animate-fade-in: fade-in 0.35s ease-out both;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
+@keyframes pulse-soft {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.45; }
+}
+@keyframes fade-in {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: none; }
+}
+
+@layer base {
+  * {
+    border-color: var(--border);
+  }
+  html {
+    color-scheme: light;
+  }
+  html.dark {
+    color-scheme: dark;
+  }
+  body {
+    background: var(--background);
+    color: var(--foreground);
+    font-feature-settings: "cv11", "ss01";
+  }
+  /* Numbers line up in every table, KPI tile and chart label. */
+  .num {
+    font-variant-numeric: tabular-nums;
+  }
+  :focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
   }
 }
 
-body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+  }
 }
