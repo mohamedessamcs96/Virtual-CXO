@@ -33,7 +33,7 @@ Without `ANTHROPIC_API_KEY` the app runs **scripted agents** and says so in the 
 
 ## Still to do before real customers
 
-- **Auth** is a signed-cookie placeholder: any email with a 6+ character password opens the demo tenant. Replace it with Clerk or Auth0 (spec §14).
+- **Auth** is a signed-cookie placeholder: any email opens the demo tenant, with no password. Replace it with Clerk or Auth0 (spec §14).
 - **Firm State Model data** (KPIs, driver tree, data health) is still a fixed snapshot fixture. File upload and mapping are visual only. Real ingestion is phase 0 in the roadmap.
 - **Booking emails** are not sent. Bookings are stored and appear in `/app/demo-requests`. Hook up an email provider and a video-link generator.
 - Only the **budget allocation** decision class (channel spend and sales hiring) is modelled. Other questions abstain, as the spec intends.

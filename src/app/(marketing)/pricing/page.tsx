@@ -13,7 +13,7 @@ const PLANS = [
   {
     name: "Starter",
     band: "Annual revenue EGP 10M to 50M",
-    price: "25,000",
+    price: "7,500",
     blurb: "For owner-managed companies getting their first board.",
     cta: "Book a demo",
     features: ["Core board: Chair, CFO, CMO, CSO, Quant, Challenger", "Budget & spend allocation decisions", "Standard-depth sessions", "Excel & CSV intake with mapping assistant", "Decision ledger", "Email support"],
@@ -21,7 +21,7 @@ const PLANS = [
   {
     name: "Growth",
     band: "Annual revenue EGP 50M to 150M",
-    price: "45,000",
+    price: "14,500",
     blurb: "The full board for companies scaling past one founder's bandwidth.",
     cta: "Book a demo",
     featured: true,
@@ -30,7 +30,7 @@ const PLANS = [
   {
     name: "Scale",
     band: "Annual revenue EGP 150M to 500M",
-    price: "80,000",
+    price: "24,500",
     blurb: "For multi-team companies with a part-time CFO and investors to answer to.",
     cta: "Talk to us",
     features: ["Everything in Growth", "Accounting & ads connectors (as released)", "Multiple approvers and roles", "Quarterly model calibration review", "Data residency options", "Priority support"],

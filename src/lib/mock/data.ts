@@ -302,7 +302,7 @@ export const LEDGER: LedgerEntry[] = [
   },
 ];
 
-export const SUBSCRIPTION_MONTHLY = 45_000;
+export const SUBSCRIPTION_MONTHLY = 14_500;
 
 // ---- data health -------------------------------------------------------------
 export const DATA_HEALTH: DataHealth = {

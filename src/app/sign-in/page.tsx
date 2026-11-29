@@ -9,7 +9,6 @@ import { Field, Input } from "@/components/ui/input";
 
 export default function SignInPage() {
   const [email, setEmail] = React.useState("");
-  const [password, setPassword] = React.useState("");
   const [error, setError] = React.useState<string | null>(null);
   const [pending, setPending] = React.useState(false);
 
@@ -20,7 +19,7 @@ export default function SignInPage() {
     const res = await fetch("/api/auth/sign-in", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(demo ? { email: "ceo@demo-company.com", password: "demo-tour" } : { email, password }),
+      body: JSON.stringify({ email: demo ? "ceo@demo-company.com" : email }),
     });
     if (!res.ok) {
       setError((await res.json().catch(() => null))?.message ?? "Sign-in failed. Try again.");
@@ -42,13 +41,10 @@ export default function SignInPage() {
         </div>
         <div className="mx-auto flex w-full max-w-sm flex-1 flex-col justify-center py-12">
           <h1 className="font-display text-3xl font-normal tracking-[-0.01em]">Sign in to your board</h1>
-          <p className="mt-1 text-sm text-muted-foreground">Use your work email.</p>
+          <p className="mt-1 text-sm text-muted-foreground">Enter any email address to continue.</p>
           <form onSubmit={signIn} className="mt-8 space-y-4" noValidate>
-            <Field label="Work email" htmlFor="email">
+            <Field label="Email" htmlFor="email">
               <Input id="email" type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} required />
-            </Field>
-            <Field label="Password" htmlFor="password">
-              <Input id="password" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required minLength={6} />
             </Field>
             {error ? (
               <p role="alert" className="text-sm text-danger">
@@ -71,7 +67,7 @@ export default function SignInPage() {
               Book a demo
             </Link>
           </p>
-          <p className="mt-8 rounded-lg bg-muted/60 p-3 text-xs text-muted-foreground">Demo environment: any email with a password of 6 or more characters opens the sample company.</p>
+          <p className="mt-8 rounded-lg bg-muted/60 p-3 text-xs text-muted-foreground">Demo environment: sign in with any email address. No password needed.</p>
         </div>
       </div>
       <div className="relative hidden overflow-hidden bg-primary lg:block">
