@@ -104,6 +104,11 @@ export type Challenge = z.infer<typeof ChallengeSchema>;
 export type Arbitration = z.infer<typeof ArbitrationSchema>;
 
 // ---- scripted fallbacks (no API key) ------------------------------------------------
+// Built from the company's own metrics, so every number they state passes the groundedness check.
+
+export type ScriptCtx = { metric: (id: string) => { value: number; display: string } | undefined };
+
+const round5k = (v: number) => Math.max(5000, Math.round(v / 5000) * 5000);
 
 export const SCRIPTED = {
   frame(question: string): Frame {
@@ -111,70 +116,88 @@ export const SCRIPTED = {
     return strategic
       ? {
           decision_class: "strategic_choice",
-          framing: "This is a strategic choice about a market the company does not operate in yet. The objective would be 12-month gross profit, but nothing in the snapshot describes demand there.",
-          participants_rationale: "Risk, CFO and CMO would be relevant once data exists.",
+          framing: "This is a strategic choice about a market the company does not operate in yet. Nothing in the snapshot describes demand there.",
+          participants_rationale: "Risk, finance and marketing would be relevant once data exists.",
           missing_inputs: ["A demand estimate for the target market from customer interviews or a paid pilot", "Cost to serve in the new market: travel, local hire or partner margin", "Your maximum acceptable loss if the entry fails"],
         }
       : {
           decision_class: "budget_allocation",
-          framing: "The question is how to deploy growth budget across paid channels, outbound and sales headcount. The objective is 12-month gross profit within the cash floor.",
-          participants_rationale: "CMO owns channel budgets, CSO and CHRO own sales hiring, CFO owns the cash constraint.",
+          framing: "The question is how to deploy growth budget across paid channels, outbound and sales headcount. The objective is gross profit over the horizon, within the cash floor.",
+          participants_rationale: "Marketing owns channel budgets, sales and people own hiring, finance owns the cash constraint.",
           missing_inputs: [],
         };
   },
-  proposal(agent: AgentId): Proposal {
+  proposal(agent: AgentId, ctx: ScriptCtx): Proposal {
+    const m = ctx.metric;
+    const d = (id: string) => m(id)?.display;
     switch (agent) {
-      case "cmo":
+      case "cmo": {
+        const meta = m("spend.channel.meta")?.value ?? 0;
+        const google = m("spend.channel.google")?.value ?? 0;
+        const options: Proposal["options"] = [];
+        if (meta > 0 && m("spend.channel.outbound")) options.push({ title: "Shift 30% of Meta budget to outbound", rationale: "Move budget from the most saturated paid channel to one with room to grow.", levers: [{ lever_id: "spend.channel.meta", delta: -round5k(meta * 0.3) }, { lever_id: "spend.channel.outbound", delta: round5k(meta * 0.3) }] });
+        if (meta + google > 0) options.push({ title: "Increase ad spend by 40%", rationale: "Raise Meta and Google together.", levers: [{ lever_id: "spend.channel.meta", delta: round5k(meta * 0.4) }, { lever_id: "spend.channel.google", delta: round5k(google * 0.4) }] });
         return {
-          stance: "propose",
-          position: "Meta is past its half-saturation point while outbound payback held at 4.1 months. I propose moving part of Meta prospecting into outbound, and I am tabling the CEO's larger ad budget for comparison.",
-          options: [
-            { title: "Shift 30% of Meta budget to outbound", rationale: "Re-allocate from a saturated channel to one with a shorter payback.", levers: [{ lever_id: "spend.channel.meta", delta: -45000 }, { lever_id: "spend.channel.outbound", delta: 45000 }] },
-            { title: "Increase ad spend by 40%", rationale: "The CEO's proposal: raise Meta and Google together.", levers: [{ lever_id: "spend.channel.meta", delta: 60000 }, { lever_id: "spend.channel.google", delta: 34000 }] },
-          ],
+          stance: options.length ? "propose" : "inform",
+          position: `Total marketing spend is ${d("spend.marketing.total")} a month${d("spend.channel.meta") ? `, with Meta at ${d("spend.channel.meta")}` : ""}.${d("cost_per_lead") ? ` Each qualified lead costs ${d("cost_per_lead")}.` : ""} Paid social usually saturates first, so I propose testing a shift toward outbound, and I'm tabling a bigger ad budget for comparison.`,
+          options,
           claims: [
-            { text: "Meta CAC rose 38% over two quarters", metric_ref: "cac.channel.meta.change_2q" },
-            { text: "Outbound payback held at 4.1 months", metric_ref: "payback.channel.outbound" },
+            ...(d("spend.marketing.total") ? [{ text: `Marketing spend ${d("spend.marketing.total")} a month`, metric_ref: "spend.marketing.total" as const }] : []),
+            ...(d("cost_per_lead") ? [{ text: `Cost per qualified lead ${d("cost_per_lead")}`, metric_ref: "cost_per_lead" as const }] : []),
           ],
-          constraint: { kind: "min_meta_spend", value: 20000, reason: "Minimum always-on presence" },
+          constraint: meta > 0 ? { kind: "min_meta_spend", value: round5k(meta * 0.15), reason: "Minimum always-on presence" } : null,
         };
-      case "cso":
+      }
+      case "cso": {
+        const reps = m("headcount.sales");
         return {
-          stance: "propose",
-          position: "Q1 pipeline coverage is 2.6× against a 3.0× target and the team is at capacity. Two reps starting in January would work the backlog of unqualified leads.",
-          options: [{ title: "Hire 2 sales reps", rationale: "Close the coverage gap with capacity.", levers: [{ lever_id: "headcount.sales", delta: 2 }] }],
+          stance: reps ? "propose" : "inform",
+          position: reps
+            ? `The team has ${reps.display} reps${d("win_rate") ? ` closing ${d("win_rate")} of deals` : ""}${d("coverage.pipeline") ? `, with pipeline coverage at ${d("coverage.pipeline")}` : ""}. Two more reps from January would work the leads the team can't reach today.`
+            : "I can't size a hiring option without the current number of reps.",
+          options: reps ? [{ title: "Hire 2 sales reps", rationale: "Add selling capacity.", levers: [{ lever_id: "headcount.sales", delta: 2 }] }] : [],
           claims: [
-            { text: "Pipeline coverage 2.6× vs 3.0× target", metric_ref: "coverage.pipeline.q1" },
-            { text: "Win rate 21.5% trailing 6 months", metric_ref: "win_rate.t6m" },
+            ...(reps ? [{ text: `${reps.display} sales reps`, metric_ref: "headcount.sales" as const }] : []),
+            ...(d("win_rate") ? [{ text: `Win rate ${d("win_rate")}`, metric_ref: "win_rate" as const }] : []),
           ],
           constraint: null,
         };
-      case "cfo":
+      }
+      case "cfo": {
+        const total = m("spend.marketing.total")?.value ?? 0;
         return {
           stance: "constrain",
-          position: "Cash is EGP 9.62M at November close and the owner rule forbids borrowing. Hiring is costly to reverse, so I want a cap on net new monthly spend.",
+          position: `Cash is ${d("cash_balance.latest")} and covers ${d("cash_cover_months")} of costs.${d("cash_floor") ? ` Every plan has to keep the ${d("cash_floor")} floor in every month,` : " Every plan has to keep the cash floor,"} so I'm capping net new monthly spend.`,
           options: [],
-          claims: [{ text: "Cash balance EGP 9.62M at Nov close", metric_ref: "cash_balance.month.2026-11" }],
-          constraint: { kind: "cap_total_spend_increase", value: 120000, reason: "Keep net new monthly spend within what runway supports" },
+          claims: [
+            { text: `Cash balance ${d("cash_balance.latest")}`, metric_ref: "cash_balance.latest" },
+            { text: `Cash covers ${d("cash_cover_months")}`, metric_ref: "cash_cover_months" },
+          ],
+          constraint: { kind: "cap_total_spend_increase", value: round5k(Math.max(50_000, total * 0.4)), reason: "Keep net new monthly spend within what cash supports" },
         };
+      }
       case "chro":
         return {
           stance: "inform",
-          position: "Time to hire for a sales role is 45 days and new reps ramp over several months, so any hire decided now produces little before February.",
+          position: d("rep_cost") ? `A sales hire costs ${d("rep_cost")} a month fully loaded and takes months to ramp, so hires decided now produce little in the first quarter.` : "New sales hires take months to ramp, so hires decided now produce little in the first quarter.",
           options: [],
-          claims: [{ text: "Time to hire 45 days", metric_ref: "time_to_hire.sales" }],
+          claims: d("rep_cost") ? [{ text: `Rep cost ${d("rep_cost")} a month`, metric_ref: "rep_cost" }] : [],
           constraint: null,
         };
       case "coo":
-        return { stance: "inform", position: "Utilization is 63.8%, so new deals can be staffed without contractors. Delivery is not the bottleneck here.", options: [], claims: [{ text: "Utilization 63.8%", metric_ref: "utilization.month.2026-11" }], constraint: null };
+        return d("utilization")
+          ? { stance: "inform", position: `Utilization is ${d("utilization")}, so new deals can be staffed with the current team.`, options: [], claims: [{ text: `Utilization ${d("utilization")}`, metric_ref: "utilization" }], constraint: null }
+          : { stance: "inform", position: `Gross margin is ${d("gross_margin_pct.latest")}. Delivery cost isn't the constraint for this decision.`, options: [], claims: [{ text: `Gross margin ${d("gross_margin_pct.latest")}`, metric_ref: "gross_margin_pct.latest" }], constraint: null };
       default:
-        return { stance: "inform", position: "Top-client share is 27.4%, so added pipeline helps concentration risk.", options: [], claims: [{ text: "Top-1 client share 27.4%", metric_ref: "concentration.customer.top1" }], constraint: null };
+        return d("concentration.top1")
+          ? { stance: "inform", position: `The largest client is ${d("concentration.top1")} of revenue, so new pipeline also reduces concentration risk.`, options: [], claims: [{ text: `Top client share ${d("concentration.top1")}`, metric_ref: "concentration.top1" }], constraint: null }
+          : { stance: "inform", position: `Cash covers ${d("cash_cover_months")} of costs. The main risk is spending ahead of results.`, options: [], claims: [{ text: `Cash cover ${d("cash_cover_months")}`, metric_ref: "cash_cover_months" }], constraint: null };
     }
   },
   debate(agent: AgentId, optionIds: string[]): Debate {
     if (agent === "cso" && optionIds.includes("cmo-1"))
       return { objection: { to_option_id: "cmo-1", form: "parameter", text: "The assumed outbound absorption is too high for the current team without extra reps.", constraint: null, parameter: "outbound_capacity", option: null } };
-    if (agent === "cfo")
+    if (agent === "cfo" && optionIds.includes("cso-1"))
       return { objection: { to_option_id: "cso-1", form: "constraint", text: "Hiring is costly to reverse. I am capping new hires at two until the first rep shows ramp.", constraint: { kind: "max_new_hires", value: 2 }, parameter: null, option: null } };
     return { objection: null };
   },
@@ -182,16 +205,16 @@ export const SCRIPTED = {
     return {
       findings: [
         { kind: "Weakest assumption", text: "Outbound absorption capacity is agent judgment with low confidence. If it fails, the reallocated outbound spend buys nothing.", material: true, covered_by_reversal_trigger: true },
-        { kind: "Case for runner-up", text: "The runner-up has a wider upside if pipeline coverage recovers faster than the ramp assumes.", material: false, covered_by_reversal_trigger: true },
-        { kind: "Data could mislead", text: "Part of the Meta CAC rise coincides with an attribution-window change, so true saturation may be milder than the curve implies.", material: false, covered_by_reversal_trigger: true },
+        { kind: "Case for runner-up", text: "The runner-up has a wider upside if pipeline recovers faster than the ramp assumes.", material: false, covered_by_reversal_trigger: true },
+        { kind: "Data could mislead", text: "Channel response curves are industry priors until spend and lead history are uploaded, so saturation may be milder or sharper than modelled.", material: false, covered_by_reversal_trigger: true },
         { kind: "Failure scenario", text: "The outbound target list is exhausted after the first month and meeting rates collapse.", material: true, covered_by_reversal_trigger: true },
       ],
     };
   },
   arbitration(): Arbitration {
     return {
-      rationale: "The recommended plan wins on expected 12-month gross profit and keeps cash well above the floor. It moves money out of a saturated channel and into capacity that converts, and the downside case is covered by a reversal trigger.",
-      failure_scenario: "Outbound cannot turn the extra budget into meetings, so the reallocated spend is wasted while Meta reach decays.",
+      rationale: "The recommended plan wins on expected gross profit and keeps cash above the floor in every month. It moves money toward the channels with the most room to grow, and the downside case is covered by a reversal trigger.",
+      failure_scenario: "Outbound cannot turn the extra budget into meetings, so the reallocated spend is wasted while paid reach decays.",
       steps: [
         { text: "Rebalance channel budgets to the recommended levels from the next billing cycle", owner_role: "Marketing lead" },
         { text: "Open the approved sales requisitions at the agreed band", owner_role: "People lead" },

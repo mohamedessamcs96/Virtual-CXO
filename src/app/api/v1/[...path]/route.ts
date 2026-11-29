@@ -1,15 +1,17 @@
 /**
- * core-api (spec §13.1). Board sessions, packages, ledger and scenarios run on the real engine
- * (src/server). The Firm State Model endpoints still serve the KPI snapshot fixture until
- * ingestion is connected.
+ * core-api (spec §13.1). Every endpoint is scoped to the signed-in company (tenant id from the
+ * verified session, never from the request body, §15.1) and computed from that company's state.
  */
 import type { NextRequest } from "next/server";
 import { after } from "next/server";
 import * as z from "zod/v4";
-import { DATA_HEALTH, DRIVER_TREE, KPIS, LEVERS, QUEUE, RISK_FLAGS, SUBSCRIPTION_MONTHLY, TENANT } from "@/lib/mock/data";
+import { SUBSCRIPTION_MONTHLY } from "@/lib/mock/data";
+import { emptyCompany, missingRequired, type CompanyState } from "@/lib/company";
 import type { AgentId, BoardSession, LedgerEntry } from "@/lib/types";
 import { DOMAIN_AGENTS } from "@/lib/agents";
-import { ledger, sessions } from "@/server/store";
+import { companies, ledger, sessions } from "@/server/store";
+import { readSession, SESSION_COOKIE } from "@/server/auth";
+import { deriveSnapshot } from "@/server/analytics";
 import { rerunWithOverrides, runSession } from "@/server/board/orchestrator";
 import { simulateScenario } from "@/server/quant/scenario";
 import { askAgent } from "@/server/board/ask";
@@ -18,34 +20,55 @@ import { llmEnabled, MODEL } from "@/server/board/llm";
 type Ctx = { params: Promise<{ path: string[] }> };
 const json = (data: unknown, status = 200) => Response.json(data, { status });
 const notFound = (what = "not_found") => json({ error: what }, 404);
+const unauthorized = () => json({ error: "unauthorized" }, 401);
+const needsOnboarding = () => json({ error: "onboarding_required", message: "Complete onboarding to see your company's analytics." }, 409);
 
-export async function GET(_req: NextRequest, ctx: Ctx) {
+async function tenantOf(req: NextRequest) {
+  const s = await readSession(req.cookies.get(SESSION_COOKIE)?.value);
+  return s?.email ?? null;
+}
+
+async function confirmedCompany(tenant: string) {
+  const c = await companies.get(tenant);
+  return c?.status === "confirmed" ? c : null;
+}
+
+export async function GET(req: NextRequest, ctx: Ctx) {
   const { path } = await ctx.params;
   const [res, id] = path;
+  if (res === "status") return json({ llm: llmEnabled() ? "live" : "scripted", model: llmEnabled() ? MODEL : null, solver: "HiGHS (WASM)" });
+
+  const tenant = await tenantOf(req);
+  if (!tenant) return unauthorized();
+
+  if (res === "company") return json((await companies.get(tenant)) ?? emptyCompany(tenant));
+
+  const company = await confirmedCompany(tenant);
+  if (!company) return needsOnboarding();
+  const snap = deriveSnapshot(company);
+
   switch (res) {
-    case "status":
-      return json({ llm: llmEnabled() ? "live" : "scripted", model: llmEnabled() ? MODEL : null, solver: "HiGHS (WASM)", snapshot_version: TENANT.snapshot_version });
     case "firm-state":
-      return json({ tenant: TENANT });
+      return json({ tenant: snap.tenant, snapshot_version: snap.snapshot_version, snapshot_at: snap.snapshot_at });
     case "kpis":
-      return json({ snapshot_version: TENANT.snapshot_version, kpis: KPIS, risk_flags: RISK_FLAGS });
+      return json({ snapshot_version: snap.snapshot_version, kpis: snap.kpis, risk_flags: snap.risk_flags });
     case "driver-tree":
-      return json({ snapshot_version: TENANT.snapshot_version, root: DRIVER_TREE });
+      return json({ snapshot_version: snap.snapshot_version, root: snap.driver_tree });
     case "levers":
-      return json({ levers: LEVERS });
+      return json({ levers: snap.levers });
     case "alerts":
-      return json({ items: QUEUE });
+      return json({ items: snap.alerts });
     case "data-health":
-      return json(DATA_HEALTH);
+      return json(snap.data_health);
     case "decisions":
-      return json({ entries: await ledger.list(), subscription_monthly: SUBSCRIPTION_MONTHLY });
+      return json({ entries: await ledger.list(tenant), subscription_monthly: SUBSCRIPTION_MONTHLY });
     case "board-sessions": {
-      if (!id) return json({ sessions: await sessions.list() });
-      const rec = await sessions.get(id);
+      if (!id) return json({ sessions: await sessions.list(tenant) });
+      const rec = await sessions.get(id, tenant);
       return rec ? json(rec.session) : notFound("session_not_found");
     }
     case "decision-packages": {
-      const rec = id ? await sessions.get(id.replace(/^pkg-/, "")) : null;
+      const rec = id ? await sessions.get(id.replace(/^pkg-/, ""), tenant) : null;
       return rec?.package ? json(rec.package) : notFound("package_not_ready");
     }
   }
@@ -59,9 +82,48 @@ const CreateSession = z.object({
   participants: z.array(z.enum(DOMAIN_AGENTS as [AgentId, ...AgentId[]])).min(1).max(8),
 });
 
+const num = z.number().finite().nullable();
+const CompanyInput = z.object({
+  step: z.number().int().min(0).max(10).optional(),
+  profile: z.object({ name: z.string().max(160), industry: z.string().max(80), size_band: z.string().max(40), country: z.string().max(60), currency: z.string().max(8), fiscal_start: z.string().max(20) }),
+  objective: z.object({ objective: z.enum(["gross_profit_12m", "revenue_growth", "cash_preservation"]), cash_floor: num, max_headcount: num, no_borrowing: z.boolean(), revenue_plan_monthly: num }),
+  months: z.array(z.object({ period: z.string().regex(/^\d{4}-\d{2}$/), revenue: num, direct_cost: num, opex: num, cash: num })).min(1).max(36),
+  commercial: z.object({ spend_meta: num, spend_google: num, spend_outbound: num, leads_per_month: num, sales_reps: num, rep_cost: num, win_rate_pct: num, headcount: num, pipeline_coverage: num, utilization_pct: num, top_client_share_pct: num }),
+  confirm: z.boolean().optional(),
+});
+
+async function saveCompany(req: NextRequest, tenant: string) {
+  const parsed = CompanyInput.safeParse(await req.json().catch(() => null));
+  if (!parsed.success) return json({ error: "invalid", issues: parsed.error.issues.slice(0, 5) }, 400);
+  const { confirm, ...data } = parsed.data;
+  const existing = (await companies.get(tenant)) ?? emptyCompany(tenant);
+  const next: CompanyState = { ...existing, ...data, step: data.step ?? existing.step, tenant };
+  if (confirm) {
+    const missing = missingRequired(next);
+    if (missing.length) return json({ error: "incomplete", missing }, 422);
+    next.status = "confirmed";
+    next.confirmed_at = new Date().toISOString();
+  }
+  return json(await companies.save(next));
+}
+
+export async function PUT(req: NextRequest, ctx: Ctx) {
+  const { path } = await ctx.params;
+  const tenant = await tenantOf(req);
+  if (!tenant) return unauthorized();
+  if (path[0] === "company") return saveCompany(req, tenant);
+  return notFound();
+}
+
 export async function POST(req: NextRequest, ctx: Ctx) {
   const { path } = await ctx.params;
   const [res, id, sub] = path;
+  const tenant = await tenantOf(req);
+  if (!tenant) return unauthorized();
+  if (res === "company") return saveCompany(req, tenant);
+
+  const company = await confirmedCompany(tenant);
+  if (!company) return needsOnboarding();
   const body = await req.json().catch(() => ({}));
 
   switch (res) {
@@ -71,19 +133,10 @@ export async function POST(req: NextRequest, ctx: Ctx) {
       const d = parsed.data;
       const participants = d.depth === "standard" ? d.participants.slice(0, 4) : d.participants;
       // Idempotent on question text within a 10-minute window (§13.4)
-      const recent = (await sessions.list()).find((s) => s.question === d.question && Date.now() - Date.parse(s.created_at) < 600_000 && s.status !== "error");
+      const recent = (await sessions.list(tenant)).find((s) => s.question === d.question && Date.now() - Date.parse(s.created_at) < 600_000 && s.status !== "error");
       if (recent) return json(recent, 200);
-      const session: BoardSession = {
-        id: `bs_${crypto.randomUUID().slice(0, 8)}`,
-        question: d.question,
-        horizon_months: d.horizon_months,
-        depth: d.depth,
-        participants,
-        created_at: new Date().toISOString(),
-        status: "queued",
-      };
-      await sessions.create(session);
-      // Sessions run server-side, independent of the browser connection.
+      const session: BoardSession = { id: `bs_${crypto.randomUUID().slice(0, 8)}`, question: d.question, horizon_months: d.horizon_months, depth: d.depth, participants, created_at: new Date().toISOString(), status: "queued" };
+      await sessions.create(tenant, session);
       after(() => runSession(session.id));
       return json(session, 201);
     }
@@ -91,7 +144,7 @@ export async function POST(req: NextRequest, ctx: Ctx) {
     case "decision-packages": {
       if (sub !== "assumptions") return notFound();
       const sessionId = id.replace(/^pkg-/, "");
-      const rec = await sessions.get(sessionId);
+      const rec = await sessions.get(sessionId, tenant);
       if (!rec?.package) return notFound("package_not_ready");
       const overrides = body.reset ? {} : { ...rec.overrides, [String(body.assumption_id)]: Number(body.value) };
       const pkg = await rerunWithOverrides(sessionId, overrides);
@@ -100,58 +153,24 @@ export async function POST(req: NextRequest, ctx: Ctx) {
 
     case "decisions": {
       if (sub !== "commit") return notFound();
-      const rec = await sessions.get(id.replace(/^pkg-/, ""));
+      const rec = await sessions.get(id.replace(/^pkg-/, ""), tenant);
       if (!rec?.package) return notFound("package_not_ready");
       const pkg = rec.package;
       const opt = pkg.options.find((o) => o.option_id === body.option_id) ?? pkg.options[0];
       if (!opt.feasible) return json({ error: "option_infeasible" }, 409);
-      const entry: LedgerEntry = {
-        id: `d-${pkg.session_id}-${opt.option_id}`,
-        title: opt.title,
-        decision_class: pkg.decision_class,
-        committed_at: new Date().toISOString(),
-        approver: String(body.approver ?? "Owner / CEO"),
-        predicted: opt.profit_impact,
-        realized: null,
-        status: "tracking",
-        months_elapsed: 0,
-      };
-      return json(await ledger.add(entry), 201);
+      const entry: LedgerEntry = { id: `d-${pkg.session_id}-${opt.option_id}`, title: opt.title, decision_class: pkg.decision_class, committed_at: new Date().toISOString(), approver: String(body.approver ?? "Owner / CEO"), predicted: opt.profit_impact, realized: null, status: "tracking", months_elapsed: 0 };
+      return json(await ledger.add(tenant, entry), 201);
     }
 
     case "scenarios":
-      return json(simulateScenario(body.levers ?? {}));
+      return json(simulateScenario(body.levers ?? {}, company));
 
     case "agents": {
       if (sub !== "ask") return notFound();
       const q = String(body.question ?? "").slice(0, 1000);
       if (!q.trim()) return json({ error: "question_required" }, 400);
-      return json(await askAgent(id as AgentId, q));
+      return json(await askAgent(id as AgentId, q, company));
     }
-
-    case "ingest":
-      return json(MAPPING_JOB, 201);
-
-    case "onboarding":
-      return json({ ok: true });
   }
   return notFound();
 }
-
-const MAPPING_JOB = {
-  job_id: "job_5512",
-  file: "GL_export_2026.xlsx",
-  sheet: "Journal",
-  rows: 18_420,
-  template_saved: false,
-  mapping: [
-    { source: "Txn Date", sample: "2026-03-14", target: "gl_entry.date", confidence: 0.99 },
-    { source: "Acct Code", sample: "4010", target: "gl_entry.account_code", confidence: 0.97 },
-    { source: "Account Name", sample: "Revenue – Retainers", target: "gl_entry.account_name", confidence: 0.96 },
-    { source: "Dr", sample: "0.00", target: "gl_entry.debit", confidence: 0.93 },
-    { source: "Cr", sample: "48,500.00", target: "gl_entry.credit", confidence: 0.93 },
-    { source: "Cost Ctr", sample: "DLV-02", target: "department.cost_centre", confidence: 0.74 },
-    { source: "Proj", sample: "ACME-WEB", target: "project.name", confidence: 0.68 },
-    { source: "Memo", sample: "Nov retainer", target: "ignore", confidence: 0.81 },
-  ],
-};

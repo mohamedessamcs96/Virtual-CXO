@@ -4,6 +4,7 @@
  * Deterministic: same inputs + seed → same outputs.
  */
 import type { Assumption, Estimate, FrontierPoint } from "@/lib/types";
+import type { CompanyState } from "@/lib/company";
 import { buildParams, currentPlan, incrementalCost, pointDraw, simulatePlan, type ChannelId, type Draw, type ModelParams, type Plan } from "./model";
 import { solveProgram, SOLVER_NAME, type ExtraConstraint, type SolveResult } from "./milp";
 
@@ -172,9 +173,10 @@ export async function quantify(input: {
   constraints?: ExtraConstraint[];
   widen?: ParamDispute[];
   includeOptimum?: boolean;
+  company: CompanyState;
 }): Promise<QuantResult> {
   const started = performance.now();
-  const p = buildParams(input.assumptions);
+  const p = buildParams(input.assumptions, input.company);
   const extra = input.constraints ?? [];
   const widen = new Set(input.widen ?? []);
   const programId = `${input.session_id}-prog-1`;
@@ -286,7 +288,7 @@ export async function quantify(input: {
     optimum_option_id: optimum?.feasible ? "opt-optimal" : options[0].option_id,
     frontier,
     tornado,
-    baseline_gp_12m: 22_400_000,
+    baseline_gp_12m: input.company.months.slice(-12).reduce((t, m) => t + (m.revenue ?? 0) - (m.direct_cost ?? 0), 0),
     solver: { name: SOLVER_NAME, gap_pct: 0.01, seed: SEED, draws: DRAWS, runtime_ms: Math.round(performance.now() - started), variables, constraints },
     constraints_applied: extra,
     program_object: {

@@ -16,6 +16,19 @@ npm run dev                    # http://localhost:3000
 | Auth | `/sign-in`, and `/app/*` is protected by `src/proxy.ts` |
 | Product | `/app` cockpit, `/app/decision-room`, `/app/scenario-lab`, `/app/ledger`, `/app/data-health`, `/app/settings`, `/app/demo-requests` (sales inbox for bookings), `/onboarding` |
 
+## Company state first
+
+New accounts land on `/onboarding` and can't open `/app` until they confirm their state. They enter their profile, objective and cash floor, 12 months of revenue, direct cost, operating expense and cash (paste straight from Excel), and their sales and marketing setup. Everything after that is computed from the company's own numbers in `src/server/analytics.ts`:
+
+- KPIs with trend forecasts and residual-based intervals
+- monitoring rules that raise risk flags and decisions
+- the driver tree, levers and data-quality gates
+- the metric facts the board briefs on
+
+The quant model is calibrated from the same state. Response curves use benchmark priors placed relative to current spend until spend and lead history is uploaded. "Explore with a sample company" on the sign-in page seeds a ready-made company.
+
+The Decision Room shows the board at a round table. Each advisor visibly works through the metrics in its briefing, proposals travel to the solver at the centre, and statements type out. In demo mode (no API key) steps are paced so you can watch.
+
 ## The decision engine (`src/server`)
 
 The spec's central rule holds: **agents never produce numbers.**
@@ -34,7 +47,7 @@ Without `ANTHROPIC_API_KEY` the app runs **scripted agents** and says so in the 
 ## Still to do before real customers
 
 - **Auth** is a signed-cookie placeholder: any email opens the demo tenant, with no password. Replace it with Clerk or Auth0 (spec §14).
-- **Firm State Model data** (KPIs, driver tree, data health) is still a fixed snapshot fixture. File upload and mapping are visual only. Real ingestion is phase 0 in the roadmap.
+- **Data intake** is the onboarding interview and manual monthly totals. Ledger file upload and connectors are not built yet.
 - **Booking emails** are not sent. Bookings are stored and appear in `/app/demo-requests`. Hook up an email provider and a video-link generator.
 - Only the **budget allocation** decision class (channel spend and sales hiring) is modelled. Other questions abstain, as the spec intends.
 - Model parameters are calibrated priors for the demo tenant, not fitted from data.

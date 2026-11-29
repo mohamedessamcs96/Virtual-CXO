@@ -32,7 +32,17 @@ const EVENT_TYPES: SessionEventType[] = [
   "error",
 ];
 
-export type AgentState = { state: "idle" | "thinking" | "spoke" | "objected"; status?: string };
+export type AgentState = {
+  state: "idle" | "thinking" | "spoke" | "objected";
+  status?: string;
+  /** Metric labels from its briefing that the advisor is working through (real inputs, not reasoning). */
+  focus?: string[];
+  /** Latest thing it said, for the table view. */
+  said?: string;
+  saidKind?: "position" | "objection" | "finding" | "verdict";
+  /** seq of the latest contribution, used to replay the "beam" animation */
+  pulse?: number;
+};
 
 export type LiveOption = {
   option_id: string;
@@ -54,6 +64,7 @@ export type SessionState = {
   options: LiveOption[];
   recommendedOptionId?: string;
   tier?: Tier;
+  quant: { state: "idle" | "compiling" | "solving" | "solved"; label?: string; best?: LiveOption };
   packageId?: string;
   abstain?: { text: string; needs: string[] };
   startedAt: number;
@@ -67,6 +78,7 @@ const initial = (): SessionState => ({
   agents: {},
   transcript: [],
   options: [],
+  quant: { state: "idle" },
   startedAt: Date.now(),
 });
 
@@ -93,12 +105,17 @@ function reducer(s: SessionState, a: Action): SessionState {
       next.statusLine = String(p.status ?? "");
       break;
     case "agent.thinking":
-      if (agent) next.agents = { ...s.agents, [agent]: { state: "thinking", status: String(p.status ?? "") } };
+      if (agent === "quant") next.quant = { state: "compiling", label: String(p.status ?? "") };
+      if (agent) next.agents = { ...s.agents, [agent]: { ...s.agents[agent], state: "thinking", status: String(p.status ?? ""), focus: (p.focus as string[] | undefined) ?? s.agents[agent]?.focus } };
       break;
     case "agent.position":
     case "challenger.finding":
     case "arbitration.result":
-      if (agent && agent in s.agents) next.agents = { ...s.agents, [agent]: { state: "spoke" } };
+      if (agent && agent in s.agents)
+        next.agents = {
+          ...s.agents,
+          [agent]: { ...s.agents[agent], state: "spoke", said: String(p.text ?? p.kind ?? ""), saidKind: e.type === "challenger.finding" ? "finding" : e.type === "arbitration.result" ? "verdict" : "position", pulse: e.seq },
+        };
       next.transcript = [...s.transcript, e];
       if (e.type === "arbitration.result") {
         next.recommendedOptionId = p.recommended_option_id as string;
@@ -106,19 +123,28 @@ function reducer(s: SessionState, a: Action): SessionState {
       }
       break;
     case "agent.objection":
-      if (agent) next.agents = { ...s.agents, [agent]: { state: "objected" } };
+      if (agent) next.agents = { ...s.agents, [agent]: { ...s.agents[agent], state: "objected", said: String(p.text ?? ""), saidKind: "objection", pulse: e.seq } };
       next.transcript = [...s.transcript, e];
       break;
     case "program.compiled":
-    case "simulation.result":
+      next.quant = { ...s.quant, state: "compiling", label: `${p.variables} variables · ${p.constraints} constraints` };
+      next.transcript = [...s.transcript, e];
+      break;
     case "solver.started":
+      next.quant = { ...s.quant, state: "solving", label: String(p.solver ?? "Solving") };
       next.transcript = [...s.transcript, e];
       break;
-    case "solver.result":
-      if (agent) next.agents = { ...s.agents, [agent]: { state: "spoke" } };
+    case "simulation.result":
+      next.transcript = [...s.transcript, e];
+      break;
+    case "solver.result": {
+      if (agent) next.agents = { ...s.agents, [agent]: { ...s.agents[agent], state: "spoke" } };
       next.options = p.options as LiveOption[];
+      const best = next.options.find((o) => o.feasible !== false) ?? next.options[0];
+      next.quant = { state: "solved", label: `Optimal · gap ${p.gap_pct}%`, best };
       next.transcript = [...s.transcript, e];
       break;
+    }
     case "package.ready":
       next.status = "complete";
       next.packageId = p.package_id as string;

@@ -7,6 +7,7 @@ import type { AgentId, SessionEvent } from "@/lib/types";
 import { PHASES, type LiveOption, type SessionState } from "@/lib/use-board-session";
 import { cn, fmtValue } from "@/lib/utils";
 import { AgentAvatar } from "./agent-avatar";
+import { TypeText } from "./type-text";
 import { EstimateText, IntervalBar } from "./num";
 import { Badge } from "./ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "./ui/card";
@@ -105,7 +106,7 @@ export function Transcript({ state }: { state: SessionState }) {
             </div>
             <ul className="space-y-2.5">
               {items.map((e) => (
-                <TranscriptItem key={e.seq} e={e} />
+                <TranscriptItem key={e.seq} e={e} animate={state.status === "live"} />
               ))}
             </ul>
           </section>
@@ -116,7 +117,7 @@ export function Transcript({ state }: { state: SessionState }) {
   );
 }
 
-function TranscriptItem({ e }: { e: SessionEvent }) {
+function TranscriptItem({ e, animate }: { e: SessionEvent; animate: boolean }) {
   const p = e.payload as Record<string, unknown>;
   const agent = p.agent as AgentId | "system" | undefined;
   const text = p.text as string | undefined;
@@ -186,7 +187,7 @@ function TranscriptItem({ e }: { e: SessionEvent }) {
           {p.stance && !isObjection ? <Badge>{String(p.stance)}</Badge> : null}
           {p.option ? <span className="text-xs text-muted-foreground">proposes “{String(p.option)}”</span> : null}
         </div>
-        <p className="text-[13px] leading-relaxed">{text}</p>
+        <p className="text-[13px] leading-relaxed">{text ? <TypeText key={text} text={text} speed={90} instant={!animate} /> : null}</p>
         {Array.isArray(p.claims) && p.claims.length ? (
           <ul className="flex flex-wrap gap-1.5">
             {(p.claims as { text: string; ref: string }[]).map((c) => (

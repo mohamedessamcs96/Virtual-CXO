@@ -45,6 +45,8 @@ export type KpiTile = {
   label: string;
   value: Estimate;
   target?: number;
+  /** What the target is, e.g. "Plan" or "Trend" */
+  target_label?: string;
   delta_pct?: number;
   direction: "higher_is_better" | "lower_is_better";
   series: { period: string; actual: number | null; p10?: number; p90?: number; forecast?: number }[];

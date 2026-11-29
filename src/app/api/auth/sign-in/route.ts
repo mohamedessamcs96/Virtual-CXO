@@ -1,9 +1,11 @@
 import type { NextRequest } from "next/server";
 import * as z from "zod/v4";
 import { createSessionToken, SESSION_COOKIE } from "@/server/auth";
+import { companies, ledger } from "@/server/store";
+import { sampleCompany } from "@/lib/company";
 
 // Any address that looks like an email is accepted; no password in the demo.
-const Input = z.object({ email: z.string().trim().regex(/^[^\s@]+@[^\s@]+$/), password: z.string().optional() });
+const Input = z.object({ email: z.string().trim().regex(/^[^\s@]+@[^\s@]+$/), password: z.string().optional(), demo: z.boolean().optional() });
 
 /**
  * Demo sign-in: any email opens the demo tenant as Owner. No password is checked.
@@ -13,8 +15,14 @@ export async function POST(req: NextRequest) {
   const parsed = Input.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return Response.json({ error: "invalid", message: "Enter an email address, like name@company.com." }, { status: 400 });
   const email = parsed.data.email.toLowerCase();
+  // The product tour opens a ready-made sample company; everyone else starts at onboarding.
+  if (parsed.data.demo && !(await companies.get(email))) {
+    await companies.save(sampleCompany(email));
+    await ledger.seedSample(email);
+  }
   const token = await createSessionToken({ email, name: email.split("@")[0], role: "owner" });
-  const res = Response.json({ ok: true });
+  const company = await companies.get(email);
+  const res = Response.json({ ok: true, next: company?.status === "confirmed" ? "/app" : "/onboarding" });
   res.headers.append("Set-Cookie", `${SESSION_COOKIE}=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${7 * 86400}${process.env.NODE_ENV === "production" ? "; Secure" : ""}`);
   return res;
 }

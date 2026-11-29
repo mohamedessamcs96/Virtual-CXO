@@ -17,7 +17,7 @@ import {
 import { AGENTS, CLASS_LABEL } from "@/lib/agents";
 import { useAlerts, useCreateSession, useDriverTree, useKpis, useLevers } from "@/lib/api";
 import type { DriverNode, KpiTile, QueueItem } from "@/lib/types";
-import { cn, fmtDate, fmtPct, fmtValue } from "@/lib/utils";
+import { cn, fmtPct, fmtValue } from "@/lib/utils";
 import { AgentAvatar } from "@/components/agent-avatar";
 import { HistoryChart, Sparkline } from "@/components/charts/charts";
 import { EstimateText, Num } from "@/components/num";
@@ -34,7 +34,7 @@ export default function CockpitPage() {
   return (
     <div className="space-y-6">
       <PageHeader
-        eyebrow={`Good morning · ${fmtDate("2026-11-29T08:00:00Z", { weekday: "long", month: "long", day: "numeric" })}`}
+        eyebrow="Your company today"
         title="Cockpit"
         description="Where the company stands against plan, and what the board thinks needs a decision."
         actions={
@@ -84,7 +84,7 @@ function KpiBand() {
           <CardContent className="space-y-2">
             <p className="text-sm font-semibold leading-snug">{r.title}</p>
             <p className="text-[13px] text-muted-foreground">
-              Largest client is <Num prov={r.prov}>27.4%</Num> of trailing-3-month revenue. Monitoring rule fires at 30%.
+              {r.detail} <Num prov={r.prov} className="text-xs">source</Num>
             </p>
           </CardContent>
         </Card>
@@ -111,14 +111,14 @@ function KpiCard({ k }: { k: KpiTile }) {
           <EstimateText e={k.value} className="text-2xl font-semibold tracking-tight" />
           {k.delta_pct != null ? (
             <span className={cn("num shrink-0 text-xs font-medium", good ? "text-success" : "text-danger")}>
-              {fmtPct(k.delta_pct, { sign: true })} {isRevenue ? "vs plan" : k.id === "gross_margin_pct" ? "pts m/m" : "m/m"}
+              {fmtPct(k.delta_pct, { sign: true })} {isRevenue ? `vs ${(k.target_label ?? "plan").toLowerCase()}` : k.id === "gross_margin_pct" ? "pts m/m" : "m/m"}
             </span>
           ) : null}
         </div>
         <Sparkline data={k.series} unit={k.value.unit} />
         {k.target != null ? (
           <p className="text-[11px] text-muted-foreground">
-            {isRevenue ? "Plan" : "Target"} {fmtValue(k.target, k.value.unit)} · dashed = 3-month forecast
+            {k.target_label ?? (isRevenue ? "Plan" : "Target")} {fmtValue(k.target, k.value.unit)} · dashed = 3-month forecast
           </p>
         ) : null}
       </CardContent>

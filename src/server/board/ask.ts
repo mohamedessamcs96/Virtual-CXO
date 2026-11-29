@@ -1,6 +1,7 @@
 /** Direct question to one agent outside a board session (POST /v1/agents/{id}/ask, spec §12.8). */
 import * as z from "zod/v4";
-import { TENANT } from "@/lib/mock/data";
+import type { CompanyState } from "@/lib/company";
+import { deriveSnapshot } from "../analytics";
 import type { AgentId, GroundedText } from "@/lib/types";
 import { resolveAssumptions } from "../quant/model";
 import { ROLE, systemPrompt } from "./agents";
@@ -14,27 +15,40 @@ const AnswerSchema = z.object({
   citations: z.array(z.enum(METRIC_IDS)).describe("Metric ids your answer relies on."),
 });
 
-const SCRIPTED: Partial<Record<AgentId, z.infer<typeof AnswerSchema>>> = {
-  cfo: { answer: "Cash is EGP 9.62M at November close and runway is 7.4 months. Revenue came in 5.5% below plan, so the pressure is on the top line rather than cost.", citations: ["cash_balance.month.2026-11", "cash_runway_months", "revenue_vs_plan.2026-11"] },
-  cmo: { answer: "Meta CAC is EGP 9,850, up 38% over two quarters, while outbound payback held at 4.1 months. Meta looks saturated; outbound does not.", citations: ["cac.channel.meta", "cac.channel.meta.change_2q", "payback.channel.outbound"] },
-  cso: { answer: "Q1 pipeline coverage is 2.6× against a 3.0× target, and win rate is 21.5% over six months. Coverage is the gap, not conversion.", citations: ["coverage.pipeline.q1", "coverage.pipeline.target", "win_rate.t6m"] },
-  chro: { answer: "Headcount is 46 and a sales hire takes about 45 days to fill, so anything decided now produces little before February.", citations: ["headcount.total", "time_to_hire.sales"] },
-  coo: { answer: "Billable utilization is 63.8%, below the monitoring threshold, so delivery capacity is not the constraint right now.", citations: ["utilization.month.2026-11"] },
-  risk: { answer: "The largest client is 27.4% of trailing-three-month revenue, close to the concentration limit.", citations: ["concentration.customer.top1"] },
-};
+function scripted(agent: AgentId, metric: (id: string) => { display: string } | undefined): z.infer<typeof AnswerSchema> {
+  const d = (id: string) => metric(id)?.display;
+  switch (agent) {
+    case "cfo":
+      return { answer: `Cash is ${d("cash_balance.latest")} and covers ${d("cash_cover_months")} of costs. Gross margin is ${d("gross_margin_pct.latest")}.`, citations: ["cash_balance.latest", "cash_cover_months", "gross_margin_pct.latest"] };
+    case "cmo":
+      return { answer: `Marketing spend is ${d("spend.marketing.total")} a month${d("cost_per_lead") ? `, at ${d("cost_per_lead")} per qualified lead` : ""}.`, citations: ["spend.marketing.total", ...(d("cost_per_lead") ? (["cost_per_lead"] as const) : [])] };
+    case "cso":
+      return d("headcount.sales") ? { answer: `The team has ${d("headcount.sales")} reps${d("win_rate") ? ` with a ${d("win_rate")} win rate` : ""}. Revenue last month was ${d("revenue.month.latest")}.`, citations: ["headcount.sales", "revenue.month.latest"] } : { answer: `Revenue last month was ${d("revenue.month.latest")}.`, citations: ["revenue.month.latest"] };
+    case "chro":
+      return d("headcount.total") ? { answer: `Headcount is ${d("headcount.total")}. New sales hires take months to ramp.`, citations: ["headcount.total"] } : { answer: "Add your headcount in Settings and I can answer workforce questions from it.", citations: [] };
+    case "coo":
+      return d("utilization") ? { answer: `Billable utilization is ${d("utilization")}.`, citations: ["utilization"] } : { answer: `Gross margin is ${d("gross_margin_pct.latest")}, which reflects delivery cost.`, citations: ["gross_margin_pct.latest"] };
+    case "risk":
+      return d("concentration.top1") ? { answer: `The largest client is ${d("concentration.top1")} of revenue.`, citations: ["concentration.top1"] } : { answer: `Cash covers ${d("cash_cover_months")} of costs.`, citations: ["cash_cover_months"] };
+    default:
+      return { answer: "Ask me about a metric in my domain and I'll answer from your snapshot.", citations: [] };
+  }
+}
 
-export async function askAgent(agent: AgentId, question: string): Promise<{ agent: AgentId; answer: string; grounded: GroundedText; citations: string[]; snapshot_version: string; mode: "live" | "scripted"; model?: string }> {
-  const assumptions = resolveAssumptions();
-  const facts = [...metricFacts(), ...assumptionFacts(assumptions), ...structuralFacts(12)];
+export async function askAgent(agent: AgentId, question: string, company: CompanyState): Promise<{ agent: AgentId; answer: string; grounded: GroundedText; citations: string[]; snapshot_version: string; mode: "live" | "scripted"; model?: string }> {
+  const snapshot = deriveSnapshot(company);
+  const assumptions = resolveAssumptions(company);
+  const facts = [...metricFacts(snapshot), ...assumptionFacts(assumptions), ...structuralFacts(12)];
+  const metric = (id: string) => snapshot.metrics.find((m) => m.id === id);
   const live = llmEnabled() && !!ROLE[agent];
   const r = await runAgent({
     agent,
     system: systemPrompt(agent === "quant" ? "cfo" : agent),
-    user: `Briefing:\n${briefingDigest(assumptions)}\n\nThe CEO asks you directly: """${question}"""\nAnswer from your domain. If the briefing cannot answer it, say what data would.`,
+    user: `Briefing:\n${briefingDigest(company, snapshot, assumptions)}\n\nThe CEO asks you directly: """${question}"""\nAnswer from your domain. If the briefing cannot answer it, say what data would.`,
     schema: AnswerSchema,
     effort: "low",
     live,
-    scripted: () => SCRIPTED[agent] ?? { answer: "Ask me about a metric in my domain and I'll answer from the current snapshot.", citations: [] },
+    scripted: () => scripted(agent, metric),
   });
   const data = r.data as z.infer<typeof AnswerSchema>;
   const grounded = checkGroundedness(data.answer, facts);
@@ -43,7 +57,7 @@ export async function askAgent(agent: AgentId, question: string): Promise<{ agen
     answer: grounded.segments.map((s) => s.v).join("").trim() || "I can't answer that from the data I have without inventing numbers.",
     grounded,
     citations: data.citations,
-    snapshot_version: TENANT.snapshot_version,
+    snapshot_version: snapshot.snapshot_version,
     mode: live && r.ok ? "live" : "scripted",
     model: live && r.ok ? MODEL : undefined,
   };

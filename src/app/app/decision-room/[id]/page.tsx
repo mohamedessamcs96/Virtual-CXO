@@ -8,6 +8,7 @@ import { usePackage, useSession } from "@/lib/api";
 import { useBoardSession } from "@/lib/use-board-session";
 import { AgentColumn, LiveOptions, PhaseStepper, StatusLine, Transcript } from "@/components/board-session";
 import { DecisionPackageView } from "@/components/decision-package";
+import { BoardTable } from "@/components/board-table";
 import { TierBadge } from "@/components/tier-badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -74,12 +75,17 @@ export default function SessionPage() {
               </CardContent>
             </Card>
           ) : null}
-          <div className="grid gap-4 lg:grid-cols-[240px_minmax(0,1fr)] 2xl:grid-cols-[260px_minmax(0,1fr)_340px]">
-            <AgentColumn state={state} />
-            <Transcript state={state} />
-            <div className="lg:col-span-2 2xl:col-span-1">
-              <LiveOptions state={state} />
+          <Card className="hidden overflow-visible md:block">
+            <CardContent className="px-2 pb-2 pt-4">
+              <BoardTable state={state} />
+            </CardContent>
+          </Card>
+          <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_340px]">
+            <div className="md:hidden">
+              <AgentColumn state={state} />
             </div>
+            <Transcript state={state} />
+            <LiveOptions state={state} />
           </div>
         </TabsContent>
 

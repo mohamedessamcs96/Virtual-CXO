@@ -22,7 +22,6 @@ import {
 import { cn, fmtDate } from "@/lib/utils";
 import { useDataHealth } from "@/lib/api";
 import { useQuery } from "@tanstack/react-query";
-import { TENANT } from "@/lib/mock/data";
 import { Button } from "./ui/button";
 import { Kbd } from "./ui/misc";
 import { LogoMark } from "./logo";
@@ -96,13 +95,13 @@ function ThemeToggle() {
   );
 }
 
-function Brand() {
+function Brand({ companyName }: { companyName: string }) {
   return (
     <Link href="/app" className="flex items-center gap-2.5 px-1" aria-label={`${BRAND.name} cockpit`}>
       <LogoMark />
       <span className="leading-tight">
         <span className="block font-display text-[17px] font-medium leading-none">{BRAND.name}</span>
-        <span className="mt-1 block text-[11px] text-muted-foreground">{TENANT.name}</span>
+        <span className="mt-1 block text-[11px] text-muted-foreground">{companyName}</span>
       </span>
     </Link>
   );
@@ -118,7 +117,7 @@ function SidebarFooter() {
         Every figure is traceable to your data or a stated assumption. Nothing is committed without your approval. Your data is never used for training.
       </div>
       <Link href="/onboarding" className="block px-1 text-[12px] text-muted-foreground hover:text-foreground">
-        Restart onboarding (demo) →
+        Update company numbers →
       </Link>
     </div>
   );
@@ -138,7 +137,8 @@ function EngineStatus() {
   );
 }
 
-export function AppShell({ children }: { children: React.ReactNode }) {
+export function AppShell({ children, companyName }: { children: React.ReactNode; companyName: string }) {
+  const firm = useQuery({ queryKey: ["firm-state"], queryFn: async () => (await (await fetch("/api/v1/firm-state")).json()) as { snapshot_version: string; snapshot_at: string } });
   const router = useRouter();
   const [mobileOpen, setMobileOpen] = React.useState(false);
   const { openAsk } = useAsk();
@@ -159,7 +159,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       {/* Desktop sidebar */}
       <aside className="sticky top-0 hidden h-screen w-60 shrink-0 flex-col justify-between border-r bg-card px-3 py-4 lg:flex">
         <div className="space-y-6">
-          <Brand />
+          <Brand companyName={companyName} />
           <NavList />
         </div>
         <SidebarFooter />
@@ -172,7 +172,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <div className="absolute inset-y-0 left-0 flex w-72 flex-col justify-between bg-card px-3 py-4 shadow-xl animate-fade-in">
             <div className="space-y-6">
               <div className="flex items-center justify-between">
-                <Brand />
+                <Brand companyName={companyName} />
                 <Button variant="ghost" size="icon-sm" aria-label="Close menu" onClick={() => setMobileOpen(false)}>
                   <X />
                 </Button>
@@ -195,9 +195,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               className="hidden items-center gap-2 rounded-full border bg-card px-3 py-1 text-xs text-muted-foreground hover:text-foreground sm:inline-flex"
             >
               <span className="size-1.5 rounded-full bg-success" aria-hidden />
-              <span className="font-mono">{TENANT.snapshot_version}</span>
+              <span className="font-mono">{firm.data?.snapshot_version ?? "…"}</span>
               <span aria-hidden>·</span>
-              <span>updated {fmtDate(TENANT.snapshot_at, { month: "short", day: "numeric" })}</span>
+              <span>updated {firm.data ? fmtDate(firm.data.snapshot_at, { month: "short", day: "numeric" }) : "…"}</span>
             </Link>
           </Tooltip>
           <EngineStatus />

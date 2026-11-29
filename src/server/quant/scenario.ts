@@ -4,7 +4,8 @@
  * Price and contractor levers use simple elasticity / utilization rules until their
  * decision classes ship (pricing and capacity are phase 3 in the roadmap).
  */
-import { TENANT } from "@/lib/mock/data";
+import type { CompanyState } from "@/lib/company";
+import { snapshotVersion } from "../analytics";
 import type { Estimate } from "@/lib/types";
 import { buildParams, currentPlan, pointDraw, resolveAssumptions, simulatePlan, type ChannelId, type Draw, type Plan } from "./model";
 
@@ -21,22 +22,23 @@ function rng(seed: number) {
   };
 }
 
-export function simulateScenario(levers: Record<string, number>) {
+export function simulateScenario(levers: Record<string, number>, company: CompanyState) {
   const started = performance.now();
-  const p = buildParams(resolveAssumptions());
+  const p = buildParams(resolveAssumptions(company), company);
+  const reps0 = company.commercial.sales_reps ?? 0;
   const plan: Plan = currentPlan(p);
   for (const c of p.channels) if (levers[c.lever_id] != null) plan.spend[c.id] = levers[c.lever_id] / 1000;
-  plan.hires = Math.max(0, Math.min(p.rep.maxHires, (levers["headcount.sales"] ?? 4) - 4));
-  const removedReps = Math.max(0, 4 - (levers["headcount.sales"] ?? 4));
+  plan.hires = Math.max(0, Math.min(p.rep.maxHires, (levers["headcount.sales"] ?? reps0) - reps0));
+  const removedReps = Math.max(0, reps0 - (levers["headcount.sales"] ?? reps0));
   const price = levers["price.list"] ?? 0;
-  const contractors = (levers["capacity.contractors"] ?? 3) - 3;
+  const contractors = 0;
 
   // Heuristic add-ons (kEGP over 12 months)
-  const priceGp = 180 * price - 14 * price * price;
-  const contractorGp = contractors > 0 ? contractors * 12 * (34 * 0.94 - 32) - contractors * 60 : -contractors * 150;
-  const repCutGp = -removedReps * (12 * 70 - 12 * 38);
-  const extra = priceGp + contractorGp + repCutGp;
-  const extraMonthlyCash = (contractors * -32 + removedReps * 38) / 1;
+  // ~1% of annual gross profit per point of price, with volume loss growing quadratically
+  const priceGp = (p.annualRevenue * p.grossMargin) * (0.01 * price - 0.0008 * price * price);
+  const repCutGp = -removedReps * 12 * (p.rep.gpPerMonth - p.rep.cost);
+  const extra = priceGp + repCutGp + contractors;
+  
 
   const r = rng(20261128);
   const normal = () => Math.sqrt(-2 * Math.log(Math.max(1e-12, r()))) * Math.cos(2 * Math.PI * r());
@@ -56,15 +58,15 @@ export function simulateScenario(levers: Record<string, number>) {
     const b = simulatePlan(base, p, d);
     const extraDraw = extra * (1 + 0.35 * normal());
     uplifts.push((a.gp - b.gp + extraDraw) * 1000);
-    paths.push(a.path.map((c, t) => (c + ((extraDraw / 12) * (t + 1) - extraMonthlyCash * 0) ) * 1000));
+    paths.push(a.path.map((c, t) => (c + (extraDraw / 12) * (t + 1)) * 1000));
     runways.push(a.runway);
   }
   const q = (arr: number[], x: number) => {
     const s = [...arr].sort((m, n) => m - n);
     return s[Math.floor((s.length - 1) * x)];
   };
-  const baselineGp = 22_400_000;
-  const snap = TENANT.snapshot_version;
+  const baselineGp = company.months.slice(-12).reduce((t, m) => t + (m.revenue ?? 0) - (m.direct_cost ?? 0), 0);
+  const snap = snapshotVersion(company);
   const gross_profit: Estimate = {
     p50: baselineGp + q(uplifts, 0.5),
     p10: baselineGp + q(uplifts, 0.1),
@@ -122,7 +124,7 @@ export function simulateScenario(levers: Record<string, number>) {
     floor_breach_month: breach,
     cash_path,
     tornado,
-    components: { meta: comp("meta"), google: comp("google"), outbound: comp("outbound"), reps: repsOnly, price: priceGp * 1000, contractors: contractorGp * 1000 },
+    components: { meta: comp("meta"), google: comp("google"), outbound: comp("outbound"), reps: repsOnly, price: priceGp * 1000 },
     computed_ms: Math.round(performance.now() - started),
   };
 }

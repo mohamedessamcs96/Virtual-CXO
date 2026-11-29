@@ -6,12 +6,18 @@
 import { EventEmitter } from "node:events";
 import { promises as fs } from "node:fs";
 import path from "node:path";
+import { createHash } from "node:crypto";
 import type { BoardSession, DecisionPackage, LedgerEntry, SessionEvent } from "@/lib/types";
+import type { CompanyState } from "@/lib/company";
 import { LEDGER } from "@/lib/mock/data";
+
+/** File-safe key for a tenant (the signed-in email in this version). */
+export const tenantKey = (tenant: string) => createHash("sha256").update(tenant.toLowerCase()).digest("hex").slice(0, 24);
 
 const DIR = path.join(process.cwd(), ".data");
 
 export type SessionRecord = {
+  tenant: string;
   session: BoardSession;
   events: SessionEvent[];
   package?: DecisionPackage;
@@ -60,17 +66,19 @@ async function loadAll() {
 }
 
 export const sessions = {
-  async list() {
+  async list(tenant: string) {
     await loadAll();
-    return [...mem.sessions.values()].map((r) => r.session).sort((a, b) => b.created_at.localeCompare(a.created_at));
+    return [...mem.sessions.values()].filter((r) => r.tenant === tenant).map((r) => r.session).sort((a, b) => b.created_at.localeCompare(a.created_at));
   },
-  async get(id: string) {
+  /** Pass the tenant to enforce isolation; omit only for internal server use. */
+  async get(id: string, tenant?: string) {
     await loadAll();
-    return mem.sessions.get(id) ?? null;
+    const rec = mem.sessions.get(id) ?? null;
+    return rec && (tenant === undefined || rec.tenant === tenant) ? rec : null;
   },
-  async create(session: BoardSession) {
+  async create(tenant: string, session: BoardSession) {
     await loadAll();
-    const rec: SessionRecord = { session, events: [], overrides: {} };
+    const rec: SessionRecord = { tenant, session, events: [], overrides: {} };
     mem.sessions.set(session.id, rec);
     await writeJson(`sessions/${session.id}.json`, rec);
     return rec;
@@ -94,15 +102,30 @@ export const sessions = {
 
 // ---- ledger ------------------------------------------------------------------
 export const ledger = {
-  async list(): Promise<LedgerEntry[]> {
-    const stored = await readJson<LedgerEntry[] | null>("ledger.json", null);
-    return stored ?? [...LEDGER];
+  async list(tenant: string): Promise<LedgerEntry[]> {
+    return readJson<LedgerEntry[]>(`ledger/${tenantKey(tenant)}.json`, []);
   },
-  async add(entry: LedgerEntry) {
-    const all = await ledger.list();
+  async add(tenant: string, entry: LedgerEntry) {
+    const all = await ledger.list(tenant);
     const next = [entry, ...all.filter((e) => e.id !== entry.id)];
-    await writeJson("ledger.json", next);
+    await writeJson(`ledger/${tenantKey(tenant)}.json`, next);
     return entry;
+  },
+  /** The product tour's sample company starts with a history of committed decisions. */
+  async seedSample(tenant: string) {
+    if ((await ledger.list(tenant)).length) return;
+    await writeJson(`ledger/${tenantKey(tenant)}.json`, LEDGER);
+  },
+};
+
+// ---- company state -------------------------------------------------------------
+export const companies = {
+  async get(tenant: string): Promise<CompanyState | null> {
+    return readJson<CompanyState | null>(`companies/${tenantKey(tenant)}.json`, null);
+  },
+  async save(state: CompanyState) {
+    await writeJson(`companies/${tenantKey(state.tenant)}.json`, { ...state, updated_at: new Date().toISOString() });
+    return companies.get(state.tenant);
   },
 };
 

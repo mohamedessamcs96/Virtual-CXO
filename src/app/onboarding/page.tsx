@@ -2,126 +2,154 @@
 
 import * as React from "react";
 import { useRouter } from "next/navigation";
-import {
-  ArrowLeft,
-  ArrowRight,
-  Check,
-  CircleCheck,
-  CloudUpload,
-  FileSpreadsheet,
-  Flag,
-  Keyboard,
-  LoaderCircle,
-  Plug,
-  ShieldCheck,
-  TriangleExclamationPoint,
-} from "lucide-react";
-import { saveOnboarding, uploadFile } from "@/lib/api";
-import { CASH, DIRECT_COST, MONTHS, REVENUE } from "@/lib/mock/data";
-import { cn, fmtMoney, fmtPct } from "@/lib/utils";
-import { Badge } from "@/components/ui/badge";
+import { ArrowLeft, ArrowRight, Check, CircleCheck, ClipboardPaste, LoaderCircle, ShieldCheck, Sparkles, TriangleExclamationPoint } from "lucide-react";
+import { Area, CartesianGrid, ComposedChart, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { INDUSTRIES, SIZE_BANDS, missingRequired, periodLabel, sampleCompany, type CompanyState, type MonthRow } from "@/lib/company";
+import { cn, fmtMoney } from "@/lib/utils";
+import { LogoMark } from "@/components/logo";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Field, Input } from "@/components/ui/input";
-import { Progress } from "@/components/ui/misc";
+import { Skeleton } from "@/components/ui/misc";
 import { Switch } from "@/components/ui/switch";
-import { LogoMark } from "@/components/logo";
 
-const STEPS = ["Company profile", "Objective & constraints", "Your data", "Confirm mapping", "Baseline review"];
-
-type MappingRow = { source: string; sample: string; target: string; confidence: number; confirmed?: boolean };
-
-type State = {
-  step: number;
-  profile: { name: string; industry: string; size: string; revenue: string; country: string; currency: string; fiscal: string };
-  objective: { objective: string; cashFloor: string; maxHeadcount: string; noBorrowing: boolean };
-  intake: { files: string[]; manual: boolean };
-  mapping: MappingRow[];
-  saveTemplate: boolean;
-  flagged: string[];
-};
-
-const EMPTY: State = {
-  step: 0,
-  profile: { name: "", industry: "", size: "", revenue: "", country: "Egypt", currency: "EGP", fiscal: "January" },
-  objective: { objective: "gross_profit_12m", cashFloor: "", maxHeadcount: "", noBorrowing: false },
-  intake: { files: [], manual: false },
-  mapping: [],
-  saveTemplate: true,
-  flagged: [],
-};
-
-const TARGETS = [
-  "gl_entry.date",
-  "gl_entry.account_code",
-  "gl_entry.account_name",
-  "gl_entry.debit",
-  "gl_entry.credit",
-  "department.cost_centre",
-  "project.name",
-  "customer_segment.name",
-  "ignore",
+const STEPS = ["Company", "Objective", "Financials", "Sales & marketing", "Review"];
+const TITLES = ["Tell us about your company", "What should the board optimize?", "Your last 12 months", "How you sell", "Does this match your books?"];
+const INTROS = [
+  "This takes about ten minutes. Everything you enter stays private to your company and can be changed later.",
+  "These become hard constraints every recommendation must respect.",
+  "Monthly totals from your accounting system. Paste straight from Excel: copy the four columns and press ⌘V in the first cell.",
+  "Current monthly levels. The board uses these as the starting point for every option it considers.",
+  "Nothing unlocks until you confirm. If these don't match your own records, fix them first.",
 ];
 
-const KEY = "vcxo-onboarding";
+const parseNum = (s: string): number | null => {
+  const t = s.replace(/[,\s]/g, "").replace(/[^\d.\-]/g, "");
+  if (!t || t === "-" || t === ".") return null;
+  const n = Number(t);
+  return Number.isFinite(n) ? n : null;
+};
+
+/** Number input that shows thousands separators and stores a plain number. */
+function NumInput({ value, onChange, id, placeholder, invalid, suffix, className, onPaste }: { value: number | null; onChange: (v: number | null) => void; id?: string; placeholder?: string; invalid?: boolean; suffix?: string; className?: string; onPaste?: (e: React.ClipboardEvent<HTMLInputElement>) => void }) {
+  const [text, setText] = React.useState(value == null ? "" : value.toLocaleString("en-US"));
+  const [focused, setFocused] = React.useState(false);
+  const shown = focused ? text : value == null ? "" : value.toLocaleString("en-US");
+  return (
+    <div className="relative">
+      <Input
+        id={id}
+        inputMode="decimal"
+        value={shown}
+        placeholder={placeholder}
+        aria-invalid={invalid || undefined}
+        className={cn("num text-right", suffix && "pr-12", className)}
+        onFocus={() => {
+          setText(value == null ? "" : String(value));
+          setFocused(true);
+        }}
+        onBlur={() => setFocused(false)}
+        onChange={(e) => {
+          setText(e.target.value);
+          onChange(parseNum(e.target.value));
+        }}
+        onPaste={onPaste}
+      />
+      {suffix ? <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-xs text-muted-foreground">{suffix}</span> : null}
+    </div>
+  );
+}
 
 export default function OnboardingPage() {
   const router = useRouter();
-  const [s, setS] = React.useState<State>(EMPTY);
-  const [hydrated, setHydrated] = React.useState(false);
-  const [errors, setErrors] = React.useState<Record<string, string>>({});
+  const [c, setC] = React.useState<CompanyState | null>(null);
+  const [saving, setSaving] = React.useState<"idle" | "saving" | "saved" | "error">("idle");
+  const [errors, setErrors] = React.useState<string[]>([]);
+  const [confirming, setConfirming] = React.useState(false);
   const headingRef = React.useRef<HTMLHeadingElement>(null);
+  const loaded = React.useRef(false);
 
-  // Resumable: progress is saved on every change (§12.1).
   React.useEffect(() => {
-    try {
-      const raw = localStorage.getItem(KEY);
-      // eslint-disable-next-line react-hooks/set-state-in-effect -- one-time sync from browser storage
-      if (raw) setS({ ...EMPTY, ...JSON.parse(raw) });
-    } catch {}
-    setHydrated(true);
-  }, []);
+    fetch("/api/v1/company")
+      .then((r) => {
+        if (r.status === 401) {
+          router.replace("/sign-in?next=/onboarding");
+          return null;
+        }
+        return r.json();
+      })
+      .then((d: CompanyState | null) => {
+        if (d) {
+          loaded.current = true;
+          setC(d);
+        }
+      });
+  }, [router]);
+
+  // Autosave to the server (resumable on any device).
   React.useEffect(() => {
-    if (!hydrated) return;
-    try {
-      localStorage.setItem(KEY, JSON.stringify(s));
-    } catch {}
-  }, [s, hydrated]);
+    if (!c || !loaded.current) return;
+    const t = setTimeout(async () => {
+      setSaving("saving");
+      const res = await fetch("/api/v1/company", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(c) });
+      setSaving(res.ok ? "saved" : "error");
+    }, 600);
+    return () => clearTimeout(t);
+  }, [c]);
+
   React.useEffect(() => {
     headingRef.current?.focus();
-  }, [s.step]);
+  }, [c?.step]);
 
-  const patch = <K extends keyof State>(k: K, v: Partial<State[K]> | State[K]) =>
-    setS((x) => ({ ...x, [k]: Array.isArray(v) || typeof v !== "object" ? v : { ...(x[k] as object), ...v } }));
+  if (!c) {
+    return (
+      <div className="mx-auto max-w-4xl space-y-4 px-6 py-16">
+        <Skeleton className="h-10 w-72" />
+        <Skeleton className="h-64" />
+      </div>
+    );
+  }
 
-  const validate = (): boolean => {
-    const e: Record<string, string> = {};
-    if (s.step === 0) {
-      if (!s.profile.name.trim()) e.name = "Enter your company's name";
-      if (!s.profile.industry) e.industry = "Choose the closest industry";
-      if (!s.profile.size) e.size = "Choose a size band";
+  const step = c.step;
+  const set = (fn: (x: CompanyState) => CompanyState) => setC((x) => (x ? fn(x) : x));
+  const go = (n: number) => {
+    setErrors([]);
+    set((x) => ({ ...x, step: Math.max(0, Math.min(STEPS.length - 1, n)) }));
+  };
+
+  const validateStep = (): string[] => {
+    if (step === 0) return [!c.profile.name.trim() && "Enter your company name", !c.profile.industry && "Choose an industry", !c.profile.size_band && "Choose a size band"].filter(Boolean) as string[];
+    if (step === 1) return c.objective.cash_floor == null ? ["Set a cash floor (enter 0 if you have none)"] : [];
+    if (step === 2) {
+      const full = c.months.filter((m) => m.revenue != null && m.direct_cost != null && m.opex != null && m.cash != null).length;
+      return full < 6 ? [`Fill at least 6 complete months (you have ${full}). Twelve gives the best forecasts.`] : [];
     }
-    if (s.step === 1) {
-      if (!s.objective.cashFloor) e.cashFloor = "Set a cash floor. Enter 0 if you have none";
+    if (step === 3) {
+      const e: string[] = [];
+      if (c.commercial.spend_meta == null && c.commercial.spend_google == null && c.commercial.spend_outbound == null) e.push("Enter monthly spend for at least one channel (0 is fine)");
+      if (c.commercial.sales_reps == null) e.push("Enter the number of sales reps (0 is fine)");
+      return e;
     }
-    if (s.step === 2 && !s.intake.files.length && !s.intake.manual) e.intake = "Upload at least one file, or choose manual entry";
-    if (s.step === 3 && s.mapping.some((m) => m.confidence < 0.8 && !m.confirmed)) e.mapping = "Confirm the highlighted columns before continuing";
-    setErrors(e);
-    return Object.keys(e).length === 0;
+    return [];
   };
 
   const next = () => {
-    if (!validate()) return;
-    saveOnboarding(s).catch(() => {});
-    setS((x) => ({ ...x, step: Math.min(STEPS.length - 1, x.step + 1) }));
+    const e = validateStep();
+    setErrors(e);
+    if (!e.length) go(step + 1);
   };
-  const back = () => setS((x) => ({ ...x, step: Math.max(0, x.step - 1) }));
 
-  const finish = () => {
-    try {
-      localStorage.removeItem(KEY);
-    } catch {}
-    router.push("/app");
+  const confirm = async () => {
+    setConfirming(true);
+    const res = await fetch("/api/v1/company", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...c, confirm: true }) });
+    if (res.ok) {
+      router.push("/app");
+      router.refresh();
+      return;
+    }
+    const d = await res.json().catch(() => ({}));
+    setErrors(d.missing ?? ["Couldn't save. Try again."]);
+    setConfirming(false);
   };
 
   return (
@@ -132,64 +160,80 @@ export default function OnboardingPage() {
             <LogoMark />
             <span className="text-sm font-semibold">Set up your board</span>
           </div>
-          <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
-            <Check className="size-3.5 text-success" /> Progress saved. Resume anytime.
+          <span className="flex items-center gap-1.5 text-xs text-muted-foreground" aria-live="polite">
+            {saving === "saving" ? <LoaderCircle className="size-3.5 animate-spin" /> : saving === "error" ? <TriangleExclamationPoint className="size-3.5 text-danger" /> : <Check className="size-3.5 text-success" />}
+            {saving === "saving" ? "Saving…" : saving === "error" ? "Couldn't save" : "Saved. Resume anytime."}
           </span>
         </div>
         <div className="mx-auto max-w-4xl px-4 pb-4 sm:px-6">
           <ol className="grid grid-cols-5 gap-2" aria-label="Onboarding steps">
             {STEPS.map((label, i) => (
-              <li key={label} aria-current={i === s.step ? "step" : undefined}>
-                <div className={cn("h-1 rounded-full", i < s.step ? "bg-primary" : i === s.step ? "bg-primary/60" : "bg-muted")} />
-                <span className={cn("mt-1.5 hidden text-[11px] font-medium sm:block", i <= s.step ? "text-foreground" : "text-muted-foreground")}>
-                  {i + 1}. {label}
-                </span>
+              <li key={label} aria-current={i === step ? "step" : undefined}>
+                <button type="button" disabled={i > step} onClick={() => go(i)} className="block w-full text-left disabled:cursor-default">
+                  <div className={cn("h-1 rounded-full", i < step ? "bg-primary" : i === step ? "bg-brass" : "bg-muted")} />
+                  <span className={cn("mt-1.5 hidden text-[11px] font-medium sm:block", i <= step ? "text-foreground" : "text-muted-foreground")}>
+                    {i + 1}. {label}
+                  </span>
+                </button>
               </li>
             ))}
           </ol>
-          <p className="mt-2 text-xs text-muted-foreground sm:hidden">
-            Step {s.step + 1} of {STEPS.length}: {STEPS[s.step]}
-          </p>
         </div>
       </header>
 
       <main className="mx-auto w-full max-w-4xl flex-1 px-4 py-8 sm:px-6">
-        <h1 ref={headingRef} tabIndex={-1} className="font-display text-3xl font-medium tracking-tight outline-none">
-          {["Tell us about your company", "What should the board optimize?", "Bring in what you have", "Check how we read your file", "Does this match your books?"][s.step]}
-        </h1>
-        <p className="mt-1 max-w-2xl text-sm text-muted-foreground">
-          {
-            [
-              "About 15 minutes in total. You can skip anything you don't know, and the board will ask when it matters.",
-              "These become hard constraints that every recommendation inherits. You can change them later in Settings.",
-              "Excel or CSV exports from your accounting system are enough. If you have nothing, the interview alone gives you a working baseline with wider ranges.",
-              "We proposed a mapping from your columns to our standard fields. Anything we're less than 80% sure about needs your confirmation.",
-              "Nothing else unlocks until you confirm this. If the numbers don't match your own records, the board shouldn't advise you yet.",
-            ][s.step]
-          }
-        </p>
+        <div className="flex flex-wrap items-end justify-between gap-4">
+          <div>
+            <h1 ref={headingRef} tabIndex={-1} className="font-display text-3xl font-medium tracking-tight outline-none">
+              {TITLES[step]}
+            </h1>
+            <p className="mt-1 max-w-2xl text-sm text-muted-foreground">{INTROS[step]}</p>
+          </div>
+          {step < 4 ? (
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => {
+                const s = sampleCompany(c.tenant);
+                set((x) => ({ ...s, status: "draft", step: x.step, confirmed_at: undefined }));
+              }}
+            >
+              <Sparkles /> Fill with sample numbers
+            </Button>
+          ) : null}
+        </div>
 
         <div className="mt-8">
-          {s.step === 0 && <StepProfile s={s} patch={patch} errors={errors} />}
-          {s.step === 1 && <StepObjective s={s} patch={patch} errors={errors} />}
-          {s.step === 2 && <StepIntake s={s} setS={setS} errors={errors} />}
-          {s.step === 3 && <StepMapping s={s} setS={setS} errors={errors} />}
-          {s.step === 4 && <StepBaseline s={s} setS={setS} />}
+          {step === 0 && <StepProfile c={c} set={set} />}
+          {step === 1 && <StepObjective c={c} set={set} />}
+          {step === 2 && <StepFinancials c={c} set={set} />}
+          {step === 3 && <StepCommercial c={c} set={set} />}
+          {step === 4 && <StepReview c={c} />}
         </div>
+
+        {errors.length ? (
+          <div role="alert" className="mt-6 rounded-md border border-danger/30 bg-danger-soft/50 p-4 text-sm">
+            <ul className="list-disc space-y-1 pl-5">
+              {errors.map((e) => (
+                <li key={e}>{e}</li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
       </main>
 
       <footer className="sticky bottom-0 border-t bg-card/95 backdrop-blur">
         <div className="mx-auto flex max-w-4xl items-center justify-between gap-3 px-4 py-3 sm:px-6">
-          <Button variant="ghost" onClick={back} disabled={s.step === 0}>
+          <Button variant="ghost" onClick={() => go(step - 1)} disabled={step === 0}>
             <ArrowLeft /> Back
           </Button>
-          {s.step < STEPS.length - 1 ? (
+          {step < STEPS.length - 1 ? (
             <Button onClick={next}>
               Continue <ArrowRight />
             </Button>
           ) : (
-            <Button onClick={finish} disabled={s.flagged.length > 0}>
-              <CircleCheck /> Yes, this matches my books
+            <Button onClick={confirm} disabled={confirming || missingRequired(c).length > 0}>
+              {confirming ? <LoaderCircle className="animate-spin" /> : <CircleCheck />} Confirm and open my board
             </Button>
           )}
         </div>
@@ -198,314 +242,178 @@ export default function OnboardingPage() {
   );
 }
 
-type StepProps = { s: State; errors: Record<string, string>; patch: <K extends keyof State>(k: K, v: Partial<State[K]>) => void };
+type StepProps = { c: CompanyState; set: (fn: (x: CompanyState) => CompanyState) => void };
+const selectCls = "h-9 w-full rounded-lg border border-input bg-card px-3 text-sm";
 
-function Select({ id, value, onChange, options, placeholder, invalid }: { id: string; value: string; onChange: (v: string) => void; options: string[]; placeholder?: string; invalid?: boolean }) {
-  return (
-    <select
-      id={id}
-      value={value}
-      onChange={(e) => onChange(e.target.value)}
-      aria-invalid={invalid || undefined}
-      className="h-9 w-full rounded-lg border border-input bg-card px-3 text-sm aria-invalid:border-danger"
-    >
-      {placeholder ? <option value="">{placeholder}</option> : null}
-      {options.map((o) => (
-        <option key={o}>{o}</option>
-      ))}
-    </select>
-  );
-}
-
-function StepProfile({ s, patch, errors }: StepProps) {
-  const p = s.profile;
+function StepProfile({ c, set }: StepProps) {
+  const p = c.profile;
+  const up = (k: keyof CompanyState["profile"]) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => set((x) => ({ ...x, profile: { ...x.profile, [k]: e.target.value } }));
   return (
     <div className="grid gap-5 sm:grid-cols-2">
       <div className="sm:col-span-2">
-        <Field label="Company name" htmlFor="name" error={errors.name}>
-          <Input id="name" value={p.name} onChange={(e) => patch("profile", { name: e.target.value })} aria-invalid={!!errors.name || undefined} autoComplete="organization" placeholder="e.g. Nile Digital Studio" />
+        <Field label="Company name" htmlFor="name">
+          <Input id="name" value={p.name} onChange={up("name")} autoComplete="organization" />
         </Field>
       </div>
-      <Field label="Industry" htmlFor="industry" error={errors.industry} hint="Sets your starting driver tree and benchmarks.">
-        <Select id="industry" value={p.industry} onChange={(v) => patch("profile", { industry: v })} invalid={!!errors.industry} placeholder="Choose…" options={["Professional services / agency", "Software", "Light manufacturing", "Retail", "Distribution"]} />
+      <Field label="Industry" htmlFor="industry" hint="Sets your starting driver tree and benchmarks.">
+        <select id="industry" className={selectCls} value={p.industry} onChange={up("industry")}>
+          <option value="">Choose…</option>
+          {INDUSTRIES.map((i) => (
+            <option key={i}>{i}</option>
+          ))}
+        </select>
       </Field>
-      <Field label="Employees" htmlFor="size" error={errors.size}>
-        <Select id="size" value={p.size} onChange={(v) => patch("profile", { size: v })} invalid={!!errors.size} placeholder="Choose…" options={["20–49", "50–99", "100–200"]} />
+      <Field label="Employees" htmlFor="size">
+        <select id="size" className={selectCls} value={p.size_band} onChange={up("size_band")}>
+          <option value="">Choose…</option>
+          {SIZE_BANDS.map((i) => (
+            <option key={i}>{i}</option>
+          ))}
+        </select>
       </Field>
-      <Field label="Annual revenue (optional)" htmlFor="rev" hint="A band is fine.">
-        <Select id="rev" value={p.revenue} onChange={(v) => patch("profile", { revenue: v })} placeholder="Prefer not to say" options={["EGP 10M–50M", "EGP 50M–150M", "EGP 150M–500M"]} />
+      <Field label="Country" htmlFor="country">
+        <select id="country" className={selectCls} value={p.country} onChange={up("country")}>
+          {["Egypt", "Saudi Arabia", "United Arab Emirates", "Jordan", "Other"].map((i) => (
+            <option key={i}>{i}</option>
+          ))}
+        </select>
       </Field>
-      <div className="grid grid-cols-3 gap-3">
-        <Field label="Country" htmlFor="country">
-          <Select id="country" value={p.country} onChange={(v) => patch("profile", { country: v })} options={["Egypt", "Saudi Arabia", "UAE"]} />
-        </Field>
+      <div className="grid grid-cols-2 gap-3">
         <Field label="Currency" htmlFor="currency">
-          <Select id="currency" value={p.currency} onChange={(v) => patch("profile", { currency: v })} options={["EGP", "SAR", "AED", "USD"]} />
+          <select id="currency" className={selectCls} value={p.currency} onChange={up("currency")}>
+            {["EGP", "SAR", "AED", "USD"].map((i) => (
+              <option key={i}>{i}</option>
+            ))}
+          </select>
         </Field>
-        <Field label="FY starts" htmlFor="fiscal">
-          <Select id="fiscal" value={p.fiscal} onChange={(v) => patch("profile", { fiscal: v })} options={["January", "April", "July"]} />
+        <Field label="Fiscal year starts" htmlFor="fy">
+          <select id="fy" className={selectCls} value={p.fiscal_start} onChange={up("fiscal_start")}>
+            {["January", "April", "July", "October"].map((i) => (
+              <option key={i}>{i}</option>
+            ))}
+          </select>
         </Field>
       </div>
     </div>
   );
 }
 
-function StepObjective({ s, patch, errors }: StepProps) {
-  const o = s.objective;
+function StepObjective({ c, set }: StepProps) {
+  const o = c.objective;
+  const up = <K extends keyof CompanyState["objective"]>(k: K, v: CompanyState["objective"][K]) => set((x) => ({ ...x, objective: { ...x.objective, [k]: v } }));
   return (
     <div className="space-y-6">
-      <fieldset className="space-y-2">
+      <fieldset>
         <legend className="mb-2 text-[13px] font-medium">Objective</legend>
         <div className="grid gap-3 sm:grid-cols-3">
-          {[
-            { id: "gross_profit_12m", label: "12-month gross profit", hint: "Recommended for most companies" },
-            { id: "revenue_growth", label: "Revenue growth", hint: "Subject to your cash floor" },
-            { id: "cash_preservation", label: "Cash preservation", hint: "When survival comes first" },
-          ].map((x) => (
-            <label key={x.id} className={cn("cursor-pointer rounded-xl border p-4 transition-colors", o.objective === x.id ? "border-primary bg-primary-soft/50" : "hover:bg-muted/50")}>
-              <input type="radio" name="obj" className="sr-only" checked={o.objective === x.id} onChange={() => patch("objective", { objective: x.id })} />
+          {(
+            [
+              ["gross_profit_12m", "12-month gross profit", "Recommended for most companies"],
+              ["revenue_growth", "Revenue growth", "Within your cash floor"],
+              ["cash_preservation", "Cash preservation", "When survival comes first"],
+            ] as const
+          ).map(([id, label, hint]) => (
+            <label key={id} className={cn("cursor-pointer rounded-md border p-4 transition-colors", o.objective === id ? "border-primary bg-primary-soft/50" : "hover:bg-muted/50")}>
+              <input type="radio" name="obj" className="sr-only" checked={o.objective === id} onChange={() => up("objective", id)} />
               <span className="flex items-center justify-between text-sm font-medium">
-                {x.label} {o.objective === x.id ? <Check className="size-4 text-primary" /> : null}
+                {label} {o.objective === id ? <Check className="size-4 text-primary" /> : null}
               </span>
-              <span className="block text-xs text-muted-foreground">{x.hint}</span>
+              <span className="block text-xs text-muted-foreground">{hint}</span>
             </label>
           ))}
         </div>
       </fieldset>
       <div className="grid gap-5 sm:grid-cols-2">
-        <Field label={`Cash floor (${s.profile.currency})`} htmlFor="floor" error={errors.cashFloor} hint="The lowest cash balance you'd accept in any month.">
-          <Input id="floor" inputMode="numeric" value={o.cashFloor} onChange={(e) => patch("objective", { cashFloor: e.target.value.replace(/[^\d]/g, "") })} placeholder="e.g. 2500000" aria-invalid={!!errors.cashFloor || undefined} />
+        <Field label={`Cash floor (${c.profile.currency})`} htmlFor="floor" hint="The lowest cash balance you'd accept in any month.">
+          <NumInput id="floor" value={o.cash_floor} onChange={(v) => up("cash_floor", v)} placeholder="e.g. 2,500,000" />
         </Field>
-        <Field label="Maximum headcount (optional)" htmlFor="hc">
-          <Input id="hc" inputMode="numeric" value={o.maxHeadcount} onChange={(e) => patch("objective", { maxHeadcount: e.target.value.replace(/[^\d]/g, "") })} placeholder="No limit" />
+        <Field label={`Monthly revenue plan (${c.profile.currency}, optional)`} htmlFor="plan" hint="Used to compare actuals against plan. Leave empty to compare against trend.">
+          <NumInput id="plan" value={o.revenue_plan_monthly} onChange={(v) => up("revenue_plan_monthly", v)} />
         </Field>
-        <div className="flex items-start justify-between gap-4 rounded-xl border p-4 sm:col-span-2">
+        <Field label="Maximum headcount (optional)" htmlFor="maxhc">
+          <NumInput id="maxhc" value={o.max_headcount} onChange={(v) => up("max_headcount", v)} placeholder="No limit" />
+        </Field>
+        <div className="flex items-start justify-between gap-4 rounded-md border p-4">
           <div>
             <p className="text-[13px] font-medium">No borrowing</p>
-            <p className="text-xs text-muted-foreground">An owner rule. Plans will never draw on credit facilities.</p>
+            <p className="text-xs text-muted-foreground">Plans will never draw on credit facilities.</p>
           </div>
-          <Switch checked={o.noBorrowing} onCheckedChange={(v) => patch("objective", { noBorrowing: v })} aria-label="No borrowing" />
+          <Switch checked={o.no_borrowing} onCheckedChange={(v) => up("no_borrowing", v)} aria-label="No borrowing" />
         </div>
       </div>
     </div>
   );
 }
 
-function StepIntake({ s, setS, errors }: { s: State; setS: React.Dispatch<React.SetStateAction<State>>; errors: Record<string, string> }) {
-  const [busy, setBusy] = React.useState(false);
-  const [drag, setDrag] = React.useState(false);
-  const inputRef = React.useRef<HTMLInputElement>(null);
+const COLS: { key: keyof Omit<MonthRow, "period">; label: string }[] = [
+  { key: "revenue", label: "Revenue" },
+  { key: "direct_cost", label: "Direct cost" },
+  { key: "opex", label: "Operating expense" },
+  { key: "cash", label: "Cash at month end" },
+];
 
-  const handle = async (names: string[]) => {
-    if (!names.length) return;
-    setBusy(true);
-    const job = await uploadFile(names[0]);
-    setS((x) => ({ ...x, intake: { ...x.intake, files: [...new Set([...x.intake.files, ...names])] }, mapping: x.mapping.length ? x.mapping : job.mapping }));
-    setBusy(false);
+function StepFinancials({ c, set }: StepProps) {
+  const update = (i: number, k: keyof Omit<MonthRow, "period">, v: number | null) => set((x) => ({ ...x, months: x.months.map((m, j) => (j === i ? { ...m, [k]: v } : m)) }));
+  const paste = (rowStart: number, colStart: number) => (e: React.ClipboardEvent<HTMLInputElement>) => {
+    const text = e.clipboardData.getData("text");
+    if (!/[\t\n]/.test(text)) return;
+    e.preventDefault();
+    const rows = text.trim().split(/\r?\n/).map((r) => r.split("\t"));
+    set((x) => ({
+      ...x,
+      months: x.months.map((m, i) => {
+        const r = rows[i - rowStart];
+        if (!r) return m;
+        const next = { ...m };
+        r.forEach((cell, j) => {
+          const col = COLS[colStart + j];
+          if (col) next[col.key] = parseNum(cell);
+        });
+        return next;
+      }),
+    }));
   };
-
+  const filled = c.months.filter((m) => COLS.every((col) => m[col.key] != null)).length;
   return (
-    <div className="space-y-5">
-      <div
-        onDragOver={(e) => {
-          e.preventDefault();
-          setDrag(true);
-        }}
-        onDragLeave={() => setDrag(false)}
-        onDrop={(e) => {
-          e.preventDefault();
-          setDrag(false);
-          handle([...e.dataTransfer.files].map((f) => f.name));
-        }}
-        className={cn("flex flex-col items-center justify-center gap-3 rounded-2xl border-2 border-dashed px-6 py-10 text-center transition-colors", drag ? "border-primary bg-primary-soft/40" : "border-input")}
-      >
-        <span className="flex size-12 items-center justify-center rounded-xl bg-primary-soft text-primary">
-          {busy ? <LoaderCircle className="size-6 animate-spin" /> : <CloudUpload className="size-6" />}
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3 text-sm">
+        <span className="flex items-center gap-2 text-muted-foreground">
+          <ClipboardPaste className="size-4" /> Tip: paste a block of cells from Excel into any cell.
         </span>
-        <div>
-          <p className="text-sm font-medium">{busy ? "Reading your file…" : "Drop Excel, CSV or PDF files here"}</p>
-          <p className="text-xs text-muted-foreground">General ledger, sales, marketing spend, payroll summary. Anything you have.</p>
-        </div>
-        <input ref={inputRef} type="file" multiple accept=".xlsx,.xls,.csv,.pdf" className="sr-only" onChange={(e) => handle([...(e.target.files ?? [])].map((f) => f.name))} />
-        <div className="flex flex-wrap justify-center gap-2">
-          <Button variant="secondary" onClick={() => inputRef.current?.click()} disabled={busy}>
-            Choose files
-          </Button>
-          <Button variant="ghost" onClick={() => handle(["GL_export_2026.xlsx"])} disabled={busy}>
-            Use a sample file
-          </Button>
-        </div>
-      </div>
-
-      {s.intake.files.length ? (
-        <ul className="divide-y rounded-xl border">
-          {s.intake.files.map((f) => (
-            <li key={f} className="flex items-center gap-3 px-4 py-3 text-sm">
-              <FileSpreadsheet className="size-4 text-success" />
-              <span className="flex-1 truncate">{f}</span>
-              <Badge tone="success">Parsed</Badge>
-            </li>
-          ))}
-        </ul>
-      ) : null}
-
-      <div className="grid gap-3 sm:grid-cols-2">
-        <button
-          type="button"
-          aria-pressed={s.intake.manual}
-          onClick={() => setS((x) => ({ ...x, intake: { ...x.intake, manual: !x.intake.manual } }))}
-          className={cn("flex items-start gap-3 rounded-xl border p-4 text-left transition-colors", s.intake.manual ? "border-primary bg-primary-soft/50" : "hover:bg-muted/50")}
-        >
-          <Keyboard className="mt-0.5 size-5 text-muted-foreground" />
-          <span>
-            <span className="block text-sm font-medium">Type the key numbers instead</span>
-            <span className="block text-xs text-muted-foreground">A monthly close screen with the 15 numbers that matter.</span>
-          </span>
-        </button>
-        <div className="flex items-start gap-3 rounded-xl border border-dashed p-4 opacity-70">
-          <Plug className="mt-0.5 size-5 text-muted-foreground" />
-          <span>
-            <span className="flex items-center gap-2 text-sm font-medium">
-              Connect your systems <Badge>Coming soon</Badge>
-            </span>
-            <span className="block text-xs text-muted-foreground">Zoho Books, QuickBooks, Odoo, HubSpot, Meta Ads and more.</span>
-          </span>
-        </div>
-      </div>
-      {errors.intake ? (
-        <p role="alert" className="text-sm text-danger">
-          {errors.intake}
-        </p>
-      ) : null}
-      <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
-        <ShieldCheck className="size-3.5 text-success" /> Files are encrypted with a key unique to your company and never used to train models.
-      </p>
-    </div>
-  );
-}
-
-function StepMapping({ s, setS, errors }: { s: State; setS: React.Dispatch<React.SetStateAction<State>>; errors: Record<string, string> }) {
-  const rows = s.mapping;
-  const update = (i: number, r: Partial<MappingRow>) => setS((x) => ({ ...x, mapping: x.mapping.map((m, j) => (j === i ? { ...m, ...r } : m)) }));
-  if (!rows.length)
-    return <p className="text-sm text-muted-foreground">You chose manual entry, so there&apos;s nothing to map. Continue to review your baseline.</p>;
-  const needs = rows.filter((r) => r.confidence < 0.8 && !r.confirmed).length;
-  return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="text-sm">
-          <span className="font-medium">GL_export_2026.xlsx</span> <span className="text-muted-foreground">· sheet “Journal” · 18,420 rows</span>
-        </p>
-        {needs ? <Badge tone="warning">{needs} column{needs > 1 ? "s" : ""} need your confirmation</Badge> : <Badge tone="success">All columns confirmed</Badge>}
+        <span className={cn("num font-medium", filled >= 12 ? "text-success" : filled >= 6 ? "text-warning" : "text-muted-foreground")}>{filled} of 12 months complete</span>
       </div>
       <Card>
         <CardContent className="overflow-x-auto px-0 pb-0">
-          <table className="w-full min-w-[640px] text-left text-[13px]">
+          <table className="w-full min-w-[680px] text-left text-[13px]">
             <thead>
               <tr className="border-b bg-muted/40 text-xs text-muted-foreground">
-                <th scope="col" className="px-4 py-2 font-medium">Your column</th>
-                <th scope="col" className="px-4 py-2 font-medium">Sample</th>
-                <th scope="col" className="px-4 py-2 font-medium">Maps to</th>
-                <th scope="col" className="px-4 py-2 font-medium">Confidence</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y">
-              {rows.map((r, i) => {
-                const low = r.confidence < 0.8;
-                return (
-                  <tr key={r.source} className={cn(low && !r.confirmed && "bg-warning-soft/40")}>
-                    <td className="px-4 py-2.5 font-medium">{r.source}</td>
-                    <td className="px-4 py-2.5 font-mono text-xs text-muted-foreground">{r.sample}</td>
-                    <td className="px-4 py-2.5">
-                      <select
-                        value={r.target}
-                        onChange={(e) => update(i, { target: e.target.value, confirmed: true })}
-                        className="h-8 w-full rounded-md border border-input bg-card px-2 font-mono text-xs"
-                        aria-label={`Field for ${r.source}`}
-                      >
-                        {TARGETS.map((t) => (
-                          <option key={t}>{t}</option>
-                        ))}
-                      </select>
-                    </td>
-                    <td className="px-4 py-2.5">
-                      <div className="flex items-center gap-2">
-                        <Progress value={r.confidence * 100} tone={low ? "warning" : "success"} className="w-16" label={`Confidence ${Math.round(r.confidence * 100)}%`} />
-                        <span className="num w-8 text-xs">{Math.round(r.confidence * 100)}%</span>
-                        {low ? (
-                          r.confirmed ? (
-                            <Check className="size-4 text-success" aria-label="confirmed" />
-                          ) : (
-                            <Button size="sm" variant="secondary" onClick={() => update(i, { confirmed: true })}>
-                              Confirm
-                            </Button>
-                          )
-                        ) : null}
-                      </div>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </CardContent>
-      </Card>
-      {errors.mapping ? (
-        <p role="alert" className="text-sm text-danger">
-          {errors.mapping}
-        </p>
-      ) : null}
-      <div className="flex items-center justify-between gap-4 rounded-xl border p-4">
-        <div>
-          <p className="text-[13px] font-medium">Save as a template</p>
-          <p className="text-xs text-muted-foreground">Next month&apos;s export from the same system maps in one click.</p>
-        </div>
-        <Switch checked={s.saveTemplate} onCheckedChange={(v) => setS((x) => ({ ...x, saveTemplate: v }))} aria-label="Save mapping as template" />
-      </div>
-    </div>
-  );
-}
-
-function StepBaseline({ s, setS }: { s: State; setS: React.Dispatch<React.SetStateAction<State>> }) {
-  const toggle = (m: string) => setS((x) => ({ ...x, flagged: x.flagged.includes(m) ? x.flagged.filter((f) => f !== m) : [...x.flagged, m] }));
-  return (
-    <div className="space-y-4">
-      <div className="flex items-start gap-3 rounded-xl bg-success-soft/60 p-4 text-sm">
-        <ShieldCheck className="mt-0.5 size-4 shrink-0 text-success" />
-        <p>
-          Reconciled to your general ledger. The largest monthly gap is <span className="num font-medium">0.18%</span> (August), within the 0.5% gate.
-        </p>
-      </div>
-      <Card>
-        <CardContent className="overflow-x-auto px-0 pb-0">
-          <table className="w-full min-w-[640px] text-left text-[13px]">
-            <thead>
-              <tr className="border-b bg-muted/40 text-xs text-muted-foreground">
-                <th scope="col" className="px-4 py-2 font-medium">Month</th>
-                <th scope="col" className="px-4 py-2 text-right font-medium">Revenue</th>
-                <th scope="col" className="px-4 py-2 text-right font-medium">Direct cost</th>
-                <th scope="col" className="px-4 py-2 text-right font-medium">Gross margin</th>
-                <th scope="col" className="px-4 py-2 text-right font-medium">Cash</th>
+                <th scope="col" className="px-4 py-2 font-medium">
+                  Month
+                </th>
+                {COLS.map((col) => (
+                  <th key={col.key} scope="col" className="px-2 py-2 text-right font-medium">
+                    {col.label} <span className="font-normal">({c.profile.currency})</span>
+                  </th>
+                ))}
                 <th scope="col" className="px-4 py-2 text-right font-medium">
-                  <span className="sr-only">Flag</span>
+                  Gross margin
                 </th>
               </tr>
             </thead>
-            <tbody className="num divide-y">
-              {MONTHS.map((m, i) => {
-                const flagged = s.flagged.includes(m);
+            <tbody className="divide-y">
+              {c.months.map((m, i) => {
+                const margin = m.revenue && m.direct_cost != null ? ((m.revenue - m.direct_cost) / m.revenue) * 100 : null;
                 return (
-                  <tr key={m} className={cn(flagged && "bg-danger-soft/40")}>
-                    <td className="px-4 py-2 font-medium">{m}</td>
-                    <td className="px-4 py-2 text-right">{fmtMoney(REVENUE[i])}</td>
-                    <td className="px-4 py-2 text-right">{fmtMoney(DIRECT_COST[i])}</td>
-                    <td className="px-4 py-2 text-right">{fmtPct(((REVENUE[i] - DIRECT_COST[i]) / REVENUE[i]) * 100)}</td>
-                    <td className="px-4 py-2 text-right">{fmtMoney(CASH[i])}</td>
-                    <td className="px-4 py-1.5 text-right">
-                      <Button variant="ghost" size="sm" aria-pressed={flagged} onClick={() => toggle(m)} className={cn(flagged ? "text-danger" : "text-muted-foreground")}>
-                        <Flag /> {flagged ? "Flagged" : "Flag"}
-                      </Button>
-                    </td>
+                  <tr key={m.period}>
+                    <th scope="row" className="whitespace-nowrap px-4 py-1.5 font-medium">
+                      {periodLabel(m.period)}
+                    </th>
+                    {COLS.map((col, j) => (
+                      <td key={col.key} className="px-2 py-1.5">
+                        <NumInput value={m[col.key]} onChange={(v) => update(i, col.key, v)} onPaste={paste(i, j)} className="h-8" />
+                      </td>
+                    ))}
+                    <td className={cn("num px-4 py-1.5 text-right", margin != null && margin < 0 ? "text-danger" : "text-muted-foreground")}>{margin != null ? `${margin.toFixed(1)}%` : "—"}</td>
                   </tr>
                 );
               })}
@@ -513,14 +421,134 @@ function StepBaseline({ s, setS }: { s: State; setS: React.Dispatch<React.SetSta
           </table>
         </CardContent>
       </Card>
-      {s.flagged.length ? (
-        <div role="alert" className="flex items-start gap-3 rounded-xl border border-danger/30 bg-danger-soft/40 p-4 text-sm">
-          <TriangleExclamationPoint className="mt-0.5 size-4 shrink-0 text-danger" />
-          <p>
-            You flagged {s.flagged.join(", ")}. We&apos;ll hold recommendations until these match. Upload a corrected export or unflag the month once it&apos;s resolved.
-          </p>
+    </div>
+  );
+}
+
+function StepCommercial({ c, set }: StepProps) {
+  const com = c.commercial;
+  const up = (k: keyof CompanyState["commercial"]) => (v: number | null) => set((x) => ({ ...x, commercial: { ...x.commercial, [k]: v } }));
+  const cur = c.profile.currency;
+  return (
+    <div className="space-y-8">
+      <section className="space-y-3">
+        <h2 className="text-sm font-semibold">Marketing spend per month</h2>
+        <div className="grid gap-4 sm:grid-cols-3">
+          <Field label="Meta (Facebook, Instagram)" htmlFor="meta">
+            <NumInput id="meta" value={com.spend_meta} onChange={up("spend_meta")} suffix={cur} />
+          </Field>
+          <Field label="Google Ads" htmlFor="google">
+            <NumInput id="google" value={com.spend_google} onChange={up("spend_google")} suffix={cur} />
+          </Field>
+          <Field label="Outbound (SDRs, tools, lists)" htmlFor="outbound">
+            <NumInput id="outbound" value={com.spend_outbound} onChange={up("spend_outbound")} suffix={cur} />
+          </Field>
         </div>
-      ) : null}
+      </section>
+      <section className="space-y-3">
+        <h2 className="text-sm font-semibold">Sales team</h2>
+        <div className="grid gap-4 sm:grid-cols-4">
+          <Field label="Sales reps" htmlFor="reps">
+            <NumInput id="reps" value={com.sales_reps} onChange={up("sales_reps")} />
+          </Field>
+          <Field label="Cost per rep / month" htmlFor="repcost" hint="Fully loaded">
+            <NumInput id="repcost" value={com.rep_cost} onChange={up("rep_cost")} suffix={cur} />
+          </Field>
+          <Field label="Win rate" htmlFor="win">
+            <NumInput id="win" value={com.win_rate_pct} onChange={up("win_rate_pct")} suffix="%" />
+          </Field>
+          <Field label="Qualified leads / month" htmlFor="leads">
+            <NumInput id="leads" value={com.leads_per_month} onChange={up("leads_per_month")} />
+          </Field>
+        </div>
+      </section>
+      <section className="space-y-3">
+        <h2 className="text-sm font-semibold">
+          Optional <span className="font-normal text-muted-foreground">· each one firms up a class of decisions</span>
+        </h2>
+        <div className="grid gap-4 sm:grid-cols-4">
+          <Field label="Total headcount" htmlFor="hc">
+            <NumInput id="hc" value={com.headcount} onChange={up("headcount")} />
+          </Field>
+          <Field label="Pipeline coverage" htmlFor="cov">
+            <NumInput id="cov" value={com.pipeline_coverage} onChange={up("pipeline_coverage")} suffix="×" />
+          </Field>
+          <Field label="Billable utilization" htmlFor="util">
+            <NumInput id="util" value={com.utilization_pct} onChange={up("utilization_pct")} suffix="%" />
+          </Field>
+          <Field label="Largest client share" htmlFor="top">
+            <NumInput id="top" value={com.top_client_share_pct} onChange={up("top_client_share_pct")} suffix="%" />
+          </Field>
+        </div>
+      </section>
+    </div>
+  );
+}
+
+function StepReview({ c }: { c: CompanyState }) {
+  const months = c.months.filter((m) => COLS.every((col) => m[col.key] != null));
+  const missing = missingRequired(c);
+  if (!months.length) return <p className="text-sm text-muted-foreground">Add your financials first.</p>;
+  const cur = c.profile.currency;
+  const last = months.at(-1)!;
+  const last3 = months.slice(-3);
+  const costs = last3.reduce((s, m) => s + m.direct_cost! + m.opex!, 0) / last3.length;
+  const op = last3.reduce((s, m) => s + m.revenue! - m.direct_cost! - m.opex!, 0) / last3.length;
+  const rev12 = months.reduce((s, m) => s + m.revenue!, 0);
+  const gp12 = months.reduce((s, m) => s + m.revenue! - m.direct_cost!, 0);
+  const data = months.map((m) => ({ period: periodLabel(m.period), revenue: m.revenue!, gp: m.revenue! - m.direct_cost!, cash: m.cash! }));
+  const tiles: [string, string, string?][] = [
+    [`Revenue, last ${months.length} months`, fmtMoney(rev12, { currency: cur })],
+    ["Gross margin", `${((gp12 / Math.max(1, rev12)) * 100).toFixed(1)}%`, `${months.length}-month average`],
+    ["Cash at last month end", fmtMoney(last.cash!, { currency: cur })],
+    ["Cash covers", `${(last.cash! / Math.max(1, costs)).toFixed(1)} months`, "of direct cost + opex"],
+    ["Operating profit / month", fmtMoney(op, { currency: cur, sign: true }), "average of last 3 months"],
+    ["Marketing spend / month", fmtMoney((c.commercial.spend_meta ?? 0) + (c.commercial.spend_google ?? 0) + (c.commercial.spend_outbound ?? 0), { currency: cur })],
+  ];
+  return (
+    <div className="space-y-6">
+      <div className="grid grid-cols-2 gap-px overflow-hidden rounded-md border bg-border sm:grid-cols-3">
+        {tiles.map(([k, v, s]) => (
+          <div key={k} className="bg-card p-4">
+            <div className="text-xs text-muted-foreground">{k}</div>
+            <div className="num mt-0.5 font-display text-2xl">{v}</div>
+            {s ? <div className="text-[11px] text-muted-foreground">{s}</div> : null}
+          </div>
+        ))}
+      </div>
+      <Card>
+        <CardContent className="pt-5">
+          <p className="mb-2 text-sm font-medium">Revenue, gross profit and cash</p>
+          <div className="h-64">
+            <ResponsiveContainer width="100%" height="100%">
+              <ComposedChart data={data} margin={{ top: 8, right: 8, bottom: 0, left: 0 }}>
+                <CartesianGrid stroke="var(--border)" vertical={false} />
+                <XAxis dataKey="period" tick={{ fontSize: 11, fill: "var(--muted-foreground)" }} tickLine={false} axisLine={false} />
+                <YAxis tick={{ fontSize: 11, fill: "var(--muted-foreground)" }} tickLine={false} axisLine={false} width={80} tickFormatter={(v) => fmtMoney(v, { currency: cur })} />
+                <Tooltip formatter={(v) => fmtMoney(Number(v), { currency: cur })} contentStyle={{ background: "var(--card)", border: "1px solid var(--border)", borderRadius: 6, fontSize: 12 }} />
+                <Area dataKey="cash" name="Cash" stroke="var(--brass)" fill="var(--brass)" fillOpacity={0.08} isAnimationActive={false} />
+                <Line dataKey="revenue" name="Revenue" stroke="var(--chart-1)" strokeWidth={2} dot={false} isAnimationActive={false} />
+                <Line dataKey="gp" name="Gross profit" stroke="var(--chart-2)" strokeWidth={2} dot={false} strokeDasharray="4 3" isAnimationActive={false} />
+              </ComposedChart>
+            </ResponsiveContainer>
+          </div>
+        </CardContent>
+      </Card>
+      {missing.length ? (
+        <div role="alert" className="rounded-md border border-warning/40 bg-warning-soft/50 p-4 text-sm">
+          <p className="font-medium">Still needed before the board can run:</p>
+          <ul className="mt-1 list-disc pl-5">
+            {missing.map((m) => (
+              <li key={m}>{m}</li>
+            ))}
+          </ul>
+        </div>
+      ) : (
+        <div className="flex items-start gap-3 rounded-md bg-success-soft/60 p-4 text-sm">
+          <ShieldCheck className="mt-0.5 size-4 shrink-0 text-success" />
+          <p>Everything the board needs is here. Confirm to open your cockpit; you can update these numbers any time.</p>
+        </div>
+      )}
     </div>
   );
 }

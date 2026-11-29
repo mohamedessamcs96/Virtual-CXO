@@ -19,15 +19,17 @@ export default function SignInPage() {
     const res = await fetch("/api/auth/sign-in", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ email: demo ? "ceo@demo-company.com" : email }),
+      body: JSON.stringify(demo ? { email: "ceo@demo-company.com", demo: true } : { email }),
     });
     if (!res.ok) {
       setError((await res.json().catch(() => null))?.message ?? "Sign-in failed. Try again.");
       setPending(false);
       return;
     }
+    const data = (await res.json()) as { next: string };
     const next = new URLSearchParams(window.location.search).get("next");
-    window.location.assign(next && next.startsWith("/") && !next.startsWith("//") ? next : "/app");
+    // New companies always start at onboarding; returning ones go where they were headed.
+    window.location.assign(data.next === "/onboarding" ? "/onboarding" : next && next.startsWith("/") && !next.startsWith("//") ? next : "/app");
   };
 
   return (
@@ -59,7 +61,7 @@ export default function SignInPage() {
             <span className="h-px flex-1 bg-border" /> or <span className="h-px flex-1 bg-border" />
           </div>
           <Button variant="secondary" className="w-full" onClick={() => signIn(undefined, true)} disabled={pending}>
-            Take the product tour with demo data
+            Explore with a sample company
           </Button>
           <p className="mt-6 text-center text-sm text-muted-foreground">
             New here?{" "}

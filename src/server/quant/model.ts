@@ -6,6 +6,7 @@
  * the forecasting service (mmm_v4 etc.) with posteriors; the structure is the same.
  */
 import type { Assumption } from "@/lib/types";
+import type { CompanyState } from "@/lib/company";
 
 export type ChannelId = "meta" | "google" | "outbound";
 
@@ -43,41 +44,75 @@ export type ModelParams = {
   annualRevenue: number;
 };
 
-export const DEFAULT_ASSUMPTIONS: Assumption[] = [
-  { id: "a-absorb", text: "Outbound team can absorb extra budget each month without new hires", value: 45_000, unit: "EGP/mo", min: 0, max: 90_000, step: 5_000, source: "agent_judgment", confidence: 0.6, owner_agent: "cso", expires: "2027-02-28", editable: true },
-  { id: "a-winrate", text: "Win rate on outbound-sourced deals", value: 18, unit: "%", min: 8, max: 30, step: 1, source: "model_estimate", confidence: 0.75, owner_agent: "cso", expires: "2027-01-31", editable: true },
-  { id: "a-ramp", text: "Months for a new sales rep to reach full productivity", value: 4, unit: "months", min: 2, max: 8, step: 1, source: "benchmark", confidence: 0.7, owner_agent: "chro", expires: "2027-05-31", editable: true },
-  { id: "a-repcost", text: "Fully loaded monthly cost per sales rep", value: 38_000, unit: "EGP/mo", min: 25_000, max: 60_000, step: 1_000, source: "ceo_stated", confidence: 0.95, owner_agent: "chro", expires: "2027-06-30", editable: true },
-  { id: "a-halfsat", text: "Meta spend at which returns halve (half-saturation)", value: 140_000, unit: "EGP/mo", min: 80_000, max: 250_000, step: 5_000, source: "model_estimate", confidence: 0.7, owner_agent: "cmo", expires: "2027-01-31", editable: true },
-  { id: "a-floor", text: "Cash floor (hard constraint, change in Settings)", value: 2_500_000, unit: "EGP", min: 0, max: 10_000_000, step: 100_000, source: "ceo_stated", confidence: 1, owner_agent: "cfo", expires: "2027-12-31", editable: false },
-];
-
-export function resolveAssumptions(overrides: Record<string, number> = {}): Assumption[] {
-  return DEFAULT_ASSUMPTIONS.map((a) => (a.id in overrides ? { ...a, value: overrides[a.id] } : a));
+/** Assumptions the board's numbers rest on, seeded from the company's own state. */
+export function assumptionsFor(c: CompanyState): Assumption[] {
+  const com = c.commercial;
+  const outbound = com.spend_outbound ?? 0;
+  const meta = com.spend_meta ?? 0;
+  const round = (v: number, step: number) => Math.max(step, Math.round(v / step) * step);
+  return [
+    { id: "a-absorb", text: "Outbound team can absorb extra budget each month without new hires", value: round(Math.max(20_000, outbound * 0.75), 5_000), unit: `${c.profile.currency}/mo`, min: 0, max: round(Math.max(90_000, outbound * 2), 5_000), step: 5_000, source: "agent_judgment", confidence: 0.6, owner_agent: "cso", expires: "2027-02-28", editable: true },
+    { id: "a-winrate", text: "Win rate on new deals", value: com.win_rate_pct ?? 20, unit: "%", min: 5, max: 50, step: 1, source: com.win_rate_pct != null ? "ceo_stated" : "benchmark", confidence: com.win_rate_pct != null ? 0.8 : 0.5, owner_agent: "cso", expires: "2027-01-31", editable: true },
+    { id: "a-ramp", text: "Months for a new sales rep to reach full productivity", value: 4, unit: "months", min: 2, max: 8, step: 1, source: "benchmark", confidence: 0.7, owner_agent: "chro", expires: "2027-05-31", editable: true },
+    { id: "a-repcost", text: "Fully loaded monthly cost per sales rep", value: com.rep_cost ?? 35_000, unit: `${c.profile.currency}/mo`, min: 5_000, max: round(Math.max(120_000, (com.rep_cost ?? 35_000) * 2), 1_000), step: 1_000, source: com.rep_cost != null ? "ceo_stated" : "benchmark", confidence: com.rep_cost != null ? 0.95 : 0.5, owner_agent: "chro", expires: "2027-06-30", editable: true },
+    { id: "a-halfsat", text: "Meta spend at which returns halve (half-saturation)", value: round(Math.max(30_000, meta * 0.95), 5_000), unit: `${c.profile.currency}/mo`, min: 10_000, max: round(Math.max(250_000, meta * 3), 5_000), step: 5_000, source: "benchmark", confidence: 0.55, owner_agent: "cmo", expires: "2027-01-31", editable: true },
+    { id: "a-floor", text: "Cash floor (hard constraint, change in Settings)", value: c.objective.cash_floor ?? 0, unit: c.profile.currency, min: 0, max: Math.max(10_000_000, (c.objective.cash_floor ?? 0) * 3), step: 100_000, source: "ceo_stated", confidence: 1, owner_agent: "cfo", expires: "2027-12-31", editable: false },
+  ];
 }
 
-export function buildParams(assumptions: Assumption[]): ModelParams {
+export function resolveAssumptions(c: CompanyState, overrides: Record<string, number> = {}): Assumption[] {
+  return assumptionsFor(c).map((a) => (a.id in overrides ? { ...a, value: overrides[a.id] } : a));
+}
+
+/**
+ * Response-curve priors (spec §10.1 rung 0: benchmark priors, labelled low confidence).
+ * Each channel's curve is placed relative to its current spend so the marginal return there
+ * matches a typical value for the channel type. Fitted curves replace these once spend and
+ * outcome history is ingested.
+ */
+const MARGINAL_PRIOR: Record<ChannelId, number> = { meta: 0.85, google: 1.05, outbound: 1.6 };
+
+function channel(id: ChannelId, lever_id: string, label: string, currentK: number, lambda: number, halfSatK: number, sigmaM: number): Channel {
+  const alpha = 0.9;
+  const k = Math.max(15, halfSatK / (1 - lambda));
+  const a0 = Math.max(1, currentK / (1 - lambda));
+  // marginal dy/dx at steady state = M·h'(a0)/(1-λ); solve for M from the prior
+  const h1 = (alpha * Math.pow(a0, alpha - 1) * Math.pow(k, alpha)) / Math.pow(Math.pow(a0, alpha) + Math.pow(k, alpha), 2);
+  const M = currentK > 0 ? (MARGINAL_PRIOR[id] * (1 - lambda)) / h1 : MARGINAL_PRIOR[id] * k * 2.2;
+  return { id, lever_id, label, M, k, alpha, lambda, current: currentK, lb: 0, ub: Math.max(60, currentK * 2.2), sigmaM };
+}
+
+const scaleM = (c: Channel, f: number): Channel => ({ ...c, M: c.M * f });
+
+export function buildParams(assumptions: Assumption[], c: CompanyState): ModelParams {
   const v = Object.fromEntries(assumptions.map((a) => [a.id, a.value]));
   const conf = Object.fromEntries(assumptions.map((a) => [a.id, a.confidence]));
-  const winScale = v["a-winrate"] / 18;
+  const com = c.commercial;
+  const months = c.months.filter((m) => m.revenue != null && m.direct_cost != null && m.opex != null && m.cash != null);
+  const last3 = months.slice(-3);
+  const avg = (f: (m: (typeof months)[number]) => number) => last3.reduce((s, m) => s + f(m), 0) / Math.max(1, last3.length);
+  const revenue12 = months.slice(-12).reduce((s, m) => s + m.revenue!, 0);
+  const gp12 = months.slice(-12).reduce((s, m) => s + m.revenue! - m.direct_cost!, 0);
+  const winScale = v["a-winrate"] / 20;
+  const meta = (com.spend_meta ?? 0) / 1000;
   return {
     horizon: 12,
     channels: [
-      { id: "meta", lever_id: "spend.channel.meta", label: "Meta ads", M: 500, k: v["a-halfsat"] / 1000 / (1 - 0.3), alpha: 0.9, lambda: 0.3, current: 150, lb: 20, ub: 300, sigmaM: 0.12 + (1 - conf["a-halfsat"]) * 0.25 },
-      { id: "google", lever_id: "spend.channel.google", label: "Google ads", M: 420, k: 120, alpha: 0.9, lambda: 0.25, current: 85, lb: 0, ub: 200, sigmaM: 0.18 },
-      { id: "outbound", lever_id: "spend.channel.outbound", label: "Outbound", M: 520 * winScale, k: 183, alpha: 0.9, lambda: 0.4, current: 60, lb: 0, ub: 200, sigmaM: 0.12 + (1 - conf["a-winrate"]) * 0.35 },
+      channel("meta", "spend.channel.meta", "Meta ads", meta, 0.3, v["a-halfsat"] / 1000, 0.15 + (1 - conf["a-halfsat"]) * 0.25),
+      channel("google", "spend.channel.google", "Google ads", (com.spend_google ?? 0) / 1000, 0.25, Math.max(30, ((com.spend_google ?? 0) / 1000) * 1.05), 0.2),
+      scaleM(channel("outbound", "spend.channel.outbound", "Outbound", (com.spend_outbound ?? 0) / 1000, 0.4, Math.max(40, ((com.spend_outbound ?? 0) / 1000) * 1.8), 0.15 + (1 - conf["a-winrate"]) * 0.35), winScale),
     ],
-    rep: { gpPerMonth: 70 * winScale, decay: 0.8, cost: v["a-repcost"] / 1000, hireCost: 30, rampMonths: v["a-ramp"], startDelay: 1, maxHires: 3, sigma: 0.25 },
+    rep: { gpPerMonth: (v["a-repcost"] / 1000) * 1.85 * winScale, decay: 0.8, cost: v["a-repcost"] / 1000, hireCost: Math.round((v["a-repcost"] / 1000) * 0.8), rampMonths: v["a-ramp"], startDelay: 1, maxHires: 3, sigma: 0.25 },
     outboundAbsorb: v["a-absorb"] / 1000,
-    absorbPerRep: 25,
+    absorbPerRep: Math.max(15, (v["a-repcost"] / 1000) * 0.65),
     absorbSigma: 0.15 + (1 - conf["a-absorb"]) * 0.6,
-    cash0: 9620,
-    baseNet: -300,
-    committedOutflow: 1300,
+    cash0: (months.at(-1)?.cash ?? 0) / 1000,
+    baseNet: avg((m) => m.revenue! - m.direct_cost! - m.opex!) / 1000,
+    committedOutflow: Math.max(1, avg((m) => m.direct_cost! + m.opex!) / 1000),
     floor: v["a-floor"] / 1000,
     monthlyDiscount: Math.pow(1.22, -1 / 12),
-    grossMargin: 0.38,
-    annualRevenue: 57_000,
+    grossMargin: revenue12 ? Math.max(0.05, gp12 / revenue12) : 0.35,
+    annualRevenue: Math.max(1, revenue12 / 1000),
   };
 }
 

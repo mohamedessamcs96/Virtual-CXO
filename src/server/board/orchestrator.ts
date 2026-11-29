@@ -4,16 +4,18 @@
  */
 import type { AgentId, Assumption, DecisionPackage, Provenance, SessionEventType, SessionPhase, Tier } from "@/lib/types";
 import { fmtMoney } from "@/lib/utils";
-import { TENANT } from "@/lib/mock/data";
+import type { CompanyState } from "@/lib/company";
 import { resolveAssumptions } from "../quant/model";
+import { deriveSnapshot, type Snapshot } from "../analytics";
 import { quantify, type OptionSpec, type ParamDispute, type QuantResult } from "../quant/quantify";
 import type { ExtraConstraint } from "../quant/milp";
-import { sessions, type SessionRecord } from "../store";
+import { companies, sessions, type SessionRecord } from "../store";
 import { AGENT_PHASE_EFFORT, runAgent } from "./runtime";
-import { assumptionFacts, briefingDigest, metricFacts, structuralFacts } from "./briefing";
+import { assumptionFacts, briefingDigest, focusFor, metricFacts, structuralFacts } from "./briefing";
 import { checkGroundedness, groundedToString, type Fact } from "./groundedness";
 import { ArbitrationSchema, ChallengeSchema, DebateSchema, FrameSchema, OWNERSHIP, ProposalSchema, SCRIPTED, systemPrompt, type Arbitration, type Challenge } from "./agents";
 import { llmEnabled, MODEL } from "./llm";
+import { sleep } from "@/lib/utils";
 
 type Emit = (type: SessionEventType, phase: SessionPhase, payload: Record<string, unknown>) => void;
 
@@ -105,15 +107,21 @@ function computeTier(q: QuantResult, challenge: Challenge): { tier: Tier; reason
   };
 }
 
-export function buildPackage(rec: SessionRecord, q: QuantResult, inputs: QuantInputs, assumptions: Assumption[], rationaleText: string, llmStats: DecisionPackage["llm"]): DecisionPackage {
+export function buildPackage(rec: SessionRecord, q: QuantResult, inputs: QuantInputs, assumptions: Assumption[], rationaleText: string, llmStats: DecisionPackage["llm"], company: CompanyState, snapshot: Snapshot): DecisionPackage {
   const s = rec.session;
   const { tier, reason } = computeTier(q, inputs.challenge);
   const feasible = q.options.filter((o) => o.feasible);
   const lead = feasible[0] ?? q.options[0];
-  const facts = [...metricFacts(), ...assumptionFacts(assumptions), ...structuralFacts(s.horizon_months), ...quantFacts(q)];
-  const outbound = lead.plan.spend.outbound;
-  const meetingsTarget = Math.round(14 * Math.max(1, outbound / 60) * 0.85);
-  facts.push({ value: meetingsTarget, kind: "count", prov: { kind: "derived", ref: "trigger.meetings.outbound", label: "Meetings needed for the plan's outbound response" } });
+  const facts = [...metricFacts(snapshot), ...assumptionFacts(assumptions), ...structuralFacts(s.horizon_months), ...quantFacts(q)];
+  const snap = snapshot.snapshot_version;
+  const cur = company.profile.currency || "EGP";
+  const metric = (id: string) => snapshot.metrics.find((m) => m.id === id);
+  const leads = metric("leads.month");
+  const outboundNow = company.commercial.spend_outbound ?? 0;
+  const outboundPlan = lead.plan.spend.outbound * 1000;
+  const extraShare = outboundNow > 0 ? Math.max(0, outboundPlan - outboundNow) / Math.max(1, metric("spend.marketing.total")?.value ?? 1) : 0;
+  const leadsTarget = leads ? Math.round(leads.value * (1 + 0.6 * extraShare)) : null;
+  if (leadsTarget) facts.push({ value: leadsTarget, kind: "count", prov: { kind: "derived", ref: "trigger.leads", label: "Qualified leads the plan needs per month" } });
   const rationale = checkGroundedness(rationaleText, facts);
   const failure = checkGroundedness(inputs.arbitration.failure_scenario, facts);
 
@@ -122,8 +130,8 @@ export function buildPackage(rec: SessionRecord, q: QuantResult, inputs: QuantIn
       ? `${lead.title}: ${lead.levers.map((l) => `${l.label} ${l.delta}`).join(", ")}. Expected 12-month gross profit uplift of ${fmtMoney(lead.uplift.p50, { sign: true })}, with a ${Math.round(lead.p_positive * 100)}% chance of beating today's plan.`
       : `No single ranked recommendation. ${lead.title} leads on expected profit, but the evidence is not strong enough to rank it.`;
 
-  const due = ["2026-12-05", "2026-12-08", "2026-12-12", "2027-01-09"];
-  const snap = TENANT.snapshot_version;
+  const base = Date.now();
+  const due = [6, 9, 13, 41].map((d) => new Date(base + d * 86_400_000).toISOString().slice(0, 10));
   return {
     id: `pkg-${s.id}`,
     session_id: s.id,
@@ -158,15 +166,21 @@ export function buildPackage(rec: SessionRecord, q: QuantResult, inputs: QuantIn
     assumptions,
     failure_scenario: {
       text: groundedToString(failure) || "Outbound cannot convert the extra budget into meetings.",
-      trigger: `Fewer than ${meetingsTarget} outbound meetings booked per month by end of February`,
-      prov: { kind: "derived", ref: "trigger.meetings.outbound", label: "Meetings needed for the plan's outbound response", detail: "Today's 14/month scaled by the plan's outbound spend, with a 15% margin" },
+      trigger: leadsTarget ? `Qualified leads below ${leadsTarget} a month within 60 days` : "Revenue below its trend for two consecutive months",
+      prov: leadsTarget
+        ? { kind: "derived", ref: "trigger.leads", label: "Qualified leads the plan needs per month", detail: `Today's ${leads!.display} a month scaled by the plan's extra outbound spend` }
+        : { kind: "metric", ref: "revenue.month.latest", label: "Monthly revenue vs trend", snapshot: snap },
     },
     challenger: inputs.challenge.findings.map((f) => ({ kind: f.kind, text: groundedToString(checkGroundedness(f.text, facts)) || f.kind, resolved: !f.material || f.covered_by_reversal_trigger })),
     steps: inputs.arbitration.steps.slice(0, 4).map((st, i) => ({ text: groundedToString(checkGroundedness(st.text, facts)) || st.text.replace(/\d/g, ""), owner: st.owner_role, due: due[i] })),
     watch: [
-      { metric: "Outbound meetings booked / month", current: "14", trigger: `< ${meetingsTarget} by Feb 28 → revert outbound budget`, prov: { kind: "metric", ref: "meetings.channel.outbound", label: "Outbound meetings, Nov 2026", snapshot: snap } },
-      { metric: "Blended CAC", current: "EGP 8,420", trigger: "Up more than 25% over two months → reconvene the board", prov: { kind: "metric", ref: "cac.blended", label: "Blended CAC, Nov 2026", snapshot: snap } },
-      { metric: "Cash balance", current: "EGP 9.62M", trigger: "Any month within EGP 1M of the floor → freeze new hires", prov: { kind: "metric", ref: "cash_balance.month.2026-11", label: "Cash balance, Nov 2026", snapshot: snap } },
+      leads && leadsTarget
+        ? { metric: "Qualified leads / month", current: leads.display, trigger: `< ${leadsTarget} within 60 days → revert outbound budget`, prov: { kind: "metric", ref: "leads.month", label: leads.label, snapshot: snap } }
+        : { metric: "Revenue / month", current: metric("revenue.month.latest")!.display, trigger: "Below trend two months running → reconvene the board", prov: { kind: "metric", ref: "revenue.month.latest", label: metric("revenue.month.latest")!.label, snapshot: snap } },
+      metric("cost_per_lead")
+        ? { metric: "Cost per qualified lead", current: metric("cost_per_lead")!.display, trigger: "Up more than 25% over two months → reconvene the board", prov: { kind: "metric", ref: "cost_per_lead", label: metric("cost_per_lead")!.label, snapshot: snap } }
+        : { metric: "Gross margin", current: metric("gross_margin_pct.latest")!.display, trigger: "Down more than 2 points → reconvene the board", prov: { kind: "metric", ref: "gross_margin_pct.latest", label: metric("gross_margin_pct.latest")!.label, snapshot: snap } },
+      { metric: "Cash balance", current: metric("cash_balance.latest")!.display, trigger: company.objective.cash_floor ? `Within ${fmtMoney(company.objective.cash_floor * 0.2, { currency: cur })} of the floor → freeze new hires` : "Falls two months running → freeze new hires", prov: { kind: "metric", ref: "cash_balance.latest", label: metric("cash_balance.latest")!.label, snapshot: snap } },
     ],
     omissions: inputs.omissions,
     computed_at: new Date().toISOString(),
@@ -215,17 +229,24 @@ export async function runSession(id: string) {
 
   try {
     const s = rec.session;
-    const assumptions = resolveAssumptions(rec.overrides);
-    const digest = briefingDigest(assumptions);
-    const facts = [...metricFacts(), ...assumptionFacts(assumptions), ...structuralFacts(s.horizon_months)];
+    const company = await companies.get(rec.tenant);
+    if (!company) throw new Error("Company state not found. Complete onboarding first.");
+    const snapshot = deriveSnapshot(company);
+    const assumptions = resolveAssumptions(company, rec.overrides);
+    const digest = briefingDigest(company, snapshot, assumptions);
+    const facts = [...metricFacts(snapshot), ...assumptionFacts(assumptions), ...structuralFacts(s.horizon_months)];
+    const ctx = { metric: (mid: string) => snapshot.metrics.find((m) => m.id === mid) };
+    // Demo mode: scripted text arrives instantly, so pace it to show the board at work.
+    const pace = (ms: number) => (live ? Promise.resolve() : sleep(ms));
     const domain = s.participants.filter((p) => !["chair", "quant", "challenger"].includes(p));
     const omissions: string[] = [];
 
-    emit("session.opened", "convene", { question: s.question, participants: ["chair", ...domain, "quant", "challenger"], depth: s.depth, snapshot_version: TENANT.snapshot_version, llm: live ? MODEL : "scripted" });
+    emit("session.opened", "convene", { question: s.question, participants: ["chair", ...domain, "quant", "challenger"], depth: s.depth, snapshot_version: snapshot.snapshot_version, llm: live ? MODEL : "scripted" });
 
     // 1. Convene and frame
     emit("phase.changed", "convene", { status: "The Chair is framing the question" });
-    emit("agent.thinking", "convene", { agent: "chair", status: "Classifying the decision" });
+    emit("agent.thinking", "convene", { agent: "chair", status: "Classifying the decision", focus: ["The question", "Your objective", "Hard constraints"] });
+    await pace(1400);
     const frame = await call("chair", "convene", FrameSchema, `CEO question: """${s.question}"""\nHorizon: ${s.horizon_months} months.\n\nBriefing:\n${digest}\n\nClassify the decision and frame it. Only budget_allocation and headcount decisions over channel spend and sales hiring can be quantified in this version; anything else needs missing_inputs.`, () => SCRIPTED.frame(s.question));
     const fr = frame.data as ReturnType<typeof SCRIPTED.frame>;
     emit("agent.position", "convene", { agent: "chair", stance: "frame", text: groundedToString(checkGroundedness(fr.framing, facts)), decision_class: fr.decision_class });
@@ -248,16 +269,19 @@ export async function runSession(id: string) {
     emit("agent.position", "briefing", {
       agent: "system",
       stance: "briefing",
-      text: `State briefing compiled by code from snapshot ${TENANT.snapshot_version}: ${digest.split("\n").length} lines, ${assumptions.length} open assumptions.`,
-      digest: ["Revenue 5.5% below plan in November", "Meta CAC +38% over two quarters", "Pipeline coverage 2.6× vs 3.0× target", "Cash EGP 9.62M · runway 7.4 months"],
+      text: `State briefing compiled by code from snapshot ${snapshot.snapshot_version}: ${snapshot.metrics.length} metrics, ${assumptions.length} open assumptions.`,
+      digest: [
+        ...snapshot.metrics.filter((m) => ["revenue.month.latest", "gross_margin_pct.latest", "cash_balance.latest", "cash_cover_months", "spend.marketing.total", "headcount.sales"].includes(m.id)).map((m) => `${m.label}: ${m.display}`),
+        ...snapshot.risk_flags.map((f) => `Risk: ${f.title}`),
+      ],
     });
 
     // 3. Independent proposals, parallel and isolated
     emit("phase.changed", "proposals", { status: `${domain.length} executives are drafting proposals independently. None can see the others.` });
-    domain.forEach((a) => emit("agent.thinking", "proposals", { agent: a, status: "Reviewing the briefing for its domain" }));
+    domain.forEach((a) => emit("agent.thinking", "proposals", { agent: a, status: "Reviewing its part of the briefing", focus: focusFor(a, snapshot) }));
     const proposals = await Promise.all(
       domain.map(async (a) => {
-        const r = await call(a, "proposals", ProposalSchema, `CEO question: """${s.question}"""\n\nBriefing:\n${digest}\n\nGive your independent position.`, () => SCRIPTED.proposal(a));
+        const [r] = await Promise.all([call(a, "proposals", ProposalSchema, `CEO question: """${s.question}"""\n\nBriefing:\n${digest}\n\nGive your independent position.`, () => SCRIPTED.proposal(a, ctx)), pace(2600 + domain.indexOf(a) * 900)]);
         return { agent: a, ...r };
       }),
     );
@@ -300,8 +324,9 @@ export async function runSession(id: string) {
 
     // 4. Quantification (code only)
     emit("phase.changed", "quantification", { status: "The analyst is compiling every option into one mathematical program" });
-    emit("agent.thinking", "quantification", { agent: "quant", status: "Compiling the program object" });
-    let q = await quantify({ session_id: id, assumptions, options, constraints });
+    emit("agent.thinking", "quantification", { agent: "quant", status: "Compiling the program object", focus: options.map((o) => o.title) });
+    await pace(1200);
+    let q = await quantify({ session_id: id, assumptions, options, constraints, company });
     emit("program.compiled", "quantification", { program_id: q.program_id, class: "budget_allocation", variables: q.solver.variables, constraints: q.solver.constraints, horizon: `${s.horizon_months} periods · month` });
     emit("solver.started", "quantification", { solver: q.solver.name, program_id: q.program_id });
     const toLive = (qr: QuantResult, provisional: boolean) =>
@@ -316,6 +341,8 @@ export async function runSession(id: string) {
     for (let round = 1; round <= rounds; round++) {
       emit("phase.changed", "debate", { status: `Structured debate: round ${round} of ${rounds}` });
       const table = resultsTable(q);
+      domain.forEach((a) => emit("agent.thinking", "debate", { agent: a, status: "Checking the quantified options", focus: q.options.map((o) => o.title) }));
+      await pace(1800);
       const debate = await Promise.all(
         domain.map(async (a) => ({ agent: a, ...(await call(a, "debate", DebateSchema, `CEO question: """${s.question}"""\n\nBriefing:\n${digest}\n\nQuantified options from the Quant Analyst:\n${table}\n\nRaise at most one objection in a machine-readable form, or none. Option ids: ${q.options.map((o) => o.option_id).join(", ")}.`, () => SCRIPTED.debate(a, q.options.map((o) => o.option_id)))) })),
       );
@@ -352,7 +379,8 @@ export async function runSession(id: string) {
       if (changed) {
         emit("phase.changed", "debate", { status: "Objections changed the program. The analyst is re-solving." });
         emit("agent.thinking", "debate", { agent: "quant", status: "Re-solving with added constraints and wider priors" });
-        q = await quantify({ session_id: id, assumptions, options, constraints, widen: [...widen] });
+        await pace(1500);
+        q = await quantify({ session_id: id, assumptions, options, constraints, widen: [...widen], company });
         emit("solver.result", "debate", { agent: "quant", gap_pct: q.solver.gap_pct, options: toLive(q, false) });
       } else if (round === rounds) {
         emit("solver.result", "debate", { agent: "quant", gap_pct: q.solver.gap_pct, options: toLive(q, false) });
@@ -362,6 +390,7 @@ export async function runSession(id: string) {
     // 6. Challenge
     emit("phase.changed", "challenge", { status: "The Challenger is attacking the leading option" });
     emit("agent.thinking", "challenge", { agent: "challenger", status: "Looking for the assumption that breaks the plan" });
+    await pace(1800);
     const ch = await call("challenger", "challenge", ChallengeSchema, `CEO question: """${s.question}"""\n\nBriefing:\n${digest}\n\nQuantified options (ranked):\n${resultsTable(q)}\n\nAttack the leading option. One finding of each kind.`, () => SCRIPTED.challenge());
     const challenge = ch.data as Challenge;
     for (const f of challenge.findings) emit("challenger.finding", "challenge", { agent: "challenger", kind: f.kind, text: groundedToString(checkGroundedness(f.text, facts)), material: f.material });
@@ -370,12 +399,13 @@ export async function runSession(id: string) {
     emit("phase.changed", "arbitration", { status: "The Chair is arbitrating" });
     emit("agent.thinking", "arbitration", { agent: "chair", status: "Explaining the result in business terms" });
     const lead = q.options.find((o) => o.feasible) ?? q.options[0];
+    await pace(1500);
     const arb = await call("chair", "arbitration", ArbitrationSchema, `CEO question: """${s.question}"""\n\nQuantified options, ranked by the solver (the ranking is final):\n${resultsTable(q)}\n\nThe recommended option is [${lead.option_id}] ${lead.title}.\nChallenger findings:\n${challenge.findings.map((f) => `- ${f.kind}: ${f.text}`).join("\n")}\n\nExplain the decision to the CEO. Copy any number exactly from the table above.`, () => SCRIPTED.arbitration());
     const arbitration = arb.data as Arbitration;
 
     const inputs: QuantInputs = { options, constraints, widen: [...widen], challenge, arbitration, notes, constraints_added: constraintsAdded, omissions };
     const llmStats = { mode: live ? ("live" as const) : ("scripted" as const), model: live ? MODEL : undefined, ...stats, note: live ? undefined : "No ANTHROPIC_API_KEY set: agent text is scripted. Every number still comes from the real solver and simulation." };
-    const pkg = buildPackage(rec, q, inputs, assumptions, arbitration.rationale, llmStats);
+    const pkg = buildPackage(rec, q, inputs, assumptions, arbitration.rationale, llmStats, company, snapshot);
     emit("arbitration.result", "arbitration", { agent: "chair", recommended_option_id: pkg.recommended_option_id, tier: pkg.tier, text: groundedToString(pkg.rationale!) });
 
     // 8. Package (groundedness gate)
@@ -401,8 +431,11 @@ export async function rerunWithOverrides(id: string, overrides: Record<string, n
   if (!rec?.quant_inputs || !rec.package) return null;
   const inputs = rec.quant_inputs as unknown as QuantInputs;
   rec.overrides = overrides;
-  const assumptions = resolveAssumptions(overrides);
-  const q = await quantify({ session_id: id, assumptions, options: inputs.options, constraints: inputs.constraints, widen: inputs.widen });
+  const company = await companies.get(rec.tenant);
+  if (!company) return null;
+  const snapshot = deriveSnapshot(company);
+  const assumptions = resolveAssumptions(company, overrides);
+  const q = await quantify({ session_id: id, assumptions, options: inputs.options, constraints: inputs.constraints, widen: inputs.widen, company });
   let rationale = inputs.arbitration.rationale;
   let llmStats = rec.package.llm;
   if (llmEnabled()) {
@@ -419,7 +452,7 @@ export async function rerunWithOverrides(id: string, overrides: Record<string, n
     rationale = (r.data as Arbitration).rationale;
     if (llmStats && r.usage) llmStats = { ...llmStats, calls: llmStats.calls + 1, input_tokens: llmStats.input_tokens + r.usage.input_tokens, output_tokens: llmStats.output_tokens + r.usage.output_tokens };
   }
-  const pkg = buildPackage(rec, q, inputs, assumptions, rationale, llmStats);
+  const pkg = buildPackage(rec, q, inputs, assumptions, rationale, llmStats, company, snapshot);
   rec.package = pkg;
   await sessions.save(rec);
   return pkg;
