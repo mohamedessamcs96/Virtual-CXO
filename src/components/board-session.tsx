@@ -268,7 +268,7 @@ export function StatusLine({ state }: { state: SessionState }) {
         {live ? <LoaderCircle className="size-4 shrink-0 animate-spin text-primary" /> : state.status === "complete" ? <Check className="size-4 shrink-0 text-success" /> : <Swords className="size-4 shrink-0 text-danger" />}
         {state.statusLine}
       </p>
-      {live ? <span className="text-xs text-muted-foreground">Live agents take 1 to 3 minutes. You can leave this page; the session keeps running.</span> : null}
+      {live ? <span className="text-xs text-muted-foreground">Live board take 1 to 3 minutes. You can leave this page; the session keeps running.</span> : null}
     </div>
   );
 }

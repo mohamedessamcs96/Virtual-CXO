@@ -3,7 +3,9 @@
 import * as React from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Menu, Moon, Sparkles, Sun, X } from "lucide-react";
+import { Menu, Moon, Sun, X } from "lucide-react";
+import { Wordmark } from "@/components/logo";
+import { BRAND } from "@/lib/brand";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { useTheme } from "@/components/providers";
@@ -17,11 +19,8 @@ const LINKS = [
 
 export function Logo() {
   return (
-    <Link href="/" className="flex items-center gap-2.5" aria-label="Virtual CXO Board home">
-      <span className="flex size-8 items-center justify-center rounded-lg bg-primary text-primary-foreground shadow-sm">
-        <Sparkles className="size-4" aria-hidden />
-      </span>
-      <span className="text-[15px] font-semibold tracking-tight">Virtual CXO Board</span>
+    <Link href="/" aria-label={`${BRAND.name} home`}>
+      <Wordmark />
     </Link>
   );
 }
@@ -90,7 +89,7 @@ export function SiteFooter() {
       <div className="mx-auto grid max-w-6xl gap-10 px-4 py-12 sm:px-6 md:grid-cols-[1.5fr_1fr_1fr_1fr]">
         <div className="space-y-3">
           <Logo />
-          <p className="max-w-xs text-sm text-muted-foreground">A quantified, auditable executive board for owner-led companies. Decision support, not a substitute for your judgment.</p>
+          <p className="max-w-xs text-sm text-muted-foreground">{BRAND.name} ({BRAND.arabic}) means counsel. A quantified, auditable board for owner-led companies. Decision support, not a substitute for your judgment.</p>
         </div>
         {[
           { h: "Product", l: [["How it works", "/#how"], ["The engine", "/#engine"], ["Pricing", "/pricing"], ["Book a demo", "/book-demo"]] },
@@ -113,7 +112,7 @@ export function SiteFooter() {
       </div>
       <div className="border-t">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-5 text-xs text-muted-foreground sm:px-6">
-          <span>© {new Date().getUTCFullYear()} Virtual CXO Board. All rights reserved.</span>
+          <span>© {new Date().getUTCFullYear()} {BRAND.name}. All rights reserved.</span>
           <span>Recommendations are decision support with stated uncertainty. Outcomes depend on execution and markets.</span>
         </div>
       </div>

@@ -1,4 +1,4 @@
-# Virtual CXO Board
+# Mashura (مشورة, "counsel")
 
 A B2B web app that gives an SME CEO a standing board of AI executives, backed by a real optimization engine. It follows the *Virtual CXO Board Technical Solution Document*.
 

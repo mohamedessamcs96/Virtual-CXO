@@ -52,20 +52,20 @@ export default function PricingPage() {
   return (
     <div className="mx-auto max-w-6xl px-4 py-16 sm:px-6 sm:py-20">
       <div className="mx-auto mb-14 max-w-2xl space-y-3 text-center">
-        <p className="text-sm font-semibold text-primary">Pricing</p>
-        <h1 className="text-4xl font-semibold tracking-tight">Priced by company size, not seats</h1>
+        <p className="text-[11px] font-medium uppercase tracking-[0.16em] text-brass">Pricing</p>
+        <h1 className="font-display text-5xl font-normal tracking-[-0.02em]">Priced by company size, not seats</h1>
         <p className="text-lg text-muted-foreground">A board serves one primary user, so per-seat pricing makes no sense. Pick the band that matches your revenue. Prices are per month, billed annually.</p>
       </div>
 
       <div className="grid gap-6 lg:grid-cols-3">
         {PLANS.map((p) => (
-          <div key={p.name} className={cn("relative flex flex-col rounded-2xl border bg-card p-7", p.featured && "border-primary shadow-lg shadow-primary/10")}>
-            {p.featured ? <span className="absolute -top-3 left-7 rounded-full bg-primary px-3 py-0.5 text-xs font-semibold text-primary-foreground">Most chosen</span> : null}
-            <p className="text-lg font-semibold">{p.name}</p>
+          <div key={p.name} className={cn("relative flex flex-col rounded-md border bg-card p-7", p.featured && "border-primary")}>
+            {p.featured ? <span className="absolute -top-px left-7 right-7 h-0.5 bg-brass" aria-hidden /> : null}
+            <p className="font-display text-2xl">{p.name}{p.featured ? <span className="ml-2 align-middle text-[11px] font-sans font-medium uppercase tracking-[0.14em] text-brass">Most chosen</span> : null}</p>
             <p className="text-sm text-muted-foreground">{p.band}</p>
             <p className="mt-5 flex items-baseline gap-1.5">
               <span className="text-sm text-muted-foreground">EGP</span>
-              <span className="num text-4xl font-semibold tracking-tight">{p.price}</span>
+              <span className="num font-display text-5xl">{p.price}</span>
               <span className="text-sm text-muted-foreground">/ month</span>
             </p>
             <p className="mt-3 text-sm text-muted-foreground">{p.blurb}</p>
@@ -84,7 +84,7 @@ export default function PricingPage() {
         ))}
       </div>
 
-      <div className="mt-16 overflow-x-auto rounded-2xl border bg-card">
+      <div className="mt-16 overflow-x-auto rounded-md border bg-card">
         <table className="w-full min-w-[640px] text-left text-sm">
           <caption className="sr-only">Plan comparison</caption>
           <thead>
@@ -114,7 +114,7 @@ export default function PricingPage() {
         </table>
       </div>
 
-      <div className="mt-12 rounded-2xl border bg-muted/40 p-6 text-sm text-muted-foreground">
+      <div className="mt-12 rounded-md border bg-muted/40 p-6 text-sm text-muted-foreground">
         <span className="font-medium text-foreground">Value-linked option for design partners.</span> We also offer a lower base fee plus a share of value measured in your decision ledger. Ask about it on the demo.
       </div>
     </div>

@@ -13,18 +13,18 @@ export async function GET(_req: NextRequest, ctx: RouteContext<"/api/bookings/[i
   const ics = [
     "BEGIN:VCALENDAR",
     "VERSION:2.0",
-    "PRODID:-//Virtual CXO Board//Demo//EN",
+    "PRODID:-//Mashura//Demo//EN",
     "METHOD:PUBLISH",
     "BEGIN:VEVENT",
-    `UID:${b.id}@virtual-cxo-board`,
+    `UID:${b.id}@mashura`,
     `DTSTAMP:${stamp(new Date(b.created_at))}`,
     `DTSTART:${stamp(start)}`,
     `DTEND:${stamp(end)}`,
-    `SUMMARY:${esc("Virtual CXO Board demo")}`,
+    `SUMMARY:${esc("Mashura demo")}`,
     `DESCRIPTION:${esc(`30-minute demo for ${b.company}.${b.decision ? `\nDecision to bring: ${b.decision}` : ""}\nA video link will be emailed before the call.`)}`,
     b.status === "cancelled" ? "STATUS:CANCELLED" : "STATUS:CONFIRMED",
     "END:VEVENT",
     "END:VCALENDAR",
   ].join("\r\n");
-  return new Response(ics, { headers: { "Content-Type": "text/calendar; charset=utf-8", "Content-Disposition": `attachment; filename="virtual-cxo-demo.ics"` } });
+  return new Response(ics, { headers: { "Content-Type": "text/calendar; charset=utf-8", "Content-Disposition": `attachment; filename="mashura-demo.ics"` } });
 }

@@ -8,67 +8,69 @@
    Contrast checked against WCAG 2.1 AA (spec §15.5).
 ---------------------------------------------------------------- */
 :root {
-  --background: #f6f7f9;
-  --foreground: #0f172a;
-  --card: #ffffff;
-  --card-foreground: #0f172a;
-  --muted: #eff1f5;
-  --muted-foreground: #556070;
-  --border: #e2e6ec;
-  --input: #d5dae2;
-  --ring: #2453d6;
+  --background: #f6f4ee;
+  --foreground: #1a1f1c;
+  --card: #fdfcf9;
+  --card-foreground: #1a1f1c;
+  --muted: #eeebe3;
+  --muted-foreground: #59605a;
+  --border: #e2ded3;
+  --input: #d2cdc0;
+  --ring: #17463a;
 
-  --primary: #2453d6;
-  --primary-foreground: #ffffff;
-  --primary-soft: #e8eefc;
+  --primary: #17463a;
+  --primary-foreground: #f6f4ee;
+  --primary-soft: #e2ebe5;
+  --brass: #b8893a;
 
-  --success: #0b7a53;
-  --success-soft: #e3f4ec;
-  --warning: #9a5b00;
-  --warning-soft: #fcf1dc;
-  --danger: #b42a21;
-  --danger-soft: #fbe7e5;
-  --info: #5b3fc4;
-  --info-soft: #eeeafc;
+  --success: #2c7344;
+  --success-soft: #e3f0e6;
+  --warning: #93590b;
+  --warning-soft: #f8eedb;
+  --danger: #a8342a;
+  --danger-soft: #f8e5e2;
+  --info: #3d5a8a;
+  --info-soft: #e6ecf5;
 
-  --chart-1: #2453d6;
-  --chart-2: #0b7a53;
-  --chart-3: #c07a00;
-  --chart-4: #7c4ddb;
-  --chart-5: #d1495b;
-  --chart-band: rgba(36, 83, 214, 0.14);
+  --chart-1: #17463a;
+  --chart-2: #2c7344;
+  --chart-3: #b8893a;
+  --chart-4: #3d5a8a;
+  --chart-5: #b5483d;
+  --chart-band: rgba(23, 70, 58, 0.13);
 }
 
 .dark {
-  --background: #0a0d13;
-  --foreground: #e7eaf0;
-  --card: #10141c;
-  --card-foreground: #e7eaf0;
-  --muted: #171c26;
-  --muted-foreground: #9aa4b4;
-  --border: #232a36;
-  --input: #2d3543;
-  --ring: #7896ff;
+  --background: #0e1311;
+  --foreground: #e9e6dd;
+  --card: #141a17;
+  --card-foreground: #e9e6dd;
+  --muted: #1b2320;
+  --muted-foreground: #a2a99f;
+  --border: #27312c;
+  --input: #34403a;
+  --ring: #8cc5a8;
 
-  --primary: #7896ff;
-  --primary-foreground: #0a0d13;
-  --primary-soft: #1a2340;
+  --primary: #8cc5a8;
+  --primary-foreground: #0e1311;
+  --primary-soft: #1b2c25;
+  --brass: #d4a757;
 
-  --success: #3cc994;
-  --success-soft: #10291f;
-  --warning: #f0b54a;
-  --warning-soft: #2c2210;
-  --danger: #f2766d;
-  --danger-soft: #2f1513;
-  --info: #a894ff;
-  --info-soft: #1f1a38;
+  --success: #6cc68a;
+  --success-soft: #142a1c;
+  --warning: #e8b45a;
+  --warning-soft: #2b2212;
+  --danger: #ef8277;
+  --danger-soft: #2f1614;
+  --info: #93acd9;
+  --info-soft: #18202f;
 
-  --chart-1: #7896ff;
-  --chart-2: #3cc994;
-  --chart-3: #f0b54a;
-  --chart-4: #b49cff;
-  --chart-5: #f2766d;
-  --chart-band: rgba(120, 150, 255, 0.18);
+  --chart-1: #8cc5a8;
+  --chart-2: #6cc68a;
+  --chart-3: #d4a757;
+  --chart-4: #93acd9;
+  --chart-5: #ef8277;
+  --chart-band: rgba(140, 197, 168, 0.16);
 }
 
 @theme inline {
@@ -92,8 +94,10 @@
   --color-danger-soft: var(--danger-soft);
   --color-info: var(--info);
   --color-info-soft: var(--info-soft);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --color-brass: var(--brass);
+  --font-sans: var(--font-plex-sans);
+  --font-mono: var(--font-plex-mono);
+  --font-display: var(--font-newsreader);
 
   --animate-pulse-soft: pulse-soft 1.6s ease-in-out infinite;
   --animate-fade-in: fade-in 0.35s ease-out both;
@@ -121,7 +125,7 @@
   body {
     background: var(--background);
     color: var(--foreground);
-    font-feature-settings: "cv11", "ss01";
+    font-feature-settings: "ss02";
   }
   /* Numbers line up in every table, KPI tile and chart label. */
   .num {

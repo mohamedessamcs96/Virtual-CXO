@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { ArrowLeft, LoaderCircle, ShieldCheck } from "lucide-react";
+import { ArrowLeft, LoaderCircle } from "lucide-react";
 import { Logo } from "@/components/marketing/site-chrome";
 import { Button } from "@/components/ui/button";
 import { Field, Input } from "@/components/ui/input";
@@ -41,7 +41,7 @@ export default function SignInPage() {
           </Link>
         </div>
         <div className="mx-auto flex w-full max-w-sm flex-1 flex-col justify-center py-12">
-          <h1 className="text-2xl font-semibold tracking-tight">Sign in to your board</h1>
+          <h1 className="font-display text-3xl font-normal tracking-[-0.01em]">Sign in to your board</h1>
           <p className="mt-1 text-sm text-muted-foreground">Use your work email.</p>
           <form onSubmit={signIn} className="mt-8 space-y-4" noValidate>
             <Field label="Work email" htmlFor="email">
@@ -75,10 +75,9 @@ export default function SignInPage() {
         </div>
       </div>
       <div className="relative hidden overflow-hidden bg-primary lg:block">
-        <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_top_right,rgba(255,255,255,0.18),transparent_60%)]" aria-hidden />
         <div className="relative flex h-full flex-col justify-end p-12 text-primary-foreground">
-          <ShieldCheck className="mb-6 size-8 opacity-90" aria-hidden />
-          <p className="max-w-md text-2xl font-semibold leading-snug">“Every figure we show you is traceable to your own data or a stated assumption.”</p>
+          <span className="mb-8 block h-px w-12 bg-brass" aria-hidden />
+          <p className="max-w-md font-display text-3xl leading-snug">“Every figure we show you is traceable to your own data or a stated assumption.”</p>
           <p className="mt-4 max-w-md opacity-80">That&apos;s the standard every decision package is held to before you see it.</p>
         </div>
       </div>

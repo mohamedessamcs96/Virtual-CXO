@@ -14,7 +14,6 @@ import {
   LoaderCircle,
   Plug,
   ShieldCheck,
-  Sparkles,
   TriangleExclamationPoint,
 } from "lucide-react";
 import { saveOnboarding, uploadFile } from "@/lib/api";
@@ -26,6 +25,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Field, Input } from "@/components/ui/input";
 import { Progress } from "@/components/ui/misc";
 import { Switch } from "@/components/ui/switch";
+import { LogoMark } from "@/components/logo";
 
 const STEPS = ["Company profile", "Objective & constraints", "Your data", "Confirm mapping", "Baseline review"];
 
@@ -129,9 +129,7 @@ export default function OnboardingPage() {
       <header className="border-b bg-card">
         <div className="mx-auto flex max-w-4xl items-center justify-between gap-4 px-4 py-4 sm:px-6">
           <div className="flex items-center gap-2.5">
-            <span className="flex size-8 items-center justify-center rounded-lg bg-primary text-primary-foreground">
-              <Sparkles className="size-4" />
-            </span>
+            <LogoMark />
             <span className="text-sm font-semibold">Set up your board</span>
           </div>
           <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
@@ -156,7 +154,7 @@ export default function OnboardingPage() {
       </header>
 
       <main className="mx-auto w-full max-w-4xl flex-1 px-4 py-8 sm:px-6">
-        <h1 ref={headingRef} tabIndex={-1} className="text-2xl font-semibold tracking-tight outline-none">
+        <h1 ref={headingRef} tabIndex={-1} className="font-display text-3xl font-medium tracking-tight outline-none">
           {["Tell us about your company", "What should the board optimize?", "Bring in what you have", "Check how we read your file", "Does this match your books?"][s.step]}
         </h1>
         <p className="mt-1 max-w-2xl text-sm text-muted-foreground">

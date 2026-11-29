@@ -561,7 +561,7 @@ function RationaleCard({ pkg, dim }: { pkg: DecisionPackage; dim: boolean }) {
         {pkg.llm ? (
           <Tooltip content={pkg.llm.mode === "live" ? `Agents ran on ${pkg.llm.model}` : pkg.llm.note ?? "Scripted agent text"}>
             <span tabIndex={0}>
-              <Badge tone={pkg.llm.mode === "live" ? "primary" : "neutral"}>{pkg.llm.mode === "live" ? "Live agents" : "Scripted agents"}</Badge>
+              <Badge tone={pkg.llm.mode === "live" ? "primary" : "neutral"}>{pkg.llm.mode === "live" ? "Live board" : "Demo board"}</Badge>
             </span>
           </Tooltip>
         ) : null}

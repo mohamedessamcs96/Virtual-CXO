@@ -52,8 +52,8 @@ export default function BookDemoPage() {
       <div className="grid gap-10 lg:grid-cols-[360px_minmax(0,1fr)]">
         <aside className="space-y-6">
           <div className="space-y-3">
-            <p className="text-sm font-semibold text-primary">Book a demo</p>
-            <h1 className="text-3xl font-semibold tracking-tight">See your board work on a real decision</h1>
+            <p className="text-[11px] font-medium uppercase tracking-[0.16em] text-brass">Book a demo</p>
+            <h1 className="font-display text-4xl font-normal leading-tight tracking-[-0.02em]">See your board work on a real decision</h1>
             <p className="text-muted-foreground">A 30-minute video call with a decision analyst. Bring a question you&apos;re facing; we&apos;ll run a live board session on it.</p>
           </div>
           <ul className="space-y-3 text-sm">
@@ -64,7 +64,7 @@ export default function BookDemoPage() {
               { icon: CalendarCheck, t: "Leave with a sample decision package" },
             ].map(({ icon: I, t }) => (
               <li key={t} className="flex items-center gap-3">
-                <span className="flex size-8 items-center justify-center rounded-lg bg-primary-soft text-primary">
+                <span className="flex size-8 items-center justify-center rounded-md border text-brass">
                   <I className="size-4" aria-hidden />
                 </span>
                 {t}
@@ -83,7 +83,7 @@ export default function BookDemoPage() {
           ) : null}
         </aside>
 
-        <div className="rounded-2xl border bg-card shadow-sm">
+        <div className="rounded-md border bg-card shadow-sm">
           <ol className="flex border-b text-sm" aria-label="Booking steps">
             {(["time", "details", "done"] as const).map((s, i) => {
               const idx = ["time", "details", "done"].indexOf(step);
@@ -296,7 +296,7 @@ function Confirmation({ booking, tz }: { booking: Booking; tz: string }) {
   const start = new Date(booking.slot_utc);
   const end = new Date(start.getTime() + 30 * 60_000);
   const g = (d: Date) => d.toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, "");
-  const gcal = `https://calendar.google.com/calendar/render?action=TEMPLATE&text=${encodeURIComponent("Virtual CXO Board demo")}&dates=${g(start)}/${g(end)}&details=${encodeURIComponent("30-minute demo. A video link will be emailed before the call.")}`;
+  const gcal = `https://calendar.google.com/calendar/render?action=TEMPLATE&text=${encodeURIComponent("Mashura demo")}&dates=${g(start)}/${g(end)}&details=${encodeURIComponent("30-minute demo. A video link will be emailed before the call.")}`;
   const [cancelled, setCancelled] = React.useState(false);
   return (
     <div className="space-y-6 p-6 sm:p-8">
@@ -316,7 +316,7 @@ function Confirmation({ booking, tz }: { booking: Booking; tz: string }) {
         <p className="num">
           {fmt(booking.slot_utc, tz, { hour: "numeric", minute: "2-digit" })} to {fmt(end.toISOString(), tz, { hour: "numeric", minute: "2-digit", timeZoneName: "short" })}
         </p>
-        <p className="mt-1 text-sm text-muted-foreground">Virtual CXO Board demo for {booking.company}</p>
+        <p className="mt-1 text-sm text-muted-foreground">Mashura demo for {booking.company}</p>
       </div>
       {!cancelled ? (
         <div className="flex flex-wrap gap-2">

@@ -16,7 +16,6 @@ import {
   Plus,
   Settings,
   ShieldCheck,
-  Sparkles,
   Sun,
   X,
 } from "lucide-react";
@@ -26,6 +25,8 @@ import { useQuery } from "@tanstack/react-query";
 import { TENANT } from "@/lib/mock/data";
 import { Button } from "./ui/button";
 import { Kbd } from "./ui/misc";
+import { LogoMark } from "./logo";
+import { BRAND } from "@/lib/brand";
 import { Tooltip } from "./ui/tooltip";
 import { useAsk, useTheme } from "./providers";
 import { AskAgentDialog } from "./ask-agent-dialog";
@@ -97,13 +98,11 @@ function ThemeToggle() {
 
 function Brand() {
   return (
-    <Link href="/app" className="flex items-center gap-2.5 px-1">
-      <span className="flex size-8 items-center justify-center rounded-lg bg-primary text-primary-foreground shadow-sm">
-        <Sparkles className="size-4" aria-hidden />
-      </span>
+    <Link href="/app" className="flex items-center gap-2.5 px-1" aria-label={`${BRAND.name} cockpit`}>
+      <LogoMark />
       <span className="leading-tight">
-        <span className="block text-sm font-semibold tracking-tight">Virtual CXO Board</span>
-        <span className="block text-[11px] text-muted-foreground">{TENANT.name}</span>
+        <span className="block font-display text-[17px] font-medium leading-none">{BRAND.name}</span>
+        <span className="mt-1 block text-[11px] text-muted-foreground">{TENANT.name}</span>
       </span>
     </Link>
   );
@@ -130,10 +129,10 @@ function EngineStatus() {
   if (!data) return null;
   const live = data.llm === "live";
   return (
-    <Tooltip content={live ? `Board agents run on ${data.model}. Numbers come from the HiGHS solver and Monte Carlo.` : "No ANTHROPIC_API_KEY on the server: agent text is scripted. The solver and simulation are real."}>
+    <Tooltip content={live ? `Advisors run on ${data.model}. Every number comes from the solver and simulation.` : "Demo mode: advisor text is pre-written because no ANTHROPIC_API_KEY is set. The solver and simulation are real."}>
       <span tabIndex={0} className={cn("hidden items-center gap-1.5 rounded-full border px-3 py-1 text-xs md:inline-flex", live ? "text-foreground" : "border-warning/40 bg-warning-soft/50 text-warning")}>
         <span className={cn("size-1.5 rounded-full", live ? "bg-success" : "bg-warning")} aria-hidden />
-        {live ? "Live agents" : "Scripted agents"}
+        {live ? "Live board" : "Demo board"}
       </span>
     </Tooltip>
   );
@@ -204,7 +203,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <EngineStatus />
           <div className="ml-auto flex items-center gap-1.5">
             <Button variant="secondary" size="sm" onClick={() => openAsk()} aria-keyshortcuts="Meta+J">
-              <MessagesSquare /> <span className="hidden sm:inline">Ask an agent</span>
+              <MessagesSquare /> <span className="hidden sm:inline">Ask an advisor</span>
               <span className="hidden items-center gap-0.5 md:inline-flex">
                 <Kbd>⌘</Kbd>
                 <Kbd>J</Kbd>

@@ -21,7 +21,7 @@ export function AskAgentDialog() {
   // Radix unmounts closed content, so AskForm starts fresh on every open.
   return (
     <Dialog open={open} onOpenChange={setOpen}>
-      <DialogContent title="Ask an agent" description="A direct question to one executive, outside a board session. Answers draw on the current KPI snapshot." className="max-w-xl">
+      <DialogContent title="Ask an advisor" description="A direct question to one executive, outside a board session. Answers draw on the current KPI snapshot." className="max-w-xl">
         <AskForm initialAgent={initialAgent ?? "cfo"} />
       </DialogContent>
     </Dialog>
