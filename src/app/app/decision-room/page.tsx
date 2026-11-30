@@ -89,8 +89,8 @@ export default function DecisionRoomPage() {
         description="Ask a question in plain language. The board frames it, each executive contributes from their domain, the analyst quantifies every option, and the Challenger attacks the weak ones."
       />
 
-      <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_380px]">
-        <Card>
+      <div className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1fr)_380px]">
+        <Card className="min-w-0">
           <form onSubmit={submit}>
             <CardContent className="space-y-6 pt-5">
               <div className="space-y-2">
@@ -123,9 +123,9 @@ export default function DecisionRoomPage() {
               </div>
 
               <details className="group rounded-xl border bg-muted/30 open:bg-transparent">
-                <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-4 py-3 text-[13px] [&::-webkit-details-marker]:hidden">
+                <summary className="flex min-w-0 cursor-pointer list-none items-center justify-between gap-3 px-4 py-3 text-[13px] [&::-webkit-details-marker]:hidden">
                   <span className="font-semibold">Advanced</span>
-                  <span className="truncate text-xs text-muted-foreground">
+                  <span className="min-w-0 truncate text-xs text-muted-foreground">
                     {question.trim().length >= 8 ? `${participants.map((p) => AGENTS[p].short).join(", ")} · ` : "Board picked from your question · "}
                     {horizon} months · {depth === "standard" ? "Standard" : "Deep"}
                   </span>

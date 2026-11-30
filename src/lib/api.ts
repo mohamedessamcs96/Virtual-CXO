@@ -97,6 +97,7 @@ export function useCommitDecision(packageId: string) {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["ledger"] });
       qc.invalidateQueries({ queryKey: ["actions"] });
+      qc.invalidateQueries({ queryKey: ["package", packageId] });
     },
   });
 }

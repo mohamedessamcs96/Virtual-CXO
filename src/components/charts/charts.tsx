@@ -186,7 +186,7 @@ export function PathCompareChart({ data, height = 220 }: { data: { month: number
         <ComposedChart data={data} margin={{ top: 8, right: 8, bottom: 0, left: 0 }}>
           <CartesianGrid stroke="var(--border)" vertical={false} />
           <XAxis dataKey="month" tick={AXIS} tickLine={false} axisLine={false} tickFormatter={(m) => (m === 0 ? "Now" : `M${m}`)} />
-          <YAxis tick={AXIS} tickLine={false} axisLine={false} width={80} domain={["auto", "auto"]} tickFormatter={(v) => fmtMoney(v)} />
+          <YAxis tick={AXIS} tickLine={false} axisLine={false} width={56} domain={["auto", "auto"]} tickFormatter={(v) => fmtMoney(v, { currency: "" }).trim()} />
           <Tooltip content={<ChartTooltip unit="EGP" />} />
           <Line dataKey="do_nothing" name="Do nothing" stroke="var(--muted-foreground)" strokeDasharray="4 3" dot={false} strokeWidth={1.75} isAnimationActive={false} />
           <Line dataKey="plan" name="Recommended plan" stroke="var(--chart-2)" dot={false} strokeWidth={2.25} isAnimationActive={false} />

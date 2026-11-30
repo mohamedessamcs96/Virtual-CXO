@@ -211,6 +211,7 @@ export type DecisionPackage = {
   omissions: string[];
   card?: DecisionCardData;
   rejected?: { reason: string; at: string };
+  approved?: { option_id: string; at: string };
   computed_at: string;
   solver: { name: string; gap_pct: number; seed: number; draws: number; runtime_ms: number; variables?: number; constraints?: number };
   rationale?: GroundedText;

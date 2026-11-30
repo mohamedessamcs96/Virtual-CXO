@@ -189,6 +189,8 @@ async function postImpl(req: NextRequest, ctx: Ctx) {
       const now = new Date().toISOString();
       const items: TrackedAction[] = pkg.steps.map((st, i) => ({ id: `act-${pkg.session_id}-${i + 1}`, session_id: pkg.session_id, decision_id: entry.id, title: opt.title, text: st.text, owner: st.owner, due: st.due, status: "todo", created_at: now, updated_at: now }));
       await actions.addMany(tenant, items);
+      rec.package = { ...pkg, approved: { option_id: opt.option_id, at: now } };
+      await sessions.save(rec);
       return json(await ledger.add(tenant, entry), 201);
     }
 

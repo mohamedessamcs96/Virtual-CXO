@@ -123,6 +123,29 @@ export function deriveSnapshot(c: CompanyState) {
     },
   ];
 
+  // Fourth tile: true runway when burning cash, otherwise monthly operating profit.
+  kpis.push(
+    runway
+      ? {
+          id: "runway_months",
+          label: "Cash runway at current burn",
+          value: est(runway, "months", prov("runway_months", "Months until cash runs out at the current burn", `Cash at ${lastLabel} ÷ average monthly operating loss (last 3 months)`, "derived")),
+          delta_pct: n > 1 && op[last - 1] < 0 ? ((runway - cash[last - 1] / -op[last - 1]) / Math.max(0.1, cash[last - 1] / -op[last - 1])) * 100 : 0,
+          direction: "higher_is_better",
+          series: series(months, op.map((o, i) => (o < 0 ? cash[i] / -o : 0))),
+          owner_agent: "cfo",
+        }
+      : {
+          id: "op_profit_month",
+          label: `Operating profit · ${lastLabel}`,
+          value: est(op[last], "EGP", prov("op_profit.month.latest", `Operating profit, ${lastLabel}`, "Revenue − direct cost − operating expense")),
+          delta_pct: n > 1 ? ((op[last] - op[last - 1]) / Math.max(1, Math.abs(op[last - 1]))) * 100 : 0,
+          direction: "higher_is_better",
+          series: series(months, op),
+          owner_agent: "cfo",
+        },
+  );
+
   // ---- monitoring rules → risk flags + system-raised decisions --------------------
   const flags: RiskFlag[] = [];
   const alerts: QueueItem[] = [];

@@ -46,10 +46,16 @@ export function DecisionPackageView({ pkg, onAdjust }: { pkg: DecisionPackage; o
   const top = pkg.options.find((o) => o.option_id === pkg.recommended_option_id) ?? pkg.options[0];
   const ranked = pkg.tier === "recommended";
   const card = pkg.card;
-  const closed = !!pkg.rejected;
+  const closed = !!pkg.rejected || !!pkg.approved;
 
   return (
     <div className="space-y-6">
+      {pkg.approved ? (
+        <p className="flex flex-wrap items-center gap-2 rounded-xl border border-success/30 bg-success-soft px-4 py-3 text-[13px]" role="status">
+          <CircleCheck className="size-4 text-success" aria-hidden /> Approved on {fmtDate(pkg.approved.at, { month: "short", day: "numeric" })}. Its steps are now tracked.
+          <Link href="/app/actions" className="font-medium text-primary underline-offset-2 hover:underline">See actions</Link>
+        </p>
+      ) : null}
       {pkg.rejected ? (
         <p className="rounded-xl border bg-muted/60 px-4 py-3 text-[13px]" role="status">
           You declined this recommendation{pkg.rejected.reason ? `: ${pkg.rejected.reason}` : "."} It stays in your history; ask a new question to reshape it.
@@ -138,10 +144,10 @@ export function DecisionPackageView({ pkg, onAdjust }: { pkg: DecisionPackage; o
                 </div>
                 <div>
                   <h3 className="mb-1 flex items-center justify-between text-[13px] font-semibold">
-                    Cash: do nothing vs this plan
+                    Cash (EGP): do nothing vs this plan
                     <span className="flex items-center gap-3 text-[11px] font-normal text-muted-foreground">
                       <span className="flex items-center gap-1"><span className="h-0.5 w-4 border-t-2 border-dashed border-muted-foreground" /> Do nothing</span>
-                      <span className="flex items-center gap-1"><span className="h-0.5 w-4 bg-chart-2" /> This plan</span>
+                      <span className="flex items-center gap-1"><span className="h-0.5 w-4" style={{ background: "var(--chart-2)" }} /> This plan</span>
                     </span>
                   </h3>
                   <PathCompareChart data={card.paths} height={200} />
@@ -592,6 +598,14 @@ function ChallengerCard({ pkg }: { pkg: DecisionPackage }) {
   );
 }
 
+/** A dual of zero on a binding constraint reads as "nothing binds"; say what is actually true. */
+function shadow(pkg: DecisionPackage, key: "cash_floor" | "outbound_capacity") {
+  const v = pkg.shadow_prices?.[key];
+  const binding = pkg.options.find((o) => o.option_id === pkg.recommended_option_id)?.binding.includes(key);
+  if (v != null && Math.abs(v) >= 0.0005) return `binding · shadow price ${v.toFixed(3)}${key === "outbound_capacity" ? " per EGP" : ""}`;
+  return binding ? "binding at the recommended plan (no slack left)" : "not binding, slack remains";
+}
+
 function AuditCard({ pkg }: { pkg: DecisionPackage }) {
   const rows: [string, string][] = [
     ["KPI snapshot", pkg.snapshot_version],
@@ -601,8 +615,8 @@ function AuditCard({ pkg }: { pkg: DecisionPackage }) {
     ["Groundedness", !pkg.groundedness ? "n/a" : pkg.groundedness.numerals === 0 ? "No free-text figures; every number comes from the solver" : `${pkg.groundedness.resolved} of ${pkg.groundedness.numerals} figures traced${pkg.groundedness.stripped.length ? `, ${pkg.groundedness.stripped.length} removed` : ""}`],
     ["Program size", pkg.solver.variables ? `${pkg.solver.variables} vars · ${pkg.solver.constraints} constraints` : "n/a"],
     ["Agents", pkg.llm ? (pkg.llm.mode === "live" ? `${pkg.llm.model} · ${pkg.llm.calls} calls · ${Math.round((pkg.llm.input_tokens + pkg.llm.output_tokens) / 1000)}K tokens` : "Demo board · scripted text, real solver") : "n/a"],
-    ["Shadow price, cash floor", pkg.shadow_prices ? pkg.shadow_prices.cash_floor.toFixed(3) : "n/a"],
-    ["Shadow price, outbound cap", pkg.shadow_prices ? `${pkg.shadow_prices.outbound_capacity.toFixed(3)} per EGP` : "n/a"],
+    ["Cash floor", shadow(pkg, "cash_floor")],
+    ["Outbound capacity", shadow(pkg, "outbound_capacity")],
   ];
   return (
     <Card>
