@@ -60,7 +60,7 @@ export default function SettingsPage() {
             </CardHeader>
             <CardContent className="grid gap-3 sm:grid-cols-3">
               {[
-                { id: "gross_profit_12m", label: "12-month gross profit", hint: "Recommended default" },
+                { id: "gross_profit_12m", label: "Operating profit", hint: "After the cost of the plan. Recommended" },
                 { id: "revenue_growth", label: "Revenue growth", hint: "Subject to the cash floor" },
                 { id: "cash_preservation", label: "Cash preservation", hint: "For survival mode" },
               ].map((o) => (

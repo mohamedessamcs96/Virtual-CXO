@@ -7,7 +7,6 @@ import {
   Check,
   CircleCheck,
   Download,
-  FlaskConical,
   Info,
   LoaderCircle,
   Pencil,
@@ -18,7 +17,7 @@ import {
   TriangleExclamationPoint,
 } from "lucide-react";
 import { AGENTS, CLASS_LABEL } from "@/lib/agents";
-import { useCommitDecision, useOverrideAssumption } from "@/lib/api";
+import { useCommitDecision, useOverrideAssumption, useRejectDecision } from "@/lib/api";
 import type { Assumption, DecisionPackage, PackageOption } from "@/lib/types";
 import { cn, fmtDate, fmtMoney, fmtNumber, fmtValue } from "@/lib/utils";
 import { AgentAvatar } from "./agent-avatar";
@@ -28,7 +27,7 @@ import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "./ui/card";
 import { Dialog, DialogContent, DialogTrigger } from "./ui/dialog";
-import { TornadoChart } from "./charts/charts";
+import { PathCompareChart, TornadoChart } from "./charts/charts";
 import { Field, Input } from "./ui/input";
 import { Popover, PopoverClose, PopoverContent, PopoverTrigger } from "./ui/popover";
 import { Slider } from "./ui/slider";
@@ -41,90 +40,201 @@ const SOURCE: Record<Assumption["source"], { label: string; tone: "primary" | "n
   agent_judgment: { label: "Agent judgment", tone: "warning" },
 };
 
-export function DecisionPackageView({ pkg }: { pkg: DecisionPackage }) {
-  const override = useOverrideAssumption(pkg.id);
+export function DecisionPackageView({ pkg, onAdjust }: { pkg: DecisionPackage; onAdjust?: () => void }) {
   const [commitOpen, setCommitOpen] = React.useState(false);
-  const recomputing = override.isPending;
+  const [rejectOpen, setRejectOpen] = React.useState(false);
   const top = pkg.options.find((o) => o.option_id === pkg.recommended_option_id) ?? pkg.options[0];
   const ranked = pkg.tier === "recommended";
+  const card = pkg.card;
+  const closed = !!pkg.rejected;
 
   return (
     <div className="space-y-6">
-      {/* Hero: one-sentence recommendation with its uncertainty */}
+      {pkg.rejected ? (
+        <p className="rounded-xl border bg-muted/60 px-4 py-3 text-[13px]" role="status">
+          You declined this recommendation{pkg.rejected.reason ? `: ${pkg.rejected.reason}` : "."} It stays in your history; ask a new question to reshape it.
+        </p>
+      ) : null}
+
       <Card className={cn("relative overflow-hidden", ranked && "border-success/30")}>
         <div className={cn("absolute inset-x-0 top-0 h-1", ranked ? "bg-success" : pkg.tier === "directional" ? "bg-warning" : "bg-info")} aria-hidden />
-        <CardContent className="space-y-5 pt-6">
-          <div className="flex flex-wrap items-center gap-2">
-            <TierBadge tier={pkg.tier} size="md" />
-            <Badge>{CLASS_LABEL[pkg.decision_class]}</Badge>
-            <span className="text-xs text-muted-foreground">{pkg.tier_reason}</span>
+        <CardContent className="space-y-6 pt-6">
+          <div className="space-y-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <TierBadge tier={pkg.tier} size="md" />
+              <Badge>{CLASS_LABEL[pkg.decision_class]}</Badge>
+            </div>
+            <h2 className="max-w-4xl text-xl font-semibold leading-snug tracking-tight sm:text-2xl" aria-live="polite">
+              {card?.headline ?? pkg.recommendation}
+            </h2>
+            <p className="text-[13px] text-muted-foreground">{pkg.tier_reason}</p>
+            {card?.warning ? (
+              <p className="flex items-start gap-2 rounded-lg bg-warning-soft px-3 py-2 text-[13px]" role="note">
+                <TriangleExclamationPoint className="mt-0.5 size-4 shrink-0 text-warning" aria-hidden /> {card.warning}
+              </p>
+            ) : null}
           </div>
-          <h2 className="max-w-4xl text-xl font-semibold leading-snug tracking-tight sm:text-2xl" aria-live="polite">
-            {pkg.recommendation}
-          </h2>
-          <div className={cn("grid gap-4 sm:grid-cols-3 transition-opacity", recomputing && "opacity-40")} aria-busy={recomputing}>
-            <HeroStat label={ranked ? "Expected 12-month gross profit uplift" : "Leading option, 12-month uplift"}>
-              <EstimateText e={top.profit_impact} sign className="text-2xl font-semibold" rangeClassName="text-[13px]" />
-            </HeroStat>
-            <HeroStat label="Chance it beats today's plan">
-              <Num prov={{ kind: "simulation", ref: `${pkg.program_id}.${top.option_id}.p_positive`, label: "Share of Monte Carlo draws where this plan beats today's", detail: `${pkg.solver.draws.toLocaleString()} paired draws · seed ${pkg.solver.seed}` }} className="text-2xl font-semibold">
-                {Math.round(top.p_positive * 100)}%
-              </Num>
-              <span className="mt-0.5 block text-[13px] text-muted-foreground">ROI {top.roi ? `${top.roi.p50.toFixed(2)}×` : "n/a (no net new cost)"}</span>
-            </HeroStat>
-            <HeroStat label="Change in cash runway">
-              <EstimateText e={top.runway_delta} sign className="text-2xl font-semibold" rangeClassName="text-[13px]" />
-            </HeroStat>
-          </div>
+
+          {card ? (
+            <>
+              <div className="grid gap-4 sm:grid-cols-3">
+                <HeroStat label="Net gain over 12 months, after the plan's own cost">
+                  <EstimateText e={card.net_value} sign className="text-2xl font-semibold" rangeClassName="text-[13px]" />
+                  <span className="mt-0.5 block text-[13px] text-muted-foreground">Spend and hires are already deducted.</span>
+                </HeroStat>
+                <HeroStat label="Return on spend">
+                  {card.roi ? (
+                    <>
+                      <span className="num text-2xl font-semibold">{(1 + card.roi.p50).toFixed(2)}×</span>
+                      <Tooltip content="Return on spend: money coming back for every 1 spent on the plan. 1.00× is break-even; above it the plan pays for itself. Calculated as (net gain + incremental spend) ÷ incremental spend.">
+                        <span tabIndex={0} className="ml-1.5 inline-flex align-middle text-muted-foreground" aria-label="What is return on spend?">
+                          <Info className="size-3.5" />
+                        </span>
+                      </Tooltip>
+                      <span className="mt-0.5 block text-[13px] text-muted-foreground">
+                        {fmtMoney(card.incremental_cost)} put in, {fmtMoney(card.incremental_cost * (1 + card.roi.p50))} back
+                      </span>
+                    </>
+                  ) : (
+                    <>
+                      <span className="text-2xl font-semibold">No new spend</span>
+                      <span className="mt-0.5 block text-[13px] text-muted-foreground">A reallocation of what you already spend.</span>
+                    </>
+                  )}
+                </HeroStat>
+                <HeroStat label="Pays for itself in">
+                  <span className="num text-2xl font-semibold">{card.payback_months === 0 ? "Immediately" : card.payback_months == null ? "Beyond 12 mo" : `${card.payback_months} months`}</span>
+                  <span className="mt-0.5 block text-[13px] text-muted-foreground">
+                    <Num prov={{ kind: "simulation", ref: `${pkg.program_id}.${top.option_id}.p_positive`, label: "Share of simulated futures where this beats today's plan", detail: `${pkg.solver.draws.toLocaleString()} paired draws` }}>{Math.round(top.p_positive * 100)}%</Num> chance it beats doing nothing
+                  </span>
+                </HeroStat>
+              </div>
+
+              <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]">
+                <div>
+                  <h3 className="mb-2 text-[13px] font-semibold">What changes</h3>
+                  <table className="w-full text-[13px]">
+                    <thead>
+                      <tr className="text-left text-[11px] uppercase tracking-wide text-muted-foreground">
+                        <th className="pb-1.5 font-medium">Measure</th>
+                        <th className="pb-1.5 text-right font-medium">Today&apos;s plan</th>
+                        <th className="pb-1.5 text-right font-medium">With this plan</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y">
+                      {card.kpis.map((k) => {
+                        const f = (v: number) => (k.unit === "money" ? fmtMoney(v) : k.unit === "pct" ? `${v.toFixed(1)}%` : fmtNumber(Math.round(v)));
+                        const up = k.after > k.before;
+                        return (
+                          <tr key={k.id}>
+                            <th scope="row" className="py-2 pr-2 text-left font-normal text-muted-foreground">{k.label}</th>
+                            <td className="num py-2 text-right">{f(k.before)}</td>
+                            <td className={cn("num py-2 text-right font-semibold", k.after === k.before ? "" : up ? "text-success" : "text-danger")}>{f(k.after)}</td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+                <div>
+                  <h3 className="mb-1 flex items-center justify-between text-[13px] font-semibold">
+                    Cash: do nothing vs this plan
+                    <span className="flex items-center gap-3 text-[11px] font-normal text-muted-foreground">
+                      <span className="flex items-center gap-1"><span className="h-0.5 w-4 border-t-2 border-dashed border-muted-foreground" /> Do nothing</span>
+                      <span className="flex items-center gap-1"><span className="h-0.5 w-4 bg-chart-2" /> This plan</span>
+                    </span>
+                  </h3>
+                  <PathCompareChart data={card.paths} height={200} />
+                </div>
+              </div>
+            </>
+          ) : null}
+
           <div className="flex flex-wrap items-center justify-between gap-3 border-t pt-4">
             <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
               <ShieldCheck className="size-3.5 text-success" aria-hidden />
-              Every figure is traceable. Select a dotted number to see its source. Ranges are 10th to 90th percentile.
+              Ranges are 10th to 90th percentile. The numbers come from the solver, not from the agents.
             </p>
             <div className="flex flex-wrap gap-2">
-              <Button variant="secondary" onClick={() => window.print()}>
+              <Button variant="ghost" onClick={() => window.print()}>
                 <Download /> Export
               </Button>
-              {pkg.tier !== "recommended" ? (
-                <Button variant="secondary" asChild>
-                  <Link href="/app/scenario-lab">
-                    <FlaskConical /> Explore in Scenario Lab
-                  </Link>
-                </Button>
-              ) : null}
-              <Button onClick={() => setCommitOpen(true)} disabled={recomputing || pkg.tier === "abstain"}>
-                <CircleCheck /> Commit decision
+              <Button variant="secondary" onClick={() => setRejectOpen(true)} disabled={closed || pkg.tier === "abstain"}>
+                Reject
+              </Button>
+              <Button variant="secondary" onClick={onAdjust} disabled={closed || !onAdjust}>
+                <Pencil /> Adjust assumptions
+              </Button>
+              <Button onClick={() => setCommitOpen(true)} disabled={closed || pkg.tier === "abstain"}>
+                <CircleCheck /> Approve
               </Button>
             </div>
           </div>
         </CardContent>
-        {recomputing ? (
-          <div className="absolute inset-0 flex items-center justify-center bg-card/40" role="status">
-            <span className="flex items-center gap-2 rounded-full border bg-card px-4 py-2 text-sm shadow-lg">
-              <LoaderCircle className="size-4 animate-spin text-primary" /> Re-running the program with your assumption…
-            </span>
-          </div>
-        ) : null}
       </Card>
 
-      <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_380px]">
-        <div className="min-w-0 space-y-6">
-          <RationaleCard pkg={pkg} dim={recomputing} />
-          <OptionsCard pkg={pkg} dim={recomputing} />
-          <FrontierCard pkg={pkg} />
-          <AssumptionsCard pkg={pkg} onEdit={(id, value) => override.mutate({ assumption_id: id, value })} onReset={() => override.mutate({ reset: true })} pending={recomputing} />
-        </div>
-        <div className="space-y-6">
-          <FailureCard pkg={pkg} />
-          <WatchCard pkg={pkg} />
-          <StepsCard pkg={pkg} />
-          <ChallengerCard pkg={pkg} />
-          <AuditCard pkg={pkg} />
-        </div>
+      <div className="grid gap-6 lg:grid-cols-2">
+        <FailureCard pkg={pkg} />
+        <WatchCard pkg={pkg} />
       </div>
+      <StepsCard pkg={pkg} />
 
       <CommitDialog pkg={pkg} open={commitOpen} onOpenChange={setCommitOpen} />
+      <RejectDialog pkg={pkg} open={rejectOpen} onOpenChange={setRejectOpen} />
     </div>
+  );
+}
+
+/** Layer 2: everything the board did to get there. */
+export function PackageWork({ pkg }: { pkg: DecisionPackage }) {
+  const override = useOverrideAssumption(pkg.id);
+  const recomputing = override.isPending;
+  return (
+    <div className="relative space-y-6">
+      {recomputing ? (
+        <div className="sticky top-16 z-10 flex justify-center" role="status">
+          <span className="flex items-center gap-2 rounded-full border bg-card px-4 py-2 text-sm shadow-lg">
+            <LoaderCircle className="size-4 animate-spin text-primary" /> Re-running the program with your assumption…
+          </span>
+        </div>
+      ) : null}
+      <RationaleCard pkg={pkg} dim={recomputing} />
+      <OptionsCard pkg={pkg} dim={recomputing} />
+      <FrontierCard pkg={pkg} />
+      <AssumptionsCard pkg={pkg} onEdit={(id, value) => override.mutate({ assumption_id: id, value })} onReset={() => override.mutate({ reset: true })} pending={recomputing} />
+      <ChallengerCard pkg={pkg} />
+    </div>
+  );
+}
+
+/** Layer 3: diligence material for the CFO and the auditor. */
+export function PackageAudit({ pkg }: { pkg: DecisionPackage }) {
+  return <AuditCard pkg={pkg} />;
+}
+
+function RejectDialog({ pkg, open, onOpenChange }: { pkg: DecisionPackage; open: boolean; onOpenChange: (o: boolean) => void }) {
+  const reject = useRejectDecision(pkg.id);
+  const [reason, setReason] = React.useState("");
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent title="Decline this recommendation?" description="Optional: tell the board why, so the next question starts from your constraint.">
+        <form
+          className="space-y-4 p-5"
+          onSubmit={(e) => {
+            e.preventDefault();
+            reject.mutate({ reason }, { onSuccess: () => onOpenChange(false) });
+          }}
+        >
+          <Field label="Reason (optional)" htmlFor="reject-reason">
+            <Input id="reject-reason" value={reason} onChange={(e) => setReason(e.target.value)} placeholder="e.g. We already committed that budget" maxLength={300} />
+          </Field>
+          <div className="flex justify-end gap-2">
+            <Button type="button" variant="secondary" onClick={() => onOpenChange(false)}>Cancel</Button>
+            <Button type="submit" disabled={reject.isPending}>{reject.isPending ? <LoaderCircle className="animate-spin" /> : null} Decline</Button>
+          </div>
+        </form>
+      </DialogContent>
+    </Dialog>
   );
 }
 
@@ -199,7 +309,7 @@ function OptionRow({ o, recommended, min, max }: { o: PackageOption; recommended
             {o.roi ? <EstimateText e={o.roi} className="text-sm font-semibold" /> : <span className="text-[13px] text-muted-foreground">n/a · no net new cost</span>}
           </div>
           <div>
-            <div className="text-muted-foreground">Runway</div>
+            <div className="text-muted-foreground">Cash cover, month 12</div>
             <EstimateText e={o.runway_delta} sign className="text-sm font-semibold" />
           </div>
         </div>
@@ -247,7 +357,7 @@ function FrontierCard({ pkg }: { pkg: DecisionPackage }) {
                 <dl className="num space-y-1 text-xs">
                   <div className="flex justify-between"><dt className="text-muted-foreground">12m profit</dt><dd className="font-medium">{fmtMoney(f.profit, { sign: true })}</dd></div>
                   <div className="flex justify-between"><dt className="text-muted-foreground">Revenue growth</dt><dd className="font-medium">+{f.growth_pct.toFixed(1)}%</dd></div>
-                  <div className="flex justify-between"><dt className="text-muted-foreground">Cash runway</dt><dd className="font-medium">{f.runway_months.toFixed(1)} mo</dd></div>
+                  <div className="flex justify-between"><dt className="text-muted-foreground">Cash cover, month 12</dt><dd className="font-medium">{f.runway_months.toFixed(1)} mo</dd></div>
                 </dl>
               </button>
             );
@@ -434,8 +544,9 @@ function StepsCard({ pkg }: { pkg: DecisionPackage }) {
     <Card>
       <CardHeader className="pb-2">
         <CardTitle className="flex items-center gap-2">
-          <CalendarDays className="size-4 text-primary" /> Implementation steps
+          <CalendarDays className="size-4 text-primary" /> What happens next
         </CardTitle>
+        <span className="text-xs text-muted-foreground">Tracked as actions once you approve</span>
       </CardHeader>
       <CardContent>
         <ol className="space-y-3">
@@ -487,9 +598,9 @@ function AuditCard({ pkg }: { pkg: DecisionPackage }) {
     ["Program", pkg.program_id],
     ["Solver", `${pkg.solver.name} · gap ${pkg.solver.gap_pct}%`],
     ["Simulation", `${fmtNumber(pkg.solver.draws)} draws · seed ${pkg.solver.seed}`],
-    ["Groundedness", pkg.groundedness ? `${pkg.groundedness.resolved} of ${pkg.groundedness.numerals} numerals resolved` : "n/a"],
+    ["Groundedness", !pkg.groundedness ? "n/a" : pkg.groundedness.numerals === 0 ? "No free-text figures; every number comes from the solver" : `${pkg.groundedness.resolved} of ${pkg.groundedness.numerals} figures traced${pkg.groundedness.stripped.length ? `, ${pkg.groundedness.stripped.length} removed` : ""}`],
     ["Program size", pkg.solver.variables ? `${pkg.solver.variables} vars · ${pkg.solver.constraints} constraints` : "n/a"],
-    ["Agents", pkg.llm ? (pkg.llm.mode === "live" ? `${pkg.llm.model} · ${pkg.llm.calls} calls · ${Math.round((pkg.llm.input_tokens + pkg.llm.output_tokens) / 1000)}K tokens` : "scripted (no API key)") : "n/a"],
+    ["Agents", pkg.llm ? (pkg.llm.mode === "live" ? `${pkg.llm.model} · ${pkg.llm.calls} calls · ${Math.round((pkg.llm.input_tokens + pkg.llm.output_tokens) / 1000)}K tokens` : "Demo board · scripted text, real solver") : "n/a"],
     ["Shadow price, cash floor", pkg.shadow_prices ? pkg.shadow_prices.cash_floor.toFixed(3) : "n/a"],
     ["Shadow price, outbound cap", pkg.shadow_prices ? `${pkg.shadow_prices.outbound_capacity.toFixed(3)} per EGP` : "n/a"],
   ];
@@ -579,8 +690,12 @@ function RationaleCard({ pkg, dim }: { pkg: DecisionPackage; dim: boolean }) {
           )}
         </p>
         <p className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
-          <ShieldCheck className="size-3.5 text-success" aria-hidden />
-          {g.resolved} of {g.numerals} numerals traced to source.
+          {g.numerals > 0 ? (
+            <>
+              <ShieldCheck className="size-3.5 text-success" aria-hidden />
+              {g.resolved} of {g.numerals} figures traced to source.
+            </>
+          ) : null}
           {g.stripped.length ? <span className="text-warning">{g.stripped.length} sentence{g.stripped.length > 1 ? "s" : ""} removed for unsupported numbers.</span> : null}
         </p>
         {pkg.tornado?.length ? (
@@ -614,7 +729,7 @@ function CommitForm({ pkg, onClose }: { pkg: DecisionPackage; onClose: () => voi
   const onOpenChange = (o: boolean) => !o && onClose();
 
   return (
-      <DialogContent title={commit.isSuccess ? "Decision committed" : "Commit this decision"} description={commit.isSuccess ? undefined : "Committing records the decision and its prediction in the ledger. The platform tracks it but doesn't execute anything in your systems."}>
+      <DialogContent title={commit.isSuccess ? "Decision approved" : "Approve this decision"} description={commit.isSuccess ? undefined : "Approving records the decision and its prediction in the ledger and turns the next steps into tracked actions. Nothing is executed in your systems."}>
         {commit.isSuccess ? (
           <div className="space-y-4 p-5">
             <div className="flex items-start gap-3 rounded-xl bg-success-soft p-4">
@@ -631,7 +746,7 @@ function CommitForm({ pkg, onClose }: { pkg: DecisionPackage; onClose: () => voi
                 Close
               </Button>
               <Button asChild>
-                <Link href="/app/ledger">Open the ledger</Link>
+                <Link href="/app/actions">See your actions</Link>
               </Button>
             </div>
           </div>
@@ -677,7 +792,7 @@ function CommitForm({ pkg, onClose }: { pkg: DecisionPackage; onClose: () => voi
                 Cancel
               </Button>
               <Button type="submit" disabled={!ack || commit.isPending}>
-                {commit.isPending ? <LoaderCircle className="animate-spin" /> : <CircleCheck />} Commit to ledger
+                {commit.isPending ? <LoaderCircle className="animate-spin" /> : <CircleCheck />} Approve and start tracking
               </Button>
             </div>
           </form>

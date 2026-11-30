@@ -204,7 +204,7 @@ export default function ScenarioLabPage() {
                 </>
               ) : null}
             </OutcomeTile>
-            <OutcomeTile label="Cash runway" loading={!r}>
+            <OutcomeTile label="Cash cover, month 12" loading={!r}>
               {r ? <EstimateText e={r.runway} className="text-2xl font-semibold" rangeClassName="text-[13px]" /> : null}
             </OutcomeTile>
             <OutcomeTile label="Lowest cash in 12 months" loading={!r}>

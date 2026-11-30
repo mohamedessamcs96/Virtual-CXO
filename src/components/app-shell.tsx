@@ -10,6 +10,7 @@ import {
   FlaskConical,
   Gauge,
   HeartPulse,
+  ListChecks,
   Menu,
   MessagesSquare,
   Moon,
@@ -33,6 +34,7 @@ import { AskAgentDialog } from "./ask-agent-dialog";
 const NAV = [
   { href: "/app", label: "Cockpit", icon: Gauge, hint: "KPIs, driver tree, decision queue" },
   { href: "/app/decision-room", label: "Decision Room", icon: MessagesSquare, hint: "Convene the board on a question" },
+  { href: "/app/actions", label: "Actions", icon: ListChecks, hint: "Approved steps, owners and dates" },
   { href: "/app/scenario-lab", label: "Scenario Lab", icon: FlaskConical, hint: "Move levers, see the model respond" },
   { href: "/app/ledger", label: "Decision Ledger", icon: BookOpenCheck, hint: "Predicted vs realized impact" },
   { href: "/app/data-health", label: "Data Health", icon: HeartPulse, hint: "Quality gates and what to fix" },

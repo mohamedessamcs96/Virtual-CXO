@@ -11,6 +11,7 @@ import type {
   Lever,
   QueueItem,
   RiskFlag,
+  TrackedAction,
   AgentId,
 } from "./types";
 import type { simulateScenario as simulate } from "@/server/quant/scenario";
@@ -93,7 +94,35 @@ export function useCommitDecision(packageId: string) {
   return useMutation({
     mutationFn: (body: { option_id: string; approver: string; planned_start: string }) =>
       post<LedgerEntry>(`/decisions/${packageId}/commit`, body, `commit:${packageId}:${body.option_id}`),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["ledger"] }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["ledger"] });
+      qc.invalidateQueries({ queryKey: ["actions"] });
+    },
+  });
+}
+
+export function useRejectDecision(packageId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: { reason: string }) => post<DecisionPackage>(`/decision-packages/${packageId}/reject`, body),
+    onSuccess: (pkg) => qc.setQueryData(["package", packageId], pkg),
+  });
+}
+
+export const useActions = () => useQuery({ queryKey: ["actions"], queryFn: () => request<{ actions: TrackedAction[] }>("/actions") });
+
+export function useSetActionStatus() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (b: { id: string; status: TrackedAction["status"] }) => post<TrackedAction>(`/actions/${b.id}`, { status: b.status }),
+    onMutate: async (b) => {
+      await qc.cancelQueries({ queryKey: ["actions"] });
+      const prev = qc.getQueryData<{ actions: TrackedAction[] }>(["actions"]);
+      if (prev) qc.setQueryData(["actions"], { actions: prev.actions.map((a) => (a.id === b.id ? { ...a, status: b.status } : a)) });
+      return { prev };
+    },
+    onError: (_e, _b, ctx) => ctx?.prev && qc.setQueryData(["actions"], ctx.prev),
+    onSettled: () => qc.invalidateQueries({ queryKey: ["actions"] }),
   });
 }
 

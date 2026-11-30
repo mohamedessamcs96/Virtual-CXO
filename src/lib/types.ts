@@ -161,6 +161,34 @@ export type FrontierPoint = {
   option_id: string;
 };
 
+/** What the CEO sees first: the answer, what changes, what it is worth net of cost, and what would reverse it. */
+export type DecisionCardData = {
+  headline: string;
+  kpis: { id: string; label: string; unit: "money" | "pct" | "count"; before: number; after: number }[];
+  /** 12-month gain after the cost of the plan itself (spend and hires are already deducted) */
+  net_value: Estimate;
+  incremental_cost: number;
+  /** net gain per 1 of incremental spend */
+  roi: Estimate | null;
+  /** months until cumulative net gain turns positive; 0 = from the first month, null = not within the horizon */
+  payback_months: number | null;
+  paths: { month: number; do_nothing: number; plan: number }[];
+  warning?: string;
+};
+
+export type TrackedAction = {
+  id: string;
+  session_id: string;
+  decision_id: string;
+  title: string;
+  text: string;
+  owner: string;
+  due: string;
+  status: "todo" | "doing" | "done" | "blocked";
+  created_at: string;
+  updated_at: string;
+};
+
 export type DecisionPackage = {
   id: string;
   session_id: string;
@@ -181,6 +209,8 @@ export type DecisionPackage = {
   steps: { text: string; owner: string; due: string }[];
   watch: { metric: string; current: string; trigger: string; prov: Provenance }[];
   omissions: string[];
+  card?: DecisionCardData;
+  rejected?: { reason: string; at: string };
   computed_at: string;
   solver: { name: string; gap_pct: number; seed: number; draws: number; runtime_ms: number; variables?: number; constraints?: number };
   rationale?: GroundedText;

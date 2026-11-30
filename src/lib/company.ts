@@ -26,6 +26,16 @@ export type CompanyState = {
     country: string;
     currency: string;
     fiscal_start: string;
+    revenue_band?: string;
+  };
+  /** Choice-first answers that tell the board how the business works. */
+  business?: {
+    pricing_model?: string;
+    collection_days?: string;
+    growth_stage?: string;
+    seasonality?: string;
+    constraints?: string[];
+    ruled_out?: string;
   };
   objective: {
     objective: "gross_profit_12m" | "revenue_growth" | "cash_preservation";
@@ -51,7 +61,59 @@ export type CompanyState = {
 };
 
 export const INDUSTRIES = ["Professional services / agency", "Software", "Light manufacturing", "Retail", "Distribution"];
-export const SIZE_BANDS = ["20–49", "50–99", "100–200"];
+export const SIZE_BANDS = ["Under 20", "20–49", "50–99", "100–200", "Over 200"];
+export const REVENUE_BANDS = ["Under 10M", "10–50M", "50–150M", "150–500M", "Over 500M"];
+export const PRICING_MODELS = [
+  { id: "Retainer", hint: "Monthly recurring fee" },
+  { id: "Time and materials", hint: "Billed by hours or days" },
+  { id: "Fixed price", hint: "Project or milestone price" },
+  { id: "Subscription", hint: "Per seat or per plan" },
+  { id: "Mixed", hint: "A blend of these" },
+];
+export const COLLECTION_CYCLES = ["30 days", "60 days", "90 days", "Over 90 days"];
+export const GROWTH_STAGES = [
+  { id: "Starting out", hint: "Finding repeatable sales" },
+  { id: "Scaling", hint: "Growing fast, adding people" },
+  { id: "Steady", hint: "Stable, optimising margin" },
+  { id: "Turnaround", hint: "Fixing a problem" },
+];
+export const SEASONALITY = ["Steady all year", "Peak in the second half", "Peak in the first half", "Highly seasonal"];
+export const CONSTRAINT_CHOICES = ["Cash is tight", "Hard to hire good people", "Slow client payments", "Too dependent on a few clients", "Sales pipeline is thin", "Delivery capacity is stretched", "Margins are slipping"];
+
+/** What the intake has unlocked so far. Drives the live confidence meter. */
+export function intakeConfidence(c: CompanyState): { pct: number; unlocks: { label: string; on: boolean; need: string }[] } {
+  const com = c.commercial;
+  const filled = c.months.filter((m) => m.revenue != null && m.direct_cost != null && m.opex != null && m.cash != null).length;
+  const b = c.business ?? {};
+  const unlocks = [
+    { label: "Budget allocation", on: filled >= 6 && (com.spend_meta != null || com.spend_google != null || com.spend_outbound != null) && com.sales_reps != null, need: "6+ months and channel spend" },
+    { label: "Hiring", on: com.rep_cost != null && com.win_rate_pct != null, need: "cost per rep and win rate" },
+    { label: "Cash & collections", on: c.objective.cash_floor != null && !!b.collection_days, need: "cash floor and collection cycle" },
+    { label: "Pricing", on: !!b.pricing_model && c.months.some((m) => m.revenue != null), need: "how you charge" },
+    { label: "Capacity", on: com.utilization_pct != null, need: "billable utilization" },
+    { label: "Client risk", on: com.top_client_share_pct != null, need: "largest client share" },
+  ];
+  const pts = [
+    c.profile.name.trim() ? 8 : 0,
+    c.profile.industry ? 6 : 0,
+    c.profile.size_band ? 3 : 0,
+    c.profile.revenue_band ? 3 : 0,
+    Math.min(24, Math.round((filled / 12) * 24)),
+    c.objective.cash_floor != null ? 8 : 0,
+    com.spend_meta != null || com.spend_google != null || com.spend_outbound != null ? 8 : 0,
+    com.sales_reps != null ? 4 : 0,
+    com.leads_per_month != null ? 6 : 0,
+    com.win_rate_pct != null ? 5 : 0,
+    com.rep_cost != null ? 3 : 0,
+    com.utilization_pct != null ? 3 : 0,
+    com.top_client_share_pct != null ? 3 : 0,
+    b.pricing_model ? 4 : 0,
+    b.collection_days ? 4 : 0,
+    b.growth_stage ? 3 : 0,
+    b.constraints?.length ? 3 : 0,
+  ];
+  return { pct: Math.min(100, pts.reduce((a, v) => a + v, 0)), unlocks };
+}
 
 /** The last 12 complete months, oldest first, ending the month before `now`. */
 export function last12Periods(now = new Date()): string[] {
@@ -90,9 +152,10 @@ export function sampleCompany(tenant: string, now = new Date()): CompanyState {
   return {
     ...emptyCompany(tenant, now),
     status: "confirmed",
-    step: 4,
+    step: 5,
     confirmed_at: now.toISOString(),
-    profile: { name: "Nile Digital Studio", industry: "Professional services / agency", size_band: "20–49", country: "Egypt", currency: "EGP", fiscal_start: "January" },
+    profile: { name: "Nile Digital Studio", industry: "Professional services / agency", size_band: "20–49", country: "Egypt", currency: "EGP", fiscal_start: "January", revenue_band: "50–150M" },
+    business: { pricing_model: "Retainer", collection_days: "60 days", growth_stage: "Scaling", seasonality: "Steady all year", constraints: ["Sales pipeline is thin", "Delivery capacity is stretched"] },
     objective: { objective: "gross_profit_12m", cash_floor: 2_500_000, max_headcount: 55, no_borrowing: true, revenue_plan_monthly: 5_100_000 },
     months: periods.map((period, i) => {
       const prevCash = i === 0 ? 13.2 : cash[i - 1];

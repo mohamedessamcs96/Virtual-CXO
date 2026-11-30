@@ -3,11 +3,11 @@
 import * as React from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { ArrowLeft, HeartPulse, ListChecks, MessagesSquare, RotateCcw, Swords } from "lucide-react";
+import { ArrowLeft, HeartPulse, ListChecks, MessagesSquare, RotateCcw, ShieldCheck, Swords } from "lucide-react";
 import { usePackage, useSession } from "@/lib/api";
 import { useBoardSession } from "@/lib/use-board-session";
 import { AgentColumn, LiveOptions, PhaseStepper, StatusLine, Transcript } from "@/components/board-session";
-import { DecisionPackageView } from "@/components/decision-package";
+import { DecisionPackageView, PackageAudit, PackageWork } from "@/components/decision-package";
 import { BoardTable } from "@/components/board-table";
 import { TierBadge } from "@/components/tier-badge";
 import { Button } from "@/components/ui/button";
@@ -23,7 +23,7 @@ export default function SessionPage() {
   const ready = state.status === "complete";
   const pkg = usePackage(state.packageId, ready);
   // When the package lands, bring it forward unless the user picked a tab. The session stays one click away.
-  const [tabChoice, setTab] = React.useState<"board" | "package" | null>(null);
+  const [tabChoice, setTab] = React.useState<"board" | "package" | "audit" | null>(null);
   const tab = tabChoice ?? (ready ? "package" : "board");
 
   return (
@@ -44,17 +44,20 @@ export default function SessionPage() {
           </div>
           {state.tier ? <TierBadge tier={state.tier} size="md" /> : null}
         </div>
-        <PhaseStepper state={state} />
+        <ProgressSteps state={state} />
       </div>
 
-      <Tabs value={tab} onValueChange={(v) => setTab(v as "board" | "package")}>
+      <Tabs value={tab} onValueChange={(v) => setTab(v as "board" | "package" | "audit")}>
         <div className="flex flex-wrap items-center justify-between gap-3">
           <TabsList>
             <TabsTrigger value="package" disabled={!ready}>
-              <ListChecks /> Decision package
+              <ListChecks /> Decision
             </TabsTrigger>
             <TabsTrigger value="board">
-              <MessagesSquare /> Board session
+              <MessagesSquare /> The board&apos;s work
+            </TabsTrigger>
+            <TabsTrigger value="audit" disabled={!ready}>
+              <ShieldCheck /> Audit
             </TabsTrigger>
           </TabsList>
           {state.status === "complete" || state.status === "abstained" ? (
@@ -66,6 +69,7 @@ export default function SessionPage() {
 
         <TabsContent value="board" className="mt-4 space-y-4 focus-visible:outline-none">
           <StatusLine state={state} />
+          <PhaseStepper state={state} />
           {state.status === "abstained" && state.abstain ? <Abstention text={state.abstain.text} needs={state.abstain.needs} /> : null}
           {state.status === "error" ? (
             <Card>
@@ -87,11 +91,16 @@ export default function SessionPage() {
             <Transcript state={state} />
             <LiveOptions state={state} />
           </div>
+          {pkg.data ? <PackageWork pkg={pkg.data} /> : null}
+        </TabsContent>
+
+        <TabsContent value="audit" className="mt-4 max-w-xl focus-visible:outline-none">
+          {pkg.data ? <PackageAudit pkg={pkg.data} /> : null}
         </TabsContent>
 
         <TabsContent value="package" className="mt-4 focus-visible:outline-none">
           {pkg.data ? (
-            <DecisionPackageView pkg={pkg.data} />
+            <DecisionPackageView pkg={pkg.data} onAdjust={() => setTab("board")} />
           ) : (
             <div className="space-y-4">
               <Skeleton className="h-64 rounded-xl" />
@@ -101,6 +110,28 @@ export default function SessionPage() {
         </TabsContent>
       </Tabs>
     </div>
+  );
+}
+
+/** The CEO sees three states; the eight engineering phases live under "The board's work". */
+function ProgressSteps({ state }: { state: ReturnType<typeof useBoardSession>["state"] }) {
+  const order = ["convene", "briefing", "proposals", "quantification", "debate", "challenge", "arbitration", "package"];
+  const idx = state.phase ? order.indexOf(state.phase) : -1;
+  const done = state.status === "complete";
+  const cur = done ? 2 : idx <= 1 ? 0 : idx <= 5 ? 1 : 2;
+  const steps = ["Framing the question", "Analysing the options", "Decision ready"];
+  return (
+    <ol className="grid grid-cols-3 gap-2" aria-label="Progress">
+      {steps.map((label, i) => {
+        const status = done || i < cur ? "done" : i === cur ? (state.status === "abstained" ? "stopped" : "active") : "todo";
+        return (
+          <li key={label} aria-current={status === "active" ? "step" : undefined}>
+            <div className={`h-1 rounded-full transition-colors duration-500 ${status === "done" ? "bg-primary" : status === "active" ? "animate-pulse-soft bg-primary/50" : status === "stopped" ? "bg-danger" : "bg-muted"}`} />
+            <div className={`mt-1.5 text-xs font-medium ${status === "todo" ? "text-muted-foreground/70" : ""}`}>{label}</div>
+          </li>
+        );
+      })}
+    </ol>
   );
 }
 

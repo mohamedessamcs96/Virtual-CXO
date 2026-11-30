@@ -4,7 +4,7 @@ import * as React from "react";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, ArrowRight, Check, CircleCheck, ClipboardPaste, LoaderCircle, ShieldCheck, Sparkles, TriangleExclamationPoint } from "lucide-react";
 import { Area, CartesianGrid, ComposedChart, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { INDUSTRIES, SIZE_BANDS, missingRequired, periodLabel, sampleCompany, type CompanyState, type MonthRow } from "@/lib/company";
+import { COLLECTION_CYCLES, CONSTRAINT_CHOICES, GROWTH_STAGES, INDUSTRIES, PRICING_MODELS, REVENUE_BANDS, SEASONALITY, SIZE_BANDS, intakeConfidence, missingRequired, periodLabel, sampleCompany, type CompanyState, type MonthRow } from "@/lib/company";
 import { cn, fmtMoney } from "@/lib/utils";
 import { LogoMark } from "@/components/logo";
 import { Button } from "@/components/ui/button";
@@ -13,10 +13,11 @@ import { Field, Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/misc";
 import { Switch } from "@/components/ui/switch";
 
-const STEPS = ["Company", "Objective", "Financials", "Sales & marketing", "Review"];
-const TITLES = ["Tell us about your company", "What should the board optimize?", "Your last 12 months", "How you sell", "Does this match your books?"];
+const STEPS = ["Company", "Your business", "Objective", "Financials", "Sales & marketing", "Review"];
+const TITLES = ["Tell us about your company", "How your business works", "What should the board optimize?", "Your last 12 months", "How you sell", "Does this match your books?"];
 const INTROS = [
-  "This takes about ten minutes. Everything you enter stays private to your company and can be changed later.",
+  "Pick what fits. Everything you enter stays private to your company and can be changed later.",
+  "A few taps. These tell the board how you earn and collect money, so it doesn't have to guess.",
   "These become hard constraints every recommendation must respect.",
   "Monthly totals from your accounting system. Paste straight from Excel: copy the four columns and press ⌘V in the first cell.",
   "Current monthly levels. The board uses these as the starting point for every option it considers.",
@@ -135,12 +136,12 @@ export default function OnboardingPage() {
 
   const validateStep = (): string[] => {
     if (step === 0) return [!c.profile.name.trim() && "Enter your company name", !c.profile.industry && "Choose an industry", !c.profile.size_band && "Choose a size band"].filter(Boolean) as string[];
-    if (step === 1) return c.objective.cash_floor == null ? ["Set a cash floor (enter 0 if you have none)"] : [];
-    if (step === 2) {
+    if (step === 2) return c.objective.cash_floor == null ? ["Set a cash floor (enter 0 if you have none)"] : [];
+    if (step === 3) {
       const full = c.months.filter((m) => m.revenue != null && m.direct_cost != null && m.opex != null && m.cash != null).length;
       return full < 6 ? [`Fill at least 6 complete months (you have ${full}). Twelve gives the best forecasts.`] : [];
     }
-    if (step === 3) {
+    if (step === 4) {
       const e: string[] = [];
       if (c.commercial.spend_meta == null && c.commercial.spend_google == null && c.commercial.spend_outbound == null) e.push("Enter monthly spend for at least one channel (0 is fine)");
       if (c.commercial.sales_reps == null) e.push("Enter the number of sales reps (0 is fine)");
@@ -184,11 +185,12 @@ export default function OnboardingPage() {
             {saving === "saving" ? "Saving…" : saving === "error" ? "Couldn't save" : "Saved. Resume anytime."}
           </span>
         </div>
-        <div className="mx-auto max-w-4xl px-4 pb-4 sm:px-6">
-          <ol className="grid grid-cols-5 gap-2" aria-label="Onboarding steps">
+        <div className="mx-auto max-w-4xl space-y-3 px-4 pb-4 sm:px-6">
+          <ConfidenceMeter c={c} />
+          <ol className="grid grid-cols-6 gap-2" aria-label="Onboarding steps">
             {STEPS.map((label, i) => (
               <li key={label} aria-current={i === step ? "step" : undefined}>
-                <button type="button" disabled={i > step} onClick={() => go(i)} className="block w-full text-left disabled:cursor-default">
+                <button type="button" onClick={() => go(i)} className="block w-full cursor-pointer text-left" aria-label={`Go to step ${i + 1}: ${label}`}>
                   <div className={cn("h-1 rounded-full", i < step ? "bg-primary" : i === step ? "bg-brass" : "bg-muted")} />
                   <span className={cn("mt-1.5 hidden text-[11px] font-medium sm:block", i <= step ? "text-foreground" : "text-muted-foreground")}>
                     {i + 1}. {label}
@@ -208,7 +210,7 @@ export default function OnboardingPage() {
             </h1>
             <p className="mt-1 max-w-2xl text-sm text-muted-foreground">{INTROS[step]}</p>
           </div>
-          {step < 4 ? (
+          {step < 5 ? (
             <Button
               variant="ghost"
               size="sm"
@@ -224,10 +226,11 @@ export default function OnboardingPage() {
 
         <div className="mt-8">
           {step === 0 && <StepProfile c={c} set={set} />}
-          {step === 1 && <StepObjective c={c} set={set} />}
-          {step === 2 && <StepFinancials c={c} set={set} />}
-          {step === 3 && <StepCommercial c={c} set={set} />}
-          {step === 4 && <StepReview c={c} />}
+          {step === 1 && <StepBusiness c={c} set={set} />}
+          {step === 2 && <StepObjective c={c} set={set} />}
+          {step === 3 && <StepFinancials c={c} set={set} />}
+          {step === 4 && <StepCommercial c={c} set={set} />}
+          {step === 5 && <StepReview c={c} />}
         </div>
 
         {errors.length ? (
@@ -264,40 +267,68 @@ export default function OnboardingPage() {
 type StepProps = { c: CompanyState; set: (fn: (x: CompanyState) => CompanyState) => void };
 const selectCls = "h-9 w-full rounded-lg border border-input bg-card px-3 text-sm";
 
+function Chips({ label, value, options, onChange, hint, cols = "sm:grid-cols-3" }: { label: string; value?: string; options: { id: string; hint?: string }[]; onChange: (v: string) => void; hint?: string; cols?: string }) {
+  return (
+    <fieldset>
+      <legend className="mb-2 text-[13px] font-medium">{label}</legend>
+      <div className={cn("grid gap-2", cols)}>
+        {options.map((o) => (
+          <label key={o.id} className={cn("cursor-pointer rounded-md border px-3 py-2.5 text-sm transition-colors", value === o.id ? "border-primary bg-primary-soft/50" : "hover:bg-muted/50")}>
+            <input type="radio" name={label} className="sr-only" checked={value === o.id} onChange={() => onChange(o.id)} />
+            <span className="flex items-center justify-between font-medium">
+              {o.id} {value === o.id ? <Check className="size-4 text-primary" /> : null}
+            </span>
+            {o.hint ? <span className="block text-xs text-muted-foreground">{o.hint}</span> : null}
+          </label>
+        ))}
+      </div>
+      {hint ? <p className="mt-1.5 text-xs text-muted-foreground">{hint}</p> : null}
+    </fieldset>
+  );
+}
+
+function ConfidenceMeter({ c }: { c: CompanyState }) {
+  const { pct, unlocks } = intakeConfidence(c);
+  return (
+    <div className="flex flex-wrap items-center gap-x-5 gap-y-2" aria-live="polite">
+      <div className="flex min-w-48 items-center gap-2.5">
+        <span className="text-xs font-medium text-muted-foreground">Board confidence</span>
+        <div className="h-1.5 w-28 overflow-hidden rounded-full bg-muted" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} aria-label="Board confidence">
+          <div className="h-full rounded-full bg-primary transition-all duration-500" style={{ width: `${pct}%` }} />
+        </div>
+        <span className="num text-xs font-semibold">{pct}%</span>
+      </div>
+      <ul className="flex flex-wrap gap-1.5" aria-label="Decisions unlocked">
+        {unlocks.map((u) => (
+          <li key={u.label} title={u.on ? "Unlocked" : `Needs ${u.need}`} className={cn("flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px]", u.on ? "border-success/40 bg-success-soft text-success" : "text-muted-foreground")}>
+            {u.on ? <Check className="size-3" aria-label="unlocked" /> : null} {u.label}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 function StepProfile({ c, set }: StepProps) {
   const p = c.profile;
   const up = (k: keyof CompanyState["profile"]) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => set((x) => ({ ...x, profile: { ...x.profile, [k]: e.target.value } }));
+  const pick = (k: keyof CompanyState["profile"]) => (v: string) => set((x) => ({ ...x, profile: { ...x.profile, [k]: v } }));
   return (
-    <div className="grid gap-5 sm:grid-cols-2">
-      <div className="sm:col-span-2">
-        <Field label="Company name" htmlFor="name">
-          <Input id="name" value={p.name} onChange={up("name")} autoComplete="organization" />
+    <div className="space-y-6">
+      <Field label="Company name" htmlFor="name">
+        <Input id="name" value={p.name} onChange={up("name")} autoComplete="organization" />
+      </Field>
+      <Chips label="Industry" value={p.industry} options={INDUSTRIES.map((id) => ({ id }))} onChange={pick("industry")} hint="Sets your starting driver tree and benchmarks." cols="sm:grid-cols-2" />
+      <Chips label="Employees" value={p.size_band} options={SIZE_BANDS.map((id) => ({ id }))} onChange={pick("size_band")} cols="grid-cols-2 sm:grid-cols-5" />
+      <Chips label={`Yearly revenue (${p.currency})`} value={p.revenue_band} options={REVENUE_BANDS.map((id) => ({ id }))} onChange={pick("revenue_band")} cols="grid-cols-2 sm:grid-cols-5" />
+      <div className="grid gap-5 sm:grid-cols-3">
+        <Field label="Country" htmlFor="country">
+          <select id="country" className={selectCls} value={p.country} onChange={up("country")}>
+            {["Egypt", "Saudi Arabia", "United Arab Emirates", "Jordan", "Other"].map((i) => (
+              <option key={i}>{i}</option>
+            ))}
+          </select>
         </Field>
-      </div>
-      <Field label="Industry" htmlFor="industry" hint="Sets your starting driver tree and benchmarks.">
-        <select id="industry" className={selectCls} value={p.industry} onChange={up("industry")}>
-          <option value="">Choose…</option>
-          {INDUSTRIES.map((i) => (
-            <option key={i}>{i}</option>
-          ))}
-        </select>
-      </Field>
-      <Field label="Employees" htmlFor="size">
-        <select id="size" className={selectCls} value={p.size_band} onChange={up("size_band")}>
-          <option value="">Choose…</option>
-          {SIZE_BANDS.map((i) => (
-            <option key={i}>{i}</option>
-          ))}
-        </select>
-      </Field>
-      <Field label="Country" htmlFor="country">
-        <select id="country" className={selectCls} value={p.country} onChange={up("country")}>
-          {["Egypt", "Saudi Arabia", "United Arab Emirates", "Jordan", "Other"].map((i) => (
-            <option key={i}>{i}</option>
-          ))}
-        </select>
-      </Field>
-      <div className="grid grid-cols-2 gap-3">
         <Field label="Currency" htmlFor="currency">
           <select id="currency" className={selectCls} value={p.currency} onChange={up("currency")}>
             {["EGP", "SAR", "AED", "USD"].map((i) => (
@@ -317,6 +348,37 @@ function StepProfile({ c, set }: StepProps) {
   );
 }
 
+function StepBusiness({ c, set }: StepProps) {
+  const b = c.business ?? {};
+  const up = (patch: Partial<NonNullable<CompanyState["business"]>>) => set((x) => ({ ...x, business: { ...x.business, ...patch } }));
+  const cons = b.constraints ?? [];
+  return (
+    <div className="space-y-7">
+      <Chips label="How do you charge?" value={b.pricing_model} options={PRICING_MODELS} onChange={(v) => up({ pricing_model: v })} cols="sm:grid-cols-3" />
+      <Chips label="How long do clients take to pay?" value={b.collection_days} options={COLLECTION_CYCLES.map((id) => ({ id }))} onChange={(v) => up({ collection_days: v })} cols="grid-cols-2 sm:grid-cols-4" />
+      <Chips label="Where is the business right now?" value={b.growth_stage} options={GROWTH_STAGES} onChange={(v) => up({ growth_stage: v })} cols="sm:grid-cols-4" />
+      <Chips label="Does your year have a rhythm?" value={b.seasonality} options={SEASONALITY.map((id) => ({ id }))} onChange={(v) => up({ seasonality: v })} cols="grid-cols-2 sm:grid-cols-4" />
+      <fieldset>
+        <legend className="mb-2 text-[13px] font-medium">What is making this hard right now? <span className="font-normal text-muted-foreground">Pick any</span></legend>
+        <div className="flex flex-wrap gap-2">
+          {CONSTRAINT_CHOICES.map((k) => {
+            const on = cons.includes(k);
+            return (
+              <button key={k} type="button" aria-pressed={on} onClick={() => up({ constraints: on ? cons.filter((x) => x !== k) : [...cons, k] })} className={cn("rounded-full border px-3 py-1.5 text-[13px] transition-colors", on ? "border-primary bg-primary-soft/60 font-medium" : "hover:bg-muted/50")}>
+                {on ? <Check className="mr-1 inline size-3.5 text-primary" /> : null}
+                {k}
+              </button>
+            );
+          })}
+        </div>
+      </fieldset>
+      <Field label="Anything you've already decided or ruled out? (optional)" htmlFor="ruled" hint="So the board doesn't propose what you have already rejected.">
+        <Input id="ruled" value={b.ruled_out ?? ""} onChange={(e) => up({ ruled_out: e.target.value })} placeholder="e.g. No layoffs, no new office this year" maxLength={300} />
+      </Field>
+    </div>
+  );
+}
+
 function StepObjective({ c, set }: StepProps) {
   const o = c.objective;
   const up = <K extends keyof CompanyState["objective"]>(k: K, v: CompanyState["objective"][K]) => set((x) => ({ ...x, objective: { ...x.objective, [k]: v } }));
@@ -327,7 +389,7 @@ function StepObjective({ c, set }: StepProps) {
         <div className="grid gap-3 sm:grid-cols-3">
           {(
             [
-              ["gross_profit_12m", "12-month gross profit", "Recommended for most companies"],
+              ["gross_profit_12m", "Operating profit", "Profit after the cost of the plan. Recommended"],
               ["revenue_growth", "Revenue growth", "Within your cash floor"],
               ["cash_preservation", "Cash preservation", "When survival comes first"],
             ] as const

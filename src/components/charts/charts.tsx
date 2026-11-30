@@ -96,16 +96,38 @@ export function CashFanChart({ data, floor, height = 240 }: { data: { period: st
   );
 }
 
+/** Category tick that wraps on word boundaries (Recharts' default wrapping drops the spaces). */
+function WrappedTick({ x, y, payload }: { x?: number; y?: number; payload?: { value: string } }) {
+  const words = String(payload?.value ?? "").split(" ");
+  const lines: string[] = [""];
+  for (const w of words) {
+    const cur = lines[lines.length - 1];
+    if (cur && (cur + " " + w).length > 20) lines.push(w);
+    else lines[lines.length - 1] = cur ? `${cur} ${w}` : w;
+  }
+  return (
+    <text x={x} y={(y ?? 0) - ((lines.length - 1) * 6)} textAnchor="end" fill="var(--muted-foreground)" fontSize={11}>
+      {lines.map((l, i) => (
+        <tspan key={i} x={x} dy={i === 0 ? 4 : 12}>
+          {l}
+        </tspan>
+      ))}
+    </text>
+  );
+}
+
 /** Tornado: which parameters move the objective most. */
 export function TornadoChart({ data, height }: { data: { param: string; low: number; high: number }[]; height?: number }) {
   const rows = data.map((d) => ({ param: d.param, low: Math.min(d.low, d.high), high: Math.max(d.low, d.high) }));
+  if (!rows.length || Math.max(...rows.map((r) => Math.max(Math.abs(r.low), Math.abs(r.high)))) < 1000)
+    return <p className="py-6 text-center text-[13px] text-muted-foreground">Change a lever to see what moves the result most.</p>;
   return (
-    <div style={{ height: height ?? 44 * rows.length + 30 }}>
+    <div style={{ height: height ?? 48 * rows.length + 30 }}>
       <ResponsiveContainer width="100%" height="100%">
         <BarChart data={rows} layout="vertical" stackOffset="sign" margin={{ top: 0, right: 16, bottom: 0, left: 0 }} barCategoryGap={10}>
           <CartesianGrid stroke="var(--border)" horizontal={false} />
           <XAxis type="number" tick={AXIS} tickLine={false} axisLine={false} tickFormatter={(v) => fmtMoney(v, { sign: true })} />
-          <YAxis type="category" dataKey="param" tick={{ ...AXIS, width: 150 }} width={160} tickLine={false} axisLine={false} />
+          <YAxis type="category" dataKey="param" tick={<WrappedTick />} width={140} tickLine={false} axisLine={false} />
           <Tooltip content={<ChartTooltip unit="EGP" />} cursor={{ fill: "var(--muted)" }} />
           <ReferenceLine x={0} stroke="var(--muted-foreground)" />
           <Bar dataKey="low" name="25% worse than estimated" stackId="t" fill="var(--chart-5)" radius={[4, 0, 0, 4]} isAnimationActive={false} />
@@ -151,6 +173,24 @@ export function BaselineBars({ data, height = 200 }: { data: { name: string; val
             ))}
           </Bar>
         </BarChart>
+      </ResponsiveContainer>
+    </div>
+  );
+}
+
+/** Do nothing vs the recommended plan, on one scale. */
+export function PathCompareChart({ data, height = 220 }: { data: { month: number; do_nothing: number; plan: number }[]; height?: number }) {
+  return (
+    <div style={{ height }} role="img" aria-label="Cash balance by month: do nothing compared with the recommended plan">
+      <ResponsiveContainer width="100%" height="100%">
+        <ComposedChart data={data} margin={{ top: 8, right: 8, bottom: 0, left: 0 }}>
+          <CartesianGrid stroke="var(--border)" vertical={false} />
+          <XAxis dataKey="month" tick={AXIS} tickLine={false} axisLine={false} tickFormatter={(m) => (m === 0 ? "Now" : `M${m}`)} />
+          <YAxis tick={AXIS} tickLine={false} axisLine={false} width={80} domain={["auto", "auto"]} tickFormatter={(v) => fmtMoney(v)} />
+          <Tooltip content={<ChartTooltip unit="EGP" />} />
+          <Line dataKey="do_nothing" name="Do nothing" stroke="var(--muted-foreground)" strokeDasharray="4 3" dot={false} strokeWidth={1.75} isAnimationActive={false} />
+          <Line dataKey="plan" name="Recommended plan" stroke="var(--chart-2)" dot={false} strokeWidth={2.25} isAnimationActive={false} />
+        </ComposedChart>
       </ResponsiveContainer>
     </div>
   );

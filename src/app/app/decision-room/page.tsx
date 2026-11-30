@@ -122,6 +122,15 @@ export default function DecisionRoomPage() {
                 </div>
               </div>
 
+              <details className="group rounded-xl border bg-muted/30 open:bg-transparent">
+                <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-4 py-3 text-[13px] [&::-webkit-details-marker]:hidden">
+                  <span className="font-semibold">Advanced</span>
+                  <span className="truncate text-xs text-muted-foreground">
+                    {question.trim().length >= 8 ? `${participants.map((p) => AGENTS[p].short).join(", ")} · ` : "Board picked from your question · "}
+                    {horizon} months · {depth === "standard" ? "Standard" : "Deep"}
+                  </span>
+                </summary>
+                <div className="space-y-6 border-t p-4">
               <div className="grid gap-6 md:grid-cols-2">
                 <Segmented
                   label="Horizon"
@@ -141,8 +150,8 @@ export default function DecisionRoomPage() {
                     if (v === "standard") setParticipants((p) => p.slice(0, 4));
                   }}
                   options={[
-                    { value: "standard", label: "Standard", hint: "About 70 seconds · up to 4 executives · 1 debate round" },
-                    { value: "deep", label: "Deep", hint: "About 4 minutes · full board · 2 debate rounds" },
+                    { value: "standard", label: "Standard", hint: "Usually under a minute · up to 4 executives · 1 debate round" },
+                    { value: "deep", label: "Deep", hint: "A few minutes · full board · 2 debate rounds" },
                   ]}
                 />
               </div>
@@ -193,6 +202,8 @@ export default function DecisionRoomPage() {
                   <Info className="size-3.5" aria-hidden /> Suggested from your question. Executives with no data in their domain are disabled rather than left to speculate.
                 </p>
               </fieldset>
+                </div>
+              </details>
             </CardContent>
             <div className="flex flex-wrap items-center justify-between gap-3 border-t px-5 py-4">
               <span className="flex items-center gap-1.5 text-xs text-muted-foreground">

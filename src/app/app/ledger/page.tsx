@@ -63,14 +63,14 @@ export default function LedgerPage() {
       />
 
       <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4" aria-label="Ledger summary">
-        <Summary label="Realized value, 2026" loading={isLoading} value={fmtMoney(realized)} sub={`from ${scored.length} scored decisions`} />
+        <Summary label="Realized value, 2026" loading={isLoading} value={scored.length ? fmtMoney(realized) : "—"} sub={scored.length ? `from ${scored.length} scored decisions` : "Not yet scored. Commit a decision to start."} />
         <Summary label="Subscription cost, 2026" loading={isLoading} value={fmtMoney(cost)} sub="11 months" />
-        <Summary label="Value ÷ cost" loading={isLoading} value={cost ? `${(realized / cost).toFixed(1)}×` : "—"} sub="realized only, tracking excluded" tone="success" />
+        <Summary label="Value ÷ cost" loading={isLoading} value={cost && scored.length ? `${(realized / cost).toFixed(1)}×` : "—"} sub={scored.length ? "realized only, tracking excluded" : "Not yet scored"} tone="success" />
         <Summary
           label="Outcomes inside predicted range"
           loading={isLoading}
-          value={`${inside} of ${scored.length}`}
-          sub="Target 70% from month 9. Too early to score."
+          value={scored.length ? `${inside} of ${scored.length}` : "—"}
+          sub={scored.length ? "Target 70% from month 9. Too early to score." : "Not yet scored"}
         />
       </section>
 

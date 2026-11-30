@@ -5,7 +5,7 @@
 import type { AgentId, Assumption, DecisionPackage, Provenance, SessionEventType, SessionPhase, Tier } from "@/lib/types";
 import { fmtMoney } from "@/lib/utils";
 import type { CompanyState } from "@/lib/company";
-import { resolveAssumptions } from "../quant/model";
+import { buildParams, currentPlan, incrementalCost, pointDraw, resolveAssumptions, simulatePlan } from "../quant/model";
 import { deriveSnapshot, type Snapshot } from "../analytics";
 import { quantify, type OptionSpec, type ParamDispute, type QuantResult } from "../quant/quantify";
 import type { ExtraConstraint } from "../quant/milp";
@@ -107,6 +107,55 @@ function computeTier(q: QuantResult, challenge: Challenge): { tier: Tier; reason
   };
 }
 
+/** The CEO-facing decision card, computed from the same point-estimate model the solver uses. */
+function buildCard(lead: QuantResult["options"][number], assumptions: Assumption[], company: CompanyState, recommendation: string, ranked: boolean): NonNullable<DecisionPackage["card"]> {
+  const p = buildParams(assumptions, company);
+  const d = pointDraw(p);
+  const base = simulatePlan(currentPlan(p), p, d);
+  const plan = simulatePlan(lead.plan, p, d);
+  const months = company.months.filter((m) => m.revenue != null && m.direct_cost != null && m.opex != null).slice(-12);
+  const rev12 = months.reduce((t, m) => t + m.revenue!, 0);
+  const op12 = months.reduce((t, m) => t + m.revenue! - m.direct_cost! - m.opex!, 0);
+  const cost = incrementalCost(lead.plan, p) * 1000;
+  const net = lead.uplift.p50;
+  const revGain = (net + cost) / Math.max(0.05, p.grossMargin);
+  const rev1 = rev12 + revGain;
+  const op1 = op12 + net;
+  const hc = company.commercial.headcount;
+  const cash0 = (company.months.filter((m) => m.cash != null).at(-1)?.cash ?? 0);
+  // Cumulative net gain by month = plan cash minus do-nothing cash
+  const gain = plan.path.map((c, i) => c - base.path[i]);
+  let payback: number | null = null;
+  if (gain.every((g) => g >= 0)) payback = 0;
+  else {
+    const low = gain.indexOf(Math.min(...gain));
+    const after = gain.findIndex((g, i) => i >= low && g >= 0);
+    payback = after >= 0 ? after + 1 : null;
+  }
+  const warning =
+    net <= 0
+      ? "In the expected case this plan does not pay for itself. It is shown for comparison, not as a recommendation."
+      : lead.p_positive < 0.8
+        ? `It beats today's plan in ${Math.round(lead.p_positive * 100)}% of simulations, below the 80% bar for a firm recommendation.`
+        : undefined;
+  return {
+    headline: ranked ? recommendation.split(". Expected")[0].replace(/\.$/, "") : "The board could not rank one option. Here is the leading one, with its risks.",
+    kpis: [
+      { id: "revenue", label: "Revenue, 12 months", unit: "money", before: rev12, after: rev1 },
+      { id: "op_profit", label: "Operating profit, 12 months", unit: "money", before: op12, after: op1 },
+      { id: "op_margin", label: "Operating margin", unit: "pct", before: (op12 / Math.max(1, rev12)) * 100, after: (op1 / Math.max(1, rev1)) * 100 },
+      { id: "cash", label: "Cash at month 12", unit: "money", before: base.cashEnd * 1000, after: plan.cashEnd * 1000 },
+      ...(hc != null ? [{ id: "headcount", label: "Headcount", unit: "count" as const, before: hc, after: hc + lead.plan.hires }] : []),
+    ],
+    net_value: lead.uplift,
+    incremental_cost: cost,
+    roi: lead.roi,
+    payback_months: payback,
+    paths: [{ month: 0, do_nothing: cash0, plan: cash0 }, ...plan.path.map((c, i) => ({ month: i + 1, do_nothing: base.path[i] * 1000, plan: c * 1000 }))],
+    warning,
+  };
+}
+
 export function buildPackage(rec: SessionRecord, q: QuantResult, inputs: QuantInputs, assumptions: Assumption[], rationaleText: string, llmStats: DecisionPackage["llm"], company: CompanyState, snapshot: Snapshot): DecisionPackage {
   const s = rec.session;
   const { tier, reason } = computeTier(q, inputs.challenge);
@@ -183,6 +232,7 @@ export function buildPackage(rec: SessionRecord, q: QuantResult, inputs: QuantIn
       { metric: "Cash balance", current: metric("cash_balance.latest")!.display, trigger: company.objective.cash_floor ? `Within ${fmtMoney(company.objective.cash_floor * 0.2, { currency: cur })} of the floor → freeze new hires` : "Falls two months running → freeze new hires", prov: { kind: "metric", ref: "cash_balance.latest", label: metric("cash_balance.latest")!.label, snapshot: snap } },
     ],
     omissions: inputs.omissions,
+    card: buildCard(lead, assumptions, company, recommendation, tier === "recommended"),
     computed_at: new Date().toISOString(),
     solver: q.solver,
     rationale,

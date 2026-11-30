@@ -84,14 +84,18 @@ export function deriveSnapshot(c: CompanyState) {
   const revRef = plan ?? revTrend.fitted[last];
   const marginTrend = trend(margin);
   const coverTrend = trend(coverSeries);
+  // One definition each, read by every screen: cover = cash ÷ monthly total cost; runway = cash ÷ monthly burn (only when burning).
+  const burn3 = -avg3(rev.map((_, i) => rev[i] - dc[i] - opex[i]));
+  const runway = burn3 > 0 ? cash[last] / burn3 : null;
+  const coverTarget = c.objective.cash_floor ? c.objective.cash_floor / Math.max(1, costs3) + 3 : 4;
   const est = (p50: number, unit: Estimate["unit"], p: Provenance, w = 0): Estimate => ({ p50, p10: p50 - w, p90: p50 + w, unit, prov: p });
 
   const kpis: KpiTile[] = [
     {
       id: "cash_runway_months",
-      label: "Cash cover",
-      value: est(cover, "months", prov("cash_cover_months", "Months of costs your cash covers", `Cash at ${lastLabel} ÷ average monthly direct cost + opex (last 3 months)`, "derived"), Math.max(0.1, coverTrend.sd * 1.28)),
-      target: c.objective.cash_floor ? c.objective.cash_floor / Math.max(1, costs3) + 3 : undefined,
+      label: "Cash cover (months of cost)",
+      value: est(cover, "months", prov("cash_cover_months", "Months of total cost your cash covers", `Cash at ${lastLabel} ÷ average monthly direct cost + opex (last 3 months)`, "derived"), Math.max(0.1, coverTrend.sd * 1.28)),
+      target: coverTarget,
       delta_pct: n > 1 ? ((coverSeries[last] - coverSeries[last - 1]) / Math.max(0.01, coverSeries[last - 1])) * 100 : 0,
       direction: "higher_is_better",
       series: series(months, coverSeries),
@@ -129,7 +133,7 @@ export function deriveSnapshot(c: CompanyState) {
   const totalSpend = (com.spend_meta ?? 0) + (com.spend_google ?? 0) + (com.spend_outbound ?? 0);
   const stake = (p50: number, ref: string, label: string): Estimate => ({ p50, p10: p50 * 0.5, p90: p50 * 1.6, unit: "EGP", prov: prov(ref, label, "Rough exposure over 12 months from the monitoring rule; the board quantifies it properly", "derived") });
 
-  if (cover < 4) flags.push({ id: "cover", title: "Cash cover under 4 months", detail: `Cash covers ${cover.toFixed(1)} months of costs.`, severity: "high", prov: prov("cash_cover_months", "Cash cover") });
+  if (cover < coverTarget) flags.push({ id: "cover", title: `Cash cover under ${coverTarget.toFixed(1)} months`, detail: `Cash covers ${cover.toFixed(1)} months of total cost${runway ? `; at the current burn it lasts ${runway.toFixed(0)} months` : "; the business is not burning cash"}.`, severity: "high", prov: prov("cash_cover_months", "Cash cover") });
   if (avg3(op) < 0 && floorMonths < 9)
     flags.push({ id: "floor", title: "Cash floor within reach", detail: `At the recent burn, cash reaches your floor in about ${Math.max(0, floorMonths).toFixed(1)} months.`, severity: floorMonths < 4 ? "high" : "medium", prov: prov("cash_balance.latest", "Cash balance") });
   if (marginDrop > 1.5) flags.push({ id: "margin", title: "Gross margin slipping", detail: `Down ${marginDrop.toFixed(1)} points over 3 months.`, severity: "medium", prov: prov("gross_margin_change_3m", "Gross margin change, 3 months") });
@@ -208,7 +212,7 @@ export function deriveSnapshot(c: CompanyState) {
     { id: "history", label: "History depth", test: "Months of continuous history", threshold: "12 months (6 with a visible warning)", observed: `${n} months`, status: n >= 12 ? "pass" : n >= 6 ? "warn" : "fail", fix: n < 12 ? `Add the remaining ${12 - n} months of financials so forecasts can use seasonality and narrower intervals.` : undefined },
     { id: "completeness", label: "Completeness", test: "Required fields present; optional fields improve confidence", threshold: "100% required · 60% optional", observed: `100% required · ${Math.round(optionalShare * 100)}% optional`, status: optionalShare >= 0.6 ? "pass" : "warn", fix: optionalShare < 0.6 ? "Add leads, win rate and utilization in Settings to firm up sales and capacity decisions." : undefined },
     { id: "freshness", label: "Freshness", test: "Newest month entered vs today", threshold: "within 2 months", observed: `latest is ${periodLabel(latest)}`, status: monthsOld <= 2 ? "pass" : "fail", fix: monthsOld > 2 ? "Enter the most recent monthly close so the board isn't advising on stale numbers." : undefined },
-    { id: "consistency", label: "Internal consistency", test: "Month-to-month cash change matches operating profit", threshold: "within 10% of revenue", observed: `largest gap ${(worstGap * 100).toFixed(1)}% of revenue`, status: worstGap <= 0.1 ? "pass" : "warn", fix: worstGap > 0.1 ? "Cash moved differently from the P&L in some months. Financing, capex or collections timing usually explain it; note it so forecasts don't misread it." : undefined },
+    { id: "consistency", label: "Internal consistency", test: "Month-to-month cash change matches operating profit", threshold: "within 0.5% of revenue", observed: `largest gap ${(worstGap * 100).toFixed(2)}% of revenue`, status: worstGap <= 0.005 ? "pass" : "warn", fix: worstGap > 0.005 ? "Cash moved differently from the P&L in some months. Financing, capex or collections timing usually explain it; note it so forecasts don't misread it." : undefined },
     { id: "outliers", label: "Outlier review", test: "Months beyond 4 median absolute deviations", threshold: "confirmed by you, never auto-dropped", observed: outliers.length ? outliers.join(", ") : "none", status: outliers.length ? "warn" : "pass", fix: outliers.length ? `Confirm the revenue in ${outliers.join(", ")} is real or mark it one-off.` : undefined },
   ];
   const classTier = (ok: boolean, strong: boolean): Tier => (!ok ? "needs_input" : strong ? "recommended" : "directional");
@@ -244,7 +248,8 @@ export function deriveSnapshot(c: CompanyState) {
     { id: "gross_profit.t12m", label: "Gross profit, trailing 12 months", value: t12(gp), kind: "money", display: fmtMoney(t12(gp), { currency: cur }), owner: "cfo" },
     { id: "opex.month.latest", label: `Operating expense, ${lastLabel}`, value: opex[last], kind: "money", display: fmtMoney(opex[last], { currency: cur }), owner: "cfo" },
     { id: "cash_balance.latest", label: `Cash balance, ${lastLabel}`, value: cash[last], kind: "money", display: fmtMoney(cash[last], { currency: cur }), owner: "cfo" },
-    { id: "cash_cover_months", label: "Months of costs covered by cash", value: cover, kind: "months", display: `${cover.toFixed(1)} months`, owner: "cfo" },
+    { id: "cash_cover_months", label: "Cash cover: months of total cost covered by cash", value: cover, kind: "months", display: `${cover.toFixed(1)} months`, owner: "cfo" },
+    ...(runway ? [{ id: "runway_months", label: "Cash runway at the current burn", value: runway, kind: "months" as const, display: `${runway.toFixed(0)} months`, owner: "cfo" }] : []),
     { id: "net_cash_flow.avg3m", label: "Average monthly operating profit, last 3 months", value: avg3(op), kind: "money", display: fmtMoney(avg3(op), { currency: cur }), owner: "cfo" },
     ...(c.objective.cash_floor != null ? [{ id: "cash_floor", label: "Cash floor", value: c.objective.cash_floor, kind: "money" as const, display: fmtMoney(c.objective.cash_floor, { currency: cur }), owner: "cfo" }] : []),
     ...(com.spend_meta != null ? [{ id: "spend.channel.meta", label: "Meta spend per month", value: com.spend_meta, kind: "money" as const, display: fmtMoney(com.spend_meta, { currency: cur }), owner: "cmo" }] : []),
@@ -273,7 +278,7 @@ export function deriveSnapshot(c: CompanyState) {
     alerts,
     data_health,
     metrics,
-    finance: { months, rev, dc, opex, cash, gp, op, margin, cover, costs3, totalSpend },
+    finance: { months, rev, dc, opex, cash, gp, op, margin, cover, costs3, totalSpend, runway },
   };
 }
 

@@ -13,7 +13,7 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 import { createHash } from "node:crypto";
 import { Redis } from "@upstash/redis";
-import type { BoardSession, DecisionPackage, LedgerEntry, SessionEvent } from "@/lib/types";
+import type { BoardSession, DecisionPackage, LedgerEntry, SessionEvent, TrackedAction } from "@/lib/types";
 import type { CompanyState } from "@/lib/company";
 import { LEDGER } from "@/lib/mock/data";
 
@@ -210,6 +210,28 @@ export const ledger = {
   async seedSample(tenant: string) {
     if ((await ledger.list(tenant)).length) return;
     await db().set(lKey(tenant), LEDGER);
+  },
+};
+
+// ---- tracked actions (what the board's decisions turn into) -----------------------------
+const aKey = (tenant: string) => `actions:${tenantKey(tenant)}`;
+export const actions = {
+  async list(tenant: string): Promise<TrackedAction[]> {
+    return (await db().get<TrackedAction[]>(aKey(tenant))) ?? [];
+  },
+  async addMany(tenant: string, items: TrackedAction[]) {
+    const all = await actions.list(tenant);
+    const ids = new Set(items.map((i) => i.id));
+    await db().set(aKey(tenant), [...items, ...all.filter((a) => !ids.has(a.id))]);
+  },
+  async setStatus(tenant: string, id: string, status: TrackedAction["status"]) {
+    const all = await actions.list(tenant);
+    const a = all.find((x) => x.id === id);
+    if (!a) return null;
+    a.status = status;
+    a.updated_at = new Date().toISOString();
+    await db().set(aKey(tenant), all);
+    return a;
   },
 };
 

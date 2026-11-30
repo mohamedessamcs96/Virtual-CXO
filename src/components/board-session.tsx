@@ -255,7 +255,7 @@ function LiveOptionRow({ o, min, max, leading }: { o: LiveOption; min: number; m
       <IntervalBar e={o.profit_impact} min={min} max={max} tone={leading ? "success" : "primary"} />
       <div className="flex items-baseline justify-between text-xs">
         <EstimateText e={o.profit_impact} sign inline className="font-semibold" />
-        <span className="num text-muted-foreground">runway {fmtValue(o.runway_delta.p50, "months", { sign: true })}</span>
+        <span className="num text-muted-foreground">cash cover {fmtValue(o.runway_delta.p50, "months", { sign: true })}</span>
       </div>
     </div>
   );
@@ -269,7 +269,7 @@ export function StatusLine({ state }: { state: SessionState }) {
         {live ? <LoaderCircle className="size-4 shrink-0 animate-spin text-primary" /> : state.status === "complete" ? <Check className="size-4 shrink-0 text-success" /> : <Swords className="size-4 shrink-0 text-danger" />}
         {state.statusLine}
       </p>
-      {live ? <span className="text-xs text-muted-foreground">Live board take 1 to 3 minutes. You can leave this page; the session keeps running.</span> : null}
+      {live ? <span className="text-xs text-muted-foreground">Live boards can take a few minutes. You can leave this page; the session keeps running.</span> : null}
     </div>
   );
 }

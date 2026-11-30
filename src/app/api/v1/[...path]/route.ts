@@ -7,9 +7,9 @@ import { after } from "next/server";
 import * as z from "zod/v4";
 import { SUBSCRIPTION_MONTHLY } from "@/lib/mock/data";
 import { emptyCompany, missingRequired, type CompanyState } from "@/lib/company";
-import type { AgentId, BoardSession, LedgerEntry } from "@/lib/types";
+import type { AgentId, BoardSession, LedgerEntry, TrackedAction } from "@/lib/types";
 import { DOMAIN_AGENTS } from "@/lib/agents";
-import { companies, ledger, sessions, redisEnvNames, storageMode, StorageUnavailableError } from "@/server/store";
+import { actions, companies, ledger, sessions, redisEnvNames, storageMode, StorageUnavailableError } from "@/server/store";
 import { readSession, SESSION_COOKIE } from "@/server/auth";
 import { deriveSnapshot } from "@/server/analytics";
 import { rerunWithOverrides, runSession } from "@/server/board/orchestrator";
@@ -65,6 +65,8 @@ async function getImpl(req: NextRequest, ctx: Ctx) {
       return json(snap.data_health);
     case "decisions":
       return json({ entries: await ledger.list(tenant), subscription_monthly: SUBSCRIPTION_MONTHLY });
+    case "actions":
+      return json({ actions: await actions.list(tenant) });
     case "board-sessions": {
       if (!id) return json({ sessions: await sessions.list(tenant) });
       const rec = await sessions.get(id, tenant);
@@ -88,7 +90,8 @@ const CreateSession = z.object({
 const num = z.number().finite().nullable();
 const CompanyInput = z.object({
   step: z.number().int().min(0).max(10).optional(),
-  profile: z.object({ name: z.string().max(160), industry: z.string().max(80), size_band: z.string().max(40), country: z.string().max(60), currency: z.string().max(8), fiscal_start: z.string().max(20) }),
+  profile: z.object({ name: z.string().max(160), industry: z.string().max(80), size_band: z.string().max(40), country: z.string().max(60), currency: z.string().max(8), fiscal_start: z.string().max(20), revenue_band: z.string().max(40).optional() }),
+  business: z.object({ pricing_model: z.string().max(40).optional(), collection_days: z.string().max(40).optional(), growth_stage: z.string().max(40).optional(), seasonality: z.string().max(60).optional(), constraints: z.array(z.string().max(80)).max(8).optional(), ruled_out: z.string().max(400).optional() }).optional(),
   objective: z.object({ objective: z.enum(["gross_profit_12m", "revenue_growth", "cash_preservation"]), cash_floor: num, max_headcount: num, no_borrowing: z.boolean(), revenue_plan_monthly: num }),
   months: z.array(z.object({ period: z.string().regex(/^\d{4}-\d{2}$/), revenue: num, direct_cost: num, opex: num, cash: num })).min(1).max(36),
   commercial: z.object({ spend_meta: num, spend_google: num, spend_outbound: num, leads_per_month: num, sales_reps: num, rep_cost: num, win_rate_pct: num, headcount: num, pipeline_coverage: num, utilization_pct: num, top_client_share_pct: num }),
@@ -153,13 +156,25 @@ async function postImpl(req: NextRequest, ctx: Ctx) {
     }
 
     case "decision-packages": {
-      if (sub !== "assumptions") return notFound();
       const sessionId = id.replace(/^pkg-/, "");
       const rec = await sessions.get(sessionId, tenant);
       if (!rec?.package) return notFound("package_not_ready");
+      if (sub === "reject") {
+        rec.package.rejected = { reason: String(body.reason ?? "").slice(0, 400), at: new Date().toISOString() };
+        await sessions.save(rec);
+        return json(rec.package);
+      }
+      if (sub !== "assumptions") return notFound();
       const overrides = body.reset ? {} : { ...rec.overrides, [String(body.assumption_id)]: Number(body.value) };
       const pkg = await rerunWithOverrides(sessionId, overrides);
       return pkg ? json(pkg) : notFound();
+    }
+
+    case "actions": {
+      const status = z.enum(["todo", "doing", "done", "blocked"]).safeParse(body.status);
+      if (!status.success) return json({ error: "invalid_request" }, 400);
+      const a = await actions.setStatus(tenant, id, status.data);
+      return a ? json(a) : notFound();
     }
 
     case "decisions": {
@@ -170,6 +185,10 @@ async function postImpl(req: NextRequest, ctx: Ctx) {
       const opt = pkg.options.find((o) => o.option_id === body.option_id) ?? pkg.options[0];
       if (!opt.feasible) return json({ error: "option_infeasible" }, 409);
       const entry: LedgerEntry = { id: `d-${pkg.session_id}-${opt.option_id}`, title: opt.title, decision_class: pkg.decision_class, committed_at: new Date().toISOString(), approver: String(body.approver ?? "Owner / CEO"), predicted: opt.profit_impact, realized: null, status: "tracking", months_elapsed: 0 };
+      // The decision becomes tracked actions with owners and dates.
+      const now = new Date().toISOString();
+      const items: TrackedAction[] = pkg.steps.map((st, i) => ({ id: `act-${pkg.session_id}-${i + 1}`, session_id: pkg.session_id, decision_id: entry.id, title: opt.title, text: st.text, owner: st.owner, due: st.due, status: "todo", created_at: now, updated_at: now }));
+      await actions.addMany(tenant, items);
       return json(await ledger.add(tenant, entry), 201);
     }
 

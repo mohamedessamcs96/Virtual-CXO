@@ -56,10 +56,22 @@ export function structuralFacts(horizon: number): Fact[] {
 }
 
 export function briefingDigest(c: CompanyState, snap: Snapshot, assumptions: Assumption[]) {
-  const objective = { gross_profit_12m: "maximize 12-month gross profit", revenue_growth: "grow revenue within the cash floor", cash_preservation: "preserve cash" }[c.objective.objective];
+  const objective = { gross_profit_12m: "maximize 12-month operating profit (after the cost of the plan itself)", revenue_growth: "grow revenue within the cash floor", cash_preservation: "preserve cash" }[c.objective.objective];
   return [
     `Company: ${c.profile.name}, ${c.profile.industry}, ${c.profile.size_band} people, ${c.profile.country}. Currency ${c.profile.currency}. KPI snapshot ${snap.snapshot_version}.`,
     `Objective: ${objective}. Hard constraints: cash floor${c.objective.max_headcount ? `, maximum headcount ${c.objective.max_headcount}` : ""}${c.objective.no_borrowing ? ", owner rule no borrowing" : ""}.`,
+    ...(c.business
+      ? [
+          `How the business works (CEO's answers, no numbers): ${[
+            c.business.pricing_model && `charges by ${c.business.pricing_model.toLowerCase()}`,
+            c.business.collection_days && `clients pay in ${c.business.collection_days}`,
+            c.business.growth_stage && `stage: ${c.business.growth_stage.toLowerCase()}`,
+            c.business.seasonality && c.business.seasonality.toLowerCase(),
+            c.business.constraints?.length && `pain points: ${c.business.constraints.join(", ").toLowerCase()}`,
+            c.business.ruled_out && `already ruled out: ${c.business.ruled_out}`,
+          ].filter(Boolean).join("; ")}.`,
+        ]
+      : []),
     "Metrics (id in brackets):",
     ...snap.metrics.map((m) => `- ${m.label} [${m.id}]: ${m.display}`),
     snap.risk_flags.length ? `Open risk flags: ${snap.risk_flags.map((f) => f.title).join("; ")}.` : "No open risk flags.",
