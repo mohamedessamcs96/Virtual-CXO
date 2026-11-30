@@ -491,7 +491,7 @@ export const AR: Record<string, string> = {
  "Operating margin": "هامش التشغيل",
  "Operating profit / month": "الربح التشغيلي / شهريًا",
  "Operating profit · month": "الربح التشغيلي · الشهر",
- "Operating profit, # months": "الربح التشغيلي، # أشهر",
+ "Operating profit, # months": "الربح التشغيلي، # شهرًا",
  "Optimal · gap #%": "أمثل · فجوة #٪",
  "Optimizer": "المحسِّن",
  "Optional: tell the board why, so the next question starts from your constraint.": "اختياري: أخبر المجلس بالسبب ليبدأ السؤال التالي من قيدك.",
@@ -583,7 +583,7 @@ export const AR: Record<string, string> = {
  "Revenue #% below plan. Where should growth budget go?": "الإيرادات أقل من الخطة بنسبة #٪. أين نوجّه ميزانية النمو؟",
  "Revenue growth": "نمو الإيرادات",
  "Revenue · Oct #": "الإيرادات · أكتوبر #",
- "Revenue, # months": "الإيرادات، # أشهر",
+ "Revenue, # months": "الإيرادات، # شهرًا",
  "Revenue, Oct #: EGP #M": "الإيرادات، أكتوبر #: # مليون ج.م",
  "Revenue, gross profit and cash": "الإيرادات وإجمالي الربح والنقد",
  "Revenue, last # months": "الإيرادات، آخر # شهرًا",
@@ -1027,5 +1027,9 @@ export const AR: Record<string, string> = {
  "Choose a CSV file": "اختر ملف CSV",
  "I don't have any product-line data yet, so I won't guess. Add product lines, prices and margins and I can answer from them.": "لا أملك أي بيانات عن خطوط المنتجات بعد، لذلك لن أخمّن. أضف خطوط المنتجات والأسعار والهوامش وسأجيب منها.",
  "I don't have any systems-cost data yet, so I won't guess. Add your tooling and infrastructure costs and I can answer from them.": "لا أملك أي بيانات عن تكلفة الأنظمة بعد، لذلك لن أخمّن. أضف تكاليف أدواتك وبنيتك التقنية وسأجيب منها.",
- "Rule: actual outside its #% predicted interval": "القاعدة: الفعلي خارج نطاقه المتوقع بنسبة #٪"
+ "Rule: actual outside its #% predicted interval": "القاعدة: الفعلي خارج نطاقه المتوقع بنسبة #٪",
+ "#d lead": "مهلة # يومًا",
+ "#d lead · free": "مهلة # يومًا · مجاني",
+ "#d lead · costly": "مهلة # يومًا · مكلف",
+ "#d lead ·": "مهلة # يومًا ·"
 };

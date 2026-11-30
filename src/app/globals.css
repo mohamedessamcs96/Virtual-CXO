@@ -175,5 +175,5 @@
 /* Arabic: swap to an Arabic-capable face and keep numerals/mono readable */
 html[lang="ar"] { --font-sans: var(--font-plex-arabic), var(--font-plex-sans); --font-display: var(--font-plex-arabic), var(--font-newsreader); }
 html[lang="ar"] body { letter-spacing: 0; }
-html[lang="ar"] .num, html[lang="ar"] .font-mono { direction: ltr; unicode-bidi: isolate; }
+html[lang="ar"] .num, html[lang="ar"] .font-mono { unicode-bidi: plaintext; }
 [dir="rtl"] .lucide-arrow-left, [dir="rtl"] .lucide-arrow-right, [dir="rtl"] .lucide-chevron-left, [dir="rtl"] .lucide-chevron-right { transform: scaleX(-1); }

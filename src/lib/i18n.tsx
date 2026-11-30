@@ -9,6 +9,7 @@
  * The original text is remembered per node so switching back is lossless.
  */
 import * as React from "react";
+import { Direction } from "radix-ui";
 import { Languages } from "lucide-react";
 import { AR } from "./i18n-ar";
 
@@ -23,12 +24,20 @@ const NUM = /\d[\d,.]*/g;
 export function tr(raw: string): string | null {
   const s = raw.trim();
   if (!s || !/[A-Za-z]/.test(s)) return null;
+  const out = trRaw(s);
+  return out == null ? null : out.replace(ISOLATE, "\u2066$&\u2069");
+}
+
+/** Signed numbers and numeric ranges become LTR isolates so "+516", "−3.58" and "10–20" keep their order inside Arabic text. */
+const ISOLATE = /(?:[<>\u2264\u2265]\s?)?[+\u2212-]?\d[\d,.]*(?:\s?[\u2013-]\s?\d[\d,.]*)*/g;
+
+function trRaw(s: string): string | null {
   const exact = AR[s];
   if (exact) return exact;
   if (s.startsWith("Evidence: ")) return "الدليل: " + s.slice(10);
   if (s.startsWith("Reviewing ")) {
     const rest = s.slice(10);
-    const r = tr(rest) ?? tr(rest[0].toUpperCase() + rest.slice(1));
+    const r = trRaw(rest) ?? trRaw(rest[0].toUpperCase() + rest.slice(1));
     if (r) return "مراجعة " + r;
   }
   const nums = s.match(NUM) ?? [];
@@ -40,7 +49,7 @@ export function tr(raw: string): string | null {
     }
   }
   if (s.includes(" · ")) {
-    const parts = s.split(" · ").map((p) => tr(p) ?? p);
+    const parts = s.split(" · ").map((p) => trRaw(p) ?? p);
     if (parts.some((p, i) => p !== s.split(" · ")[i])) return parts.join(" · ");
   }
   return null;
@@ -147,7 +156,11 @@ export function LangProvider({ initial, children }: { initial: Lang; children: R
     };
   }, [lang]);
 
-  return <LangCtx.Provider value={{ lang, setLang }}>{children}</LangCtx.Provider>;
+  return (
+    <LangCtx.Provider value={{ lang, setLang }}>
+      <Direction.Provider dir={lang === "ar" ? "rtl" : "ltr"}>{children}</Direction.Provider>
+    </LangCtx.Provider>
+  );
 }
 
 /** Button that flips the whole app between English and Arabic. Its own label is never translated. */
