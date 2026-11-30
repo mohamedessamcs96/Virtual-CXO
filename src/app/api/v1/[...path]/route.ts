@@ -7,13 +7,14 @@ import { after } from "next/server";
 import * as z from "zod/v4";
 import { SUBSCRIPTION_MONTHLY } from "@/lib/mock/data";
 import { emptyCompany, missingRequired, type CompanyState } from "@/lib/company";
-import type { AgentId, BoardSession, LedgerEntry, TrackedAction } from "@/lib/types";
+import type { AgentId, BoardSession, LedgerEntry, PlanChange as StandingPlanChange, TrackedAction } from "@/lib/types";
 import { DOMAIN_AGENTS } from "@/lib/agents";
-import { actions, audit, companies, ledger, sessions, redisEnvNames, storageMode, StorageUnavailableError } from "@/server/store";
+import { actions, audit, companies, ledger, plans, sessions, redisEnvNames, storageMode, StorageUnavailableError } from "@/server/store";
 import { readSession, SESSION_COOKIE } from "@/server/auth";
 import { deriveSnapshot } from "@/server/analytics";
 import { rerunWithOverrides, runSession } from "@/server/board/orchestrator";
 import { simulateScenario } from "@/server/quant/scenario";
+import { approveQuarter, generatePlan, reforecast, replan } from "@/server/plan/engine";
 import { askAgent } from "@/server/board/ask";
 import { llmEnabled, MODEL } from "@/server/board/llm";
 
@@ -67,6 +68,8 @@ async function getImpl(req: NextRequest, ctx: Ctx) {
       return json({ entries: await ledger.list(tenant), subscription_monthly: SUBSCRIPTION_MONTHLY });
     case "actions":
       return json({ actions: await actions.list(tenant) });
+    case "plan":
+      return json({ plan: (await plans.get(tenant)) ?? null });
     case "connectors":
       return json({ connectors: CONNECTORS });
     case "audit":
@@ -116,7 +119,7 @@ const CompanyInput = z.object({
   step: z.number().int().min(0).max(10).optional(),
   profile: z.object({ name: z.string().max(160), industry: z.string().max(80), size_band: z.string().max(40), country: z.string().max(60), currency: z.string().max(8), fiscal_start: z.string().max(20), revenue_band: z.string().max(40).optional() }),
   settings: z.object({ covenant: z.string().max(200).optional(), roster: z.record(z.string(), z.boolean()).optional(), approval_threshold: z.number().finite().optional(), benchmark_opt_in: z.boolean().optional() }).optional(),
-  business: z.object({ pricing_model: z.string().max(40).optional(), collection_days: z.string().max(40).optional(), growth_stage: z.string().max(40).optional(), seasonality: z.string().max(60).optional(), constraints: z.array(z.string().max(80)).max(8).optional(), ruled_out: z.string().max(400).optional() }).optional(),
+  business: z.object({ pricing_model: z.string().max(40).optional(), collection_days: z.string().max(40).optional(), growth_stage: z.string().max(40).optional(), seasonality: z.string().max(60).optional(), constraints: z.array(z.string().max(80)).max(8).optional(), ruled_out: z.string().max(400).optional(), prefilled: z.array(z.string().max(40)).max(10).optional() }).optional(),
   objective: z.object({ objective: z.enum(["gross_profit_12m", "revenue_growth", "cash_preservation"]), cash_floor: num, max_headcount: num, no_borrowing: z.boolean(), revenue_plan_monthly: num }),
   months: z.array(z.object({ period: z.string().regex(/^\d{4}-\d{2}$/), revenue: num, direct_cost: num, opex: num, cash: num })).min(1).max(36),
   commercial: z.object({ spend_meta: num, spend_google: num, spend_outbound: num, leads_per_month: num, sales_reps: num, rep_cost: num, win_rate_pct: num, headcount: num, pipeline_coverage: num, utilization_pct: num, top_client_share_pct: num }),
@@ -167,6 +170,73 @@ async function postImpl(req: NextRequest, ctx: Ctx) {
   const body = await req.json().catch(() => ({}));
 
   switch (res) {
+    case "plan": {
+      const cur = await plans.get(tenant);
+      const log = (kind: StandingPlanChange["kind"], text: string) => ({ at: new Date().toISOString(), kind, text });
+      if (id === "generate") {
+        if (cur?.quarters.some((q) => q.status !== "proposed")) return json({ error: "plan_in_progress", message: "A quarter is already locked. Use re-plan to change the quarters that are still open." }, 409);
+        const plan = await plans.save(tenant, await generatePlan(company));
+        await audit.log(tenant, "plan.generated", plan.id);
+        return json(plan, 201);
+      }
+      if (!cur) return notFound("plan_not_found");
+      if (id === "reforecast") return json(await plans.save(tenant, await reforecast(company, cur)));
+      if (id === "replan") {
+        try {
+          const next = await plans.save(tenant, await replan(company, cur));
+          await audit.log(tenant, "plan.replanned");
+          return json(next);
+        } catch {
+          return json({ error: "all_locked", message: "Every quarter is locked. Reopen one by recording an exception first." }, 409);
+        }
+      }
+      if (id === "quarters") {
+        const [qs, action] = [Number(path[2]), path[3]];
+        const quarter = cur.quarters.find((x) => x.q === qs);
+        if (!quarter) return notFound();
+        if (action === "approve") {
+          if (quarter.status !== "proposed") return json({ error: "already_locked" }, 409);
+          const done = approveQuarter(cur, qs);
+          await actions.addMany(tenant, done.actions);
+          for (const e of done.ledger) await ledger.add(tenant, e);
+          await audit.log(tenant, "plan.quarter_approved", `Q${qs}`);
+          return json(await plans.save(tenant, done.plan));
+        }
+        if (action === "reopen") {
+          const reason = String(body.reason ?? "").trim().slice(0, 300);
+          if (reason.length < 8) return json({ error: "reason_required", message: "A locked quarter reopens only with a recorded reason." }, 400);
+          if (quarter.status === "proposed") return json({ error: "not_locked" }, 409);
+          await audit.log(tenant, "plan.exception", `Q${qs}: ${reason}`);
+          return json(await plans.save(tenant, { ...cur, quarters: cur.quarters.map((x) => (x.q === qs ? { ...x, status: "proposed" as const } : x)), initiatives: cur.initiatives.map((i) => (i.quarter === qs && i.status === "approved" ? { ...i, status: "planned" as const } : i)), changelog: [log("exception", `Q${qs} reopened by exception: ${reason}`), ...cur.changelog] }));
+        }
+        return notFound();
+      }
+      if (id === "initiatives") {
+        const ini = cur.initiatives.find((i) => i.id === path[2]);
+        if (!ini) return notFound();
+        if (path[3] === "variance") {
+          const note = String(body.note ?? "").trim().slice(0, 300);
+          if (note.length < 4) return json({ error: "note_required" }, 400);
+          const next = { ...cur, initiatives: cur.initiatives.map((i) => (i.id === ini.id ? { ...i, status: "at_risk" as const } : i)), changelog: [log("variance", `Variance on "${ini.title}": ${note}. The board re-convenes on this initiative only; the rest of the plan is untouched.`), ...cur.changelog] };
+          await plans.save(tenant, next);
+          return json({ plan: next, question: `The "${ini.title}" initiative is off track: ${note}. Should we hold it, adjust it or revert it?` });
+        }
+        // edit the attribution method or the causal assumption behind a soft initiative
+        const method = z.enum(["geo_holdout", "before_after", "none"]).safeParse(body.attribution_method);
+        const value = z.number().finite().safeParse(body.assumption_value);
+        let changed = "";
+        const updated = {
+          ...ini,
+          attribution: method.success ? ((changed += `attribution set to ${method.data.replace("_", " ")}; `), { ...ini.attribution, method: method.data }) : ini.attribution,
+          assumption: ini.assumption && value.success ? ((changed += `assumption "${ini.assumption.text}" set to ${value.data}${ini.assumption.unit}; `), { ...ini.assumption, value: Math.min(ini.assumption.max, Math.max(ini.assumption.min, value.data)) }) : ini.assumption,
+        };
+        if (!changed) return json({ error: "nothing_to_change" }, 400);
+        await audit.log(tenant, "plan.initiative_edited", `${ini.id}: ${changed}`);
+        return json(await plans.save(tenant, { ...cur, initiatives: cur.initiatives.map((i) => (i.id === ini.id ? updated : i)), changelog: [log("edit", `"${ini.title}": ${changed.trim()} Run a re-forecast to see the effect on the estimates.`), ...cur.changelog] }));
+      }
+      return notFound();
+    }
+
     case "board-sessions": {
       const parsed = CreateSession.safeParse(body);
       if (!parsed.success) return json({ error: "invalid_request", issues: parsed.error.issues }, 400);
@@ -214,6 +284,14 @@ async function postImpl(req: NextRequest, ctx: Ctx) {
         const r = parsed.data.realized;
         const status: LedgerEntry["status"] = r < entry.predicted.p10 ? "outside_low" : r > entry.predicted.p90 ? "outside_high" : "inside";
         await audit.log(tenant, "outcome.recorded", `${id}: realized ${r}`);
+        if (id.startsWith("plan-")) {
+          // Completion trigger: a measured result closes the initiative and is written to the plan's changelog.
+          const cur = await plans.get(tenant);
+          if (cur) {
+            const ini = cur.initiatives.find((i) => i.ledger_id === id);
+            if (ini) await plans.save(tenant, { ...cur, initiatives: cur.initiatives.map((i) => (i.id === ini.id ? { ...i, status: "done" as const } : i)), changelog: [{ at: new Date().toISOString(), kind: "completion", text: `"${ini.title}" scored: ${status === "inside" ? "inside" : status === "outside_high" ? "above" : "below"} its predicted range. The assumption behind it can now be recalibrated.` }, ...cur.changelog] });
+          }
+        }
         return json(await ledger.update(tenant, id, { realized: r, status, variance_note: parsed.data.note, months_elapsed: parsed.data.months_elapsed ?? entry.months_elapsed }));
       }
       if (sub !== "commit") return notFound();

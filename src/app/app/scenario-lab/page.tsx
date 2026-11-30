@@ -205,7 +205,12 @@ export default function ScenarioLabPage() {
               ) : null}
             </OutcomeTile>
             <OutcomeTile label="Cash cover, month 12" loading={!r}>
-              {r ? <EstimateText e={r.runway} className="text-2xl font-semibold" rangeClassName="text-[13px]" /> : null}
+              {r ? (
+                <>
+                  <EstimateText e={r.runway} className="text-2xl font-semibold" rangeClassName="text-[13px]" />
+                  <span className="mt-0.5 block text-xs text-muted-foreground">Today {r.cover_today.toFixed(1)} mo, same measure as the cockpit</span>
+                </>
+              ) : null}
             </OutcomeTile>
             <OutcomeTile label="Lowest cash in 12 months" loading={!r}>
               {r ? (

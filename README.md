@@ -67,3 +67,18 @@ Without a database the app shows a setup message instead of failing silently. Lo
 The language button (العربية / English) in the site nav, sign-in, onboarding and app header flips the whole UI to Arabic with a right-to-left layout. The choice is stored in a `lang` cookie and applied server-side (`<html lang dir>`).
 
 The UI source stays English. `src/lib/i18n.tsx` swaps text, placeholders and aria labels at runtime from `src/lib/i18n-ar.ts` (`#` carries numbers through). To add or fix a string, edit that dictionary. Text without an entry stays in English. Agent prose written by a live model is not translated yet; scripted board text is covered by the dictionary.
+
+## The standing plan
+
+`/app/plan` turns the board's recommendations into a plan it owns and revises (`src/server/plan/engine.ts`).
+
+- **Candidates** are quantified with the same response model and Monte Carlo as board sessions (hire one or two reps, raise outbound or Google, cut Meta after a geo-holdout test, raise utilization). Soft initiatives show the causal assumption behind them, and you can edit it.
+- **Selection** is a HiGHS binary program: which initiative starts in which quarter, subject to a spend cap, the cash floor (cumulative), two starts per quarter, lead times, mutual exclusion (one or two reps) and precedence (test before the Meta cut).
+- **Approval** is per quarter. It locks the quarter, writes each prediction to the ledger and generates monthly and weekly actions with owners and dates.
+- **Loop**: monthly re-forecast changes estimates but never commitments; a formal re-plan only touches unlocked quarters; a reported variance re-convenes the board on that one initiative; recording an outcome in the ledger closes the initiative. Every change is an entry in the changelog. A locked quarter reopens only with a recorded reason.
+
+Decisions that shaped this (first vertical, market order, name) are in `docs/decisions.md`.
+
+## One definition per metric
+
+`src/lib/metrics.ts` holds cash cover (cash ÷ monthly total cost) and runway (cash ÷ monthly burn). The cockpit, the board's frontier and the Scenario Lab all read it, and the frontier and Scenario Lab show today's value next to the month-12 figure.

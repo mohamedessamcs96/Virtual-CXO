@@ -172,11 +172,15 @@ export type DecisionCardData = {
   roi: Estimate | null;
   /** months until cumulative net gain turns positive; 0 = from the first month, null = not within the horizon */
   payback_months: number | null;
+  /** cash cover now, same definition and inputs as the cockpit */
+  cover_today?: number;
   paths: { month: number; do_nothing: number; plan: number }[];
   warning?: string;
 };
 
 export type TrackedAction = {
+  level?: "monthly" | "weekly";
+  initiative_id?: string;
   id: string;
   session_id: string;
   decision_id: string;
@@ -187,6 +191,51 @@ export type TrackedAction = {
   status: "todo" | "doing" | "done" | "blocked";
   created_at: string;
   updated_at: string;
+};
+
+export type PlanInitiative = {
+  id: string;
+  key: string;
+  title: string;
+  summary: string;
+  owner_agent: AgentId;
+  owner_role: string;
+  kind: "hire" | "spend" | "test" | "soft";
+  /** quarter 1..4 in which it starts */
+  quarter: number;
+  start_date: string;
+  levers: { lever_id: string; label: string; delta: string }[];
+  cost: number;
+  /** net 12-month gain, scaled to the months left after the start and its lead time */
+  benefit: Estimate;
+  payback_months: number | null;
+  lead_days: number;
+  reversibility: "free" | "costly";
+  p_positive: number;
+  tier: Tier;
+  /** initiative key that must have finished in an earlier quarter */
+  depends_on?: string;
+  /** how the result will be separated from the market (spec: attribution risk) */
+  attribution: { method: "geo_holdout" | "before_after" | "none"; note: string };
+  /** soft initiatives rest on a causal assumption the CEO can edit */
+  assumption?: { text: string; value: number; unit: string; min: number; max: number; step: number };
+  status: "planned" | "approved" | "at_risk" | "done";
+  latest_benefit_p50?: number;
+  ledger_id?: string;
+};
+
+export type PlanChange = { at: string; kind: "created" | "cadence" | "variance" | "completion" | "approved" | "replan" | "exception" | "edit"; text: string };
+
+export type StandingPlan = {
+  id: string;
+  created_at: string;
+  updated_at: string;
+  goal: { metric: string; baseline: number; target: number; target_low: number; tier: Tier; tier_reason: string; owner: "Chair" };
+  quarters: { q: number; label: string; start: string; status: "proposed" | "locked" | "done"; spend_cap: number; initiative_ids: string[] }[];
+  initiatives: PlanInitiative[];
+  considered: { key: string; title: string; reason: string }[];
+  solver: { name: string; status: string; gap_note: string; variables: number; constraints: number; runtime_ms: number };
+  changelog: PlanChange[];
 };
 
 export type DecisionPackage = {

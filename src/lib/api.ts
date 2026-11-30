@@ -12,6 +12,7 @@ import type {
   QueueItem,
   RiskFlag,
   TrackedAction,
+  StandingPlan,
   AgentId,
 } from "./types";
 import type { simulateScenario as simulate } from "@/server/quant/scenario";
@@ -29,7 +30,10 @@ async function request<T>(path: string, init?: RequestInit & { idempotencyKey?: 
   const headers: Record<string, string> = { "Content-Type": "application/json" };
   if (init?.idempotencyKey) headers["Idempotency-Key"] = init.idempotencyKey;
   const res = await fetch(`${API_BASE}/v1${path}`, { ...init, headers: { ...headers, ...(init?.headers as object) } });
-  if (!res.ok) throw new ApiError(res.status, `${res.status} ${res.statusText}`);
+  if (!res.ok) {
+    const j = (await res.json().catch(() => null)) as { message?: string } | null;
+    throw new ApiError(res.status, j?.message ?? `${res.status} ${res.statusText}`);
+  }
   return res.json() as Promise<T>;
 }
 
@@ -119,6 +123,25 @@ export function useRecordOutcome() {
 }
 
 export const useConnectors = () => useQuery({ queryKey: ["connectors"], queryFn: () => request<{ connectors: { id: string; name: string; kind: string; state: string }[] }>("/connectors") });
+
+export const usePlan = () => useQuery({ queryKey: ["plan"], queryFn: () => request<{ plan: StandingPlan | null }>("/plan") });
+
+/** Any plan operation (generate, approve, reforecast, replan, variance, edit). The response is the updated plan. */
+export function usePlanAction() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (b: { path: string; body?: unknown }) => {
+      const r = await post<StandingPlan | { plan: StandingPlan; question: string }>(`/plan/${b.path}`, b.body ?? {});
+      return r;
+    },
+    onSuccess: (r) => {
+      const plan = "plan" in r ? r.plan : r;
+      qc.setQueryData(["plan"], { plan });
+      qc.invalidateQueries({ queryKey: ["actions"] });
+      qc.invalidateQueries({ queryKey: ["ledger"] });
+    },
+  });
+}
 
 export const useActions = () => useQuery({ queryKey: ["actions"], queryFn: () => request<{ actions: TrackedAction[] }>("/actions") });
 

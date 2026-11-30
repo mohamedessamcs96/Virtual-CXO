@@ -15,6 +15,7 @@ import {
   MessagesSquare,
   Moon,
   Plus,
+  Route,
   Settings,
   ShieldCheck,
   Sun,
@@ -35,6 +36,7 @@ import { AskAgentDialog } from "./ask-agent-dialog";
 const NAV = [
   { href: "/app", label: "Cockpit", icon: Gauge, hint: "KPIs, driver tree, decision queue" },
   { href: "/app/decision-room", label: "Decision Room", icon: MessagesSquare, hint: "Convene the board on a question" },
+  { href: "/app/plan", label: "Plan", icon: Route, hint: "Annual goal, quarterly initiatives, changelog" },
   { href: "/app/actions", label: "Actions", icon: ListChecks, hint: "Approved steps, owners and dates" },
   { href: "/app/scenario-lab", label: "Scenario Lab", icon: FlaskConical, hint: "Move levers, see the model respond" },
   { href: "/app/ledger", label: "Decision Ledger", icon: BookOpenCheck, hint: "Predicted vs realized impact" },

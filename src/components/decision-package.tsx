@@ -340,7 +340,7 @@ function FrontierCard({ pkg }: { pkg: DecisionPackage }) {
       <CardHeader>
         <div>
           <CardTitle>Trade-off frontier</CardTitle>
-          <CardDescription>{pkg.tradeoff_statement}</CardDescription>
+          <CardDescription>{pkg.tradeoff_statement}{pkg.card?.cover_today != null ? ` Cash cover today is ${pkg.card.cover_today.toFixed(1)} months of total cost; the figures below are at month 12.` : ""}</CardDescription>
         </div>
       </CardHeader>
       <CardContent>

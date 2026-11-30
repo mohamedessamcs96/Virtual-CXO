@@ -7,6 +7,7 @@ import type { CompanyState, MonthRow } from "@/lib/company";
 import { periodLabel } from "@/lib/company";
 import type { DataHealth, DriverNode, Estimate, KpiTile, Lever, Provenance, QueueItem, RiskFlag, Tier } from "@/lib/types";
 import { fmtMoney } from "@/lib/utils";
+import { cashCoverMonths, coverTarget as coverTargetFor, runwayMonths } from "@/lib/metrics";
 
 export type Metric = { id: string; label: string; value: number; kind: "money" | "pct" | "ratio" | "months" | "count"; display: string; owner: string };
 
@@ -72,8 +73,8 @@ export function deriveSnapshot(c: CompanyState) {
   const lastLabel = periodLabel(months[last].period);
   const avg3 = (arr: number[]) => arr.slice(-3).reduce((a, b) => a + b, 0) / Math.min(3, arr.length);
   const costs3 = avg3(rev.map((_, i) => dc[i] + opex[i]));
-  const cover = cash[last] / Math.max(1, costs3);
-  const coverSeries = cash.map((cv, i) => cv / Math.max(1, dc[i] + opex[i]));
+  const cover = cashCoverMonths(cash[last], costs3);
+  const coverSeries = cash.map((cv, i) => cashCoverMonths(cv, Math.max(1, dc[i] + opex[i])));
   const prov = (ref: string, label: string, detail?: string, kind: Provenance["kind"] = "metric"): Provenance => ({ kind, ref, label, detail, snapshot: snap });
   const com = c.commercial;
   const cur = c.profile.currency || "EGP";
@@ -86,8 +87,8 @@ export function deriveSnapshot(c: CompanyState) {
   const coverTrend = trend(coverSeries);
   // One definition each, read by every screen: cover = cash ÷ monthly total cost; runway = cash ÷ monthly burn (only when burning).
   const burn3 = -avg3(rev.map((_, i) => rev[i] - dc[i] - opex[i]));
-  const runway = burn3 > 0 ? cash[last] / burn3 : null;
-  const coverTarget = c.objective.cash_floor ? c.objective.cash_floor / Math.max(1, costs3) + 3 : 4;
+  const runway = runwayMonths(cash[last], burn3);
+  const coverTarget = coverTargetFor(c.objective.cash_floor, costs3);
   const est = (p50: number, unit: Estimate["unit"], p: Provenance, w = 0): Estimate => ({ p50, p10: p50 - w, p90: p50 + w, unit, prov: p });
 
   const kpis: KpiTile[] = [

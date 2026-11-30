@@ -7,6 +7,7 @@
  */
 import type { Assumption } from "@/lib/types";
 import type { CompanyState } from "@/lib/company";
+import { cashCoverMonths } from "@/lib/metrics";
 
 export type ChannelId = "meta" | "google" | "outbound";
 
@@ -188,8 +189,11 @@ export function simulatePlan(plan: Plan, p: ModelParams, d: Draw) {
     path.push(cash);
   }
   const outflow = p.committedOutflow + spendDelta + p.rep.cost * plan.hires;
-  return { discounted: disc, gp, cashEnd: cash, minCash, path, runway: cash / outflow };
+  return { discounted: disc, gp, cashEnd: cash, minCash, path, runway: cashCoverMonths(cash, outflow) };
 }
+
+/** Cash cover today, from the same inputs the cockpit uses (cash now ÷ average monthly total cost). */
+export const coverToday = (p: ModelParams) => cashCoverMonths(p.cash0, p.committedOutflow);
 
 export function incrementalCost(plan: Plan, p: ModelParams) {
   const spend = p.channels.reduce((s, c) => s + (plan.spend[c.id] - c.current), 0) * p.horizon;

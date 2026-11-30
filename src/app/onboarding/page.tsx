@@ -4,7 +4,7 @@ import * as React from "react";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, ArrowRight, Check, CircleCheck, ClipboardPaste, LoaderCircle, ShieldCheck, Sparkles, TriangleExclamationPoint } from "lucide-react";
 import { Area, CartesianGrid, ComposedChart, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { COLLECTION_CYCLES, CONSTRAINT_CHOICES, GROWTH_STAGES, INDUSTRIES, PRICING_MODELS, REVENUE_BANDS, SEASONALITY, SIZE_BANDS, intakeConfidence, missingRequired, periodLabel, sampleCompany, type CompanyState, type MonthRow } from "@/lib/company";
+import { COLLECTION_CYCLES, CONSTRAINT_CHOICES, GROWTH_STAGES, INDUSTRIES, INDUSTRY_TEMPLATES, PRICING_MODELS, REVENUE_BANDS, SEASONALITY, SIZE_BANDS, intakeConfidence, missingRequired, periodLabel, sampleCompany, type CompanyState, type MonthRow } from "@/lib/company";
 import { cn, fmtMoney } from "@/lib/utils";
 import { LogoMark } from "@/components/logo";
 import { CsvImport } from "@/components/csv-import";
@@ -270,10 +270,12 @@ export default function OnboardingPage() {
 type StepProps = { c: CompanyState; set: (fn: (x: CompanyState) => CompanyState) => void };
 const selectCls = "h-9 w-full rounded-lg border border-input bg-card px-3 text-sm";
 
-function Chips({ label, value, options, onChange, hint, cols = "sm:grid-cols-3" }: { label: string; value?: string; options: { id: string; hint?: string }[]; onChange: (v: string) => void; hint?: string; cols?: string }) {
+function Chips({ label, value, options, onChange, hint, cols = "sm:grid-cols-3", typical }: { label: string; value?: string; options: { id: string; hint?: string }[]; onChange: (v: string) => void; hint?: string; cols?: string; typical?: boolean }) {
   return (
     <fieldset>
-      <legend className="mb-2 text-[13px] font-medium">{label}</legend>
+      <legend className="mb-2 text-[13px] font-medium">
+        {label} {typical ? <span className="ms-1.5 rounded-full bg-warning-soft px-2 py-0.5 text-[11px] font-normal text-warning">Typical for your industry. Confirm or change.</span> : null}
+      </legend>
       <div className={cn("grid gap-2", cols)}>
         {options.map((o) => (
           <label key={o.id} className={cn("cursor-pointer rounded-md border px-3 py-2.5 text-sm transition-colors", value === o.id ? "border-primary bg-primary-soft/50" : "hover:bg-muted/50")}>
@@ -322,6 +324,16 @@ function StepProfile({ c, set }: StepProps) {
         <Input id="name" value={p.name} onChange={up("name")} autoComplete="organization" />
       </Field>
       <Chips label="Industry" value={p.industry} options={INDUSTRIES.map((id) => ({ id }))} onChange={pick("industry")} hint="Sets your starting driver tree and benchmarks." cols="sm:grid-cols-2" />
+      {p.industry && INDUSTRY_TEMPLATES[p.industry] && !c.business?.pricing_model ? (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-primary/30 bg-primary-soft/40 p-4">
+          <p className="max-w-lg text-[13px]">
+            <span className="font-medium">Start from the typical answers for {p.industry.toLowerCase()}?</span> We fill in how businesses like yours usually charge and collect. They stay marked as typical until you confirm or change them.
+          </p>
+          <Button size="sm" onClick={() => set((x) => ({ ...x, business: { ...INDUSTRY_TEMPLATES[x.profile.industry], prefilled: ["pricing_model", "collection_days", "growth_stage", "seasonality"] } }))}>
+            <Sparkles /> Use typical answers
+          </Button>
+        </div>
+      ) : null}
       <Chips label="Employees" value={p.size_band} options={SIZE_BANDS.map((id) => ({ id }))} onChange={pick("size_band")} cols="grid-cols-2 sm:grid-cols-5" />
       <Chips label={`Yearly revenue (${p.currency})`} value={p.revenue_band} options={REVENUE_BANDS.map((id) => ({ id }))} onChange={pick("revenue_band")} cols="grid-cols-2 sm:grid-cols-5" />
       <div className="grid gap-5 sm:grid-cols-3">
@@ -353,14 +365,16 @@ function StepProfile({ c, set }: StepProps) {
 
 function StepBusiness({ c, set }: StepProps) {
   const b = c.business ?? {};
-  const up = (patch: Partial<NonNullable<CompanyState["business"]>>) => set((x) => ({ ...x, business: { ...x.business, ...patch } }));
+  const up = (patch: Partial<NonNullable<CompanyState["business"]>>) =>
+    set((x) => ({ ...x, business: { ...x.business, ...patch, prefilled: (x.business?.prefilled ?? []).filter((k) => !(k in patch)) } }));
+  const typ = (k: string) => !!b.prefilled?.includes(k);
   const cons = b.constraints ?? [];
   return (
     <div className="space-y-7">
-      <Chips label="How do you charge?" value={b.pricing_model} options={PRICING_MODELS} onChange={(v) => up({ pricing_model: v })} cols="sm:grid-cols-3" />
-      <Chips label="How long do clients take to pay?" value={b.collection_days} options={COLLECTION_CYCLES.map((id) => ({ id }))} onChange={(v) => up({ collection_days: v })} cols="grid-cols-2 sm:grid-cols-4" />
-      <Chips label="Where is the business right now?" value={b.growth_stage} options={GROWTH_STAGES} onChange={(v) => up({ growth_stage: v })} cols="sm:grid-cols-4" />
-      <Chips label="Does your year have a rhythm?" value={b.seasonality} options={SEASONALITY.map((id) => ({ id }))} onChange={(v) => up({ seasonality: v })} cols="grid-cols-2 sm:grid-cols-4" />
+      <Chips label="How do you charge?" value={b.pricing_model} options={PRICING_MODELS} onChange={(v) => up({ pricing_model: v })} cols="sm:grid-cols-3" typical={typ("pricing_model")} />
+      <Chips label="How long do clients take to pay?" value={b.collection_days} options={COLLECTION_CYCLES.map((id) => ({ id }))} onChange={(v) => up({ collection_days: v })} cols="grid-cols-2 sm:grid-cols-4" typical={typ("collection_days")} />
+      <Chips label="Where is the business right now?" value={b.growth_stage} options={GROWTH_STAGES} onChange={(v) => up({ growth_stage: v })} cols="sm:grid-cols-4" typical={typ("growth_stage")} />
+      <Chips label="Does your year have a rhythm?" value={b.seasonality} options={SEASONALITY.map((id) => ({ id }))} onChange={(v) => up({ seasonality: v })} cols="grid-cols-2 sm:grid-cols-4" typical={typ("seasonality")} />
       <fieldset>
         <legend className="mb-2 text-[13px] font-medium">What is making this hard right now? <span className="font-normal text-muted-foreground">Pick any</span></legend>
         <div className="flex flex-wrap gap-2">

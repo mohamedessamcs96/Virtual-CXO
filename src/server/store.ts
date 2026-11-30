@@ -13,7 +13,7 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 import { createHash } from "node:crypto";
 import { Redis } from "@upstash/redis";
-import type { BoardSession, DecisionPackage, LedgerEntry, SessionEvent, TrackedAction } from "@/lib/types";
+import type { BoardSession, DecisionPackage, LedgerEntry, SessionEvent, StandingPlan, TrackedAction } from "@/lib/types";
 import type { CompanyState } from "@/lib/company";
 import { LEDGER } from "@/lib/mock/data";
 
@@ -257,6 +257,17 @@ export const actions = {
     a.updated_at = new Date().toISOString();
     await db().set(aKey(tenant), all);
     return a;
+  },
+};
+
+// ---- standing plan -----------------------------------------------------------------
+const pKey = (tenant: string) => `plan:${tenantKey(tenant)}`;
+export const plans = {
+  get: (tenant: string) => db().get<StandingPlan>(pKey(tenant)),
+  async save(tenant: string, plan: StandingPlan) {
+    const next = { ...plan, updated_at: new Date().toISOString() };
+    await db().set(pKey(tenant), next);
+    return next;
   },
 };
 

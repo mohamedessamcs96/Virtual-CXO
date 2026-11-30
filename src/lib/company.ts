@@ -38,6 +38,8 @@ export type CompanyState = {
     seasonality?: string;
     constraints?: string[];
     ruled_out?: string;
+    /** keys filled from an industry template and not yet confirmed or changed by the CEO */
+    prefilled?: string[];
   };
   objective: {
     objective: "gross_profit_12m" | "revenue_growth" | "cash_preservation";
@@ -64,6 +66,15 @@ export type CompanyState = {
 
 export const INDUSTRIES = ["Professional services / agency", "Software", "Light manufacturing", "Retail", "Distribution"];
 export const SIZE_BANDS = ["Under 20", "20–49", "50–99", "100–200", "Over 200"];
+/** Typical answers per industry (benchmarks, not facts). Applied only on request, and marked until the CEO confirms them. */
+export const INDUSTRY_TEMPLATES: Record<string, NonNullable<CompanyState["business"]>> = {
+  "Professional services / agency": { pricing_model: "Retainer", collection_days: "60 days", growth_stage: "Scaling", seasonality: "Steady all year", constraints: ["Delivery capacity is stretched", "Sales pipeline is thin"] },
+  Software: { pricing_model: "Subscription", collection_days: "30 days", growth_stage: "Scaling", seasonality: "Steady all year", constraints: ["Cash is tight", "Hard to hire good people"] },
+  "Light manufacturing": { pricing_model: "Fixed price", collection_days: "90 days", growth_stage: "Steady", seasonality: "Peak in the second half", constraints: ["Slow client payments", "Margins are slipping"] },
+  Retail: { pricing_model: "Fixed price", collection_days: "30 days", growth_stage: "Steady", seasonality: "Highly seasonal", constraints: ["Margins are slipping", "Cash is tight"] },
+  Distribution: { pricing_model: "Fixed price", collection_days: "60 days", growth_stage: "Steady", seasonality: "Peak in the second half", constraints: ["Slow client payments", "Margins are slipping"] },
+};
+
 export const REVENUE_BANDS = ["Under 10M", "10–50M", "50–150M", "150–500M", "Over 500M"];
 export const PRICING_MODELS = [
   { id: "Retainer", hint: "Monthly recurring fee" },

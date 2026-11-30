@@ -5,7 +5,7 @@
 import type { AgentId, Assumption, DecisionPackage, Provenance, SessionEventType, SessionPhase, Tier } from "@/lib/types";
 import { fmtMoney } from "@/lib/utils";
 import type { CompanyState } from "@/lib/company";
-import { buildParams, currentPlan, incrementalCost, pointDraw, resolveAssumptions, simulatePlan } from "../quant/model";
+import { buildParams, coverToday, currentPlan, incrementalCost, pointDraw, resolveAssumptions, simulatePlan } from "../quant/model";
 import { deriveSnapshot, type Snapshot } from "../analytics";
 import { quantify, type OptionSpec, type ParamDispute, type QuantResult } from "../quant/quantify";
 import type { ExtraConstraint } from "../quant/milp";
@@ -151,6 +151,7 @@ function buildCard(lead: QuantResult["options"][number], assumptions: Assumption
     incremental_cost: cost,
     roi: lead.roi,
     payback_months: payback,
+    cover_today: coverToday(p),
     paths: [{ month: 0, do_nothing: cash0, plan: cash0 }, ...plan.path.map((c, i) => ({ month: i + 1, do_nothing: base.path[i] * 1000, plan: c * 1000 }))],
     warning,
   };

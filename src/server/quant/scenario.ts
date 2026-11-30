@@ -7,7 +7,7 @@
 import type { CompanyState } from "@/lib/company";
 import { snapshotVersion } from "../analytics";
 import type { Estimate } from "@/lib/types";
-import { buildParams, currentPlan, pointDraw, resolveAssumptions, simulatePlan, type ChannelId, type Draw, type Plan } from "./model";
+import { buildParams, coverToday, currentPlan, pointDraw, resolveAssumptions, simulatePlan, type ChannelId, type Draw, type Plan } from "./model";
 
 const N = 2000;
 const MONTHS = ["Dec", "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov"];
@@ -119,6 +119,7 @@ export function simulateScenario(levers: Record<string, number>, company: Compan
     gross_profit,
     delta_vs_today: q(uplifts, 0.5),
     runway,
+    cover_today: coverToday(p),
     min_cash: Math.min(...cash_path.map((c) => c.p50)),
     cash_floor: floor,
     floor_breach_month: breach,
