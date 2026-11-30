@@ -20,10 +20,32 @@ import { LEDGER } from "@/lib/mock/data";
 /** Storage key for a tenant (the signed-in email in this version). */
 export const tenantKey = (tenant: string) => createHash("sha256").update(tenant.toLowerCase()).digest("hex").slice(0, 24);
 
+/** Redis connection from env. Accepts Upstash's and Vercel KV's names, or any custom prefix: <PREFIX>_REST_API_URL / _REST_URL with a matching token. */
+function redisEnv(): { url: string; token: string; via: string } | null {
+  const env = process.env;
+  const known: [string, string][] = [
+    ["UPSTASH_REDIS_REST_URL", "UPSTASH_REDIS_REST_TOKEN"],
+    ["KV_REST_API_URL", "KV_REST_API_TOKEN"],
+  ];
+  for (const [u, t] of known) if (env[u] && env[t]) return { url: env[u]!, token: env[t]!, via: u };
+  for (const key of Object.keys(env)) {
+    const m = key.match(/^(.*)_REST_(?:API_)?URL$/);
+    if (!m || !env[key]) continue;
+    const token = env[`${m[1]}_REST_API_TOKEN`] ?? env[`${m[1]}_REST_TOKEN`];
+    if (token) return { url: env[key]!, token, via: key };
+  }
+  return null;
+}
+
+/** Names only (never values) of Redis-related variables this deployment can see, for diagnostics. */
+export const redisEnvNames = () => Object.keys(process.env).filter((k) => /REDIS|KV_|UPSTASH|_REST_(API_)?(URL|TOKEN)/i.test(k)).sort();
+
 export class StorageUnavailableError extends Error {
   constructor() {
+    const seen = redisEnvNames();
     super(
-      "This deployment has no database. On Vercel, add Upstash Redis (Storage → Marketplace → Upstash for Redis), connect it to this project, and redeploy.",
+      "This deployment can't find its database. In Vercel: Storage → your Upstash database → Projects → connect this project, make sure the variables are enabled for this environment (Production), then redeploy. " +
+        (seen.length ? `Redis-related variables this deployment sees: ${seen.join(", ")}.` : "It sees no Redis-related variables at all, so the database is not connected to this deployment yet."),
     );
   }
 }
@@ -39,10 +61,9 @@ interface Backend {
 }
 
 function redisBackend(): Backend | null {
-  const url = process.env.UPSTASH_REDIS_REST_URL ?? process.env.KV_REST_API_URL;
-  const token = process.env.UPSTASH_REDIS_REST_TOKEN ?? process.env.KV_REST_API_TOKEN;
-  if (!url || !token) return null;
-  const r = new Redis({ url, token });
+  const conn = redisEnv();
+  if (!conn) return null;
+  const r = new Redis({ url: conn.url, token: conn.token });
   const ns = (k: string) => `mashura:${k}`;
   return {
     get: async <T,>(key: string) => ((await r.get<T>(ns(key))) ?? null),
@@ -106,7 +127,7 @@ function db(): Backend {
   return mem.backend;
 }
 
-export const storageMode = () => (process.env.UPSTASH_REDIS_REST_URL || process.env.KV_REST_API_URL ? "redis" : process.env.VERCEL ? "missing" : "files");
+export const storageMode = () => (redisEnv() ? "redis" : process.env.VERCEL ? "missing" : "files");
 
 // ---- sessions --------------------------------------------------------------------
 

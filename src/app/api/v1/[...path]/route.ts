@@ -9,7 +9,7 @@ import { SUBSCRIPTION_MONTHLY } from "@/lib/mock/data";
 import { emptyCompany, missingRequired, type CompanyState } from "@/lib/company";
 import type { AgentId, BoardSession, LedgerEntry } from "@/lib/types";
 import { DOMAIN_AGENTS } from "@/lib/agents";
-import { companies, ledger, sessions, storageMode, StorageUnavailableError } from "@/server/store";
+import { companies, ledger, sessions, redisEnvNames, storageMode, StorageUnavailableError } from "@/server/store";
 import { readSession, SESSION_COOKIE } from "@/server/auth";
 import { deriveSnapshot } from "@/server/analytics";
 import { rerunWithOverrides, runSession } from "@/server/board/orchestrator";
@@ -39,7 +39,7 @@ async function confirmedCompany(tenant: string) {
 async function getImpl(req: NextRequest, ctx: Ctx) {
   const { path } = await ctx.params;
   const [res, id] = path;
-  if (res === "status") return json({ llm: llmEnabled() ? "live" : "scripted", model: llmEnabled() ? MODEL : null, solver: "HiGHS (WASM)", storage: storageMode() });
+  if (res === "status") return json({ llm: llmEnabled() ? "live" : "scripted", model: llmEnabled() ? MODEL : null, solver: "HiGHS (WASM)", storage: storageMode(), redis_env: redisEnvNames() });
 
   const tenant = await tenantOf(req);
   if (!tenant) return unauthorized();
