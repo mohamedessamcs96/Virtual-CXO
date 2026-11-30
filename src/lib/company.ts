@@ -28,6 +28,8 @@ export type CompanyState = {
     fiscal_start: string;
     revenue_band?: string;
   };
+  /** Saved from the Settings screen. */
+  settings?: { covenant?: string; roster?: Record<string, boolean>; approval_threshold?: number; benchmark_opt_in?: boolean };
   /** Choice-first answers that tell the board how the business works. */
   business?: {
     pricing_model?: string;

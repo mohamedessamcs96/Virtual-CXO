@@ -35,8 +35,15 @@ function scripted(agent: AgentId, metric: (id: string) => { display: string } | 
   }
 }
 
+/** Domains with no data yet: the agent declines rather than speculating (spec §7.1). */
+const NO_DATA: Partial<Record<AgentId, string>> = {
+  cpo: "I don't have any product-line data yet, so I won't guess. Add product lines, prices and margins and I can answer from them.",
+  ctio: "I don't have any systems-cost data yet, so I won't guess. Add your tooling and infrastructure costs and I can answer from them.",
+};
+
 export async function askAgent(agent: AgentId, question: string, company: CompanyState): Promise<{ agent: AgentId; answer: string; grounded: GroundedText; citations: string[]; snapshot_version: string; mode: "live" | "scripted"; model?: string }> {
   const snapshot = deriveSnapshot(company);
+  if (NO_DATA[agent]) return { agent, answer: NO_DATA[agent]!, grounded: { segments: [{ t: "text", v: NO_DATA[agent]! }], numerals: 0, resolved: 0, stripped: [] }, citations: [], snapshot_version: snapshot.snapshot_version, mode: "scripted" };
   const assumptions = resolveAssumptions(company);
   const facts = [...metricFacts(snapshot), ...assumptionFacts(assumptions), ...structuralFacts(12)];
   const metric = (id: string) => snapshot.metrics.find((m) => m.id === id);

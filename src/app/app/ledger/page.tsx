@@ -4,7 +4,7 @@ import * as React from "react";
 import Link from "next/link";
 import { BookOpenCheck, MessagesSquare } from "lucide-react";
 import { CLASS_LABEL } from "@/lib/agents";
-import { useLedger } from "@/lib/api";
+import { useLedger, useRecordOutcome } from "@/lib/api";
 import type { LedgerEntry } from "@/lib/types";
 import { cn, fmtDate, fmtMoney } from "@/lib/utils";
 import { ValueVsCostChart } from "@/components/charts/charts";
@@ -12,6 +12,8 @@ import { EstimateText, IntervalBar } from "@/components/num";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Dialog, DialogContent, DialogTrigger } from "@/components/ui/dialog";
+import { Field, Input } from "@/components/ui/input";
 import { EmptyState, PageHeader, Skeleton } from "@/components/ui/misc";
 
 const STATUS: Record<LedgerEntry["status"], { label: string; tone: "neutral" | "success" | "warning" | "danger" | "primary" }> = {
@@ -170,6 +172,7 @@ function LedgerTable({ entries }: { entries: LedgerEntry[] }) {
                 <td className="px-5 pt-3">
                   <Badge tone={STATUS[e.status].tone}>{STATUS[e.status].label}</Badge>
                   <div className="mt-1 text-xs text-muted-foreground">{e.months_elapsed} mo tracked</div>
+                  <RecordOutcome entry={e} />
                 </td>
               </tr>
               <tr>
@@ -189,5 +192,47 @@ function LedgerTable({ entries }: { entries: LedgerEntry[] }) {
         </tbody>
       </table>
     </div>
+  );
+}
+
+function RecordOutcome({ entry }: { entry: LedgerEntry }) {
+  const rec = useRecordOutcome();
+  const [open, setOpen] = React.useState(false);
+  const [value, setValue] = React.useState(entry.realized != null ? String(entry.realized) : "");
+  const [note, setNote] = React.useState(entry.variance_note ?? "");
+  const n = Number(value.replace(/[,\s]/g, ""));
+  const valid = value.trim() !== "" && Number.isFinite(n);
+  return (
+    <Dialog open={open} onOpenChange={setOpen}>
+      <DialogTrigger asChild>
+        <Button variant="link" size="sm" className="mt-1 h-auto p-0 text-xs">
+          {entry.realized != null ? "Update outcome" : "Record outcome"}
+        </Button>
+      </DialogTrigger>
+      <DialogContent title="Record what happened" description={`The ledger scores this against the predicted range of ${fmtMoney(entry.predicted.p10, { sign: true })} to ${fmtMoney(entry.predicted.p90, { sign: true })}.`}>
+        <form
+          className="space-y-4 p-5"
+          onSubmit={(e) => {
+            e.preventDefault();
+            rec.mutate({ id: entry.id, realized: n, note: note.trim() || undefined }, { onSuccess: () => setOpen(false) });
+          }}
+        >
+          <Field label="Realized impact (EGP)" htmlFor={`real-${entry.id}`} hint="The measured change in profit versus what would have happened without the decision.">
+            <Input id={`real-${entry.id}`} inputMode="numeric" value={value} onChange={(e) => setValue(e.target.value)} placeholder="e.g. 480000" required />
+          </Field>
+          <Field label="Why it landed there (optional)" htmlFor={`note-${entry.id}`}>
+            <Input id={`note-${entry.id}`} value={note} onChange={(e) => setNote(e.target.value)} maxLength={300} />
+          </Field>
+          <div className="flex justify-end gap-2">
+            <Button type="button" variant="secondary" onClick={() => setOpen(false)}>
+              Cancel
+            </Button>
+            <Button type="submit" disabled={!valid || rec.isPending}>
+              Save outcome
+            </Button>
+          </div>
+        </form>
+      </DialogContent>
+    </Dialog>
   );
 }

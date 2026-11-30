@@ -7,6 +7,7 @@ import { Area, CartesianGrid, ComposedChart, Line, ResponsiveContainer, Tooltip,
 import { COLLECTION_CYCLES, CONSTRAINT_CHOICES, GROWTH_STAGES, INDUSTRIES, PRICING_MODELS, REVENUE_BANDS, SEASONALITY, SIZE_BANDS, intakeConfidence, missingRequired, periodLabel, sampleCompany, type CompanyState, type MonthRow } from "@/lib/company";
 import { cn, fmtMoney } from "@/lib/utils";
 import { LogoMark } from "@/components/logo";
+import { CsvImport } from "@/components/csv-import";
 import { LanguageToggle } from "@/lib/i18n";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -463,7 +464,10 @@ function StepFinancials({ c, set }: StepProps) {
         <span className="flex items-center gap-2 text-muted-foreground">
           <ClipboardPaste className="size-4" /> Tip: paste a block of cells from Excel into any cell.
         </span>
-        <span className={cn("num font-medium", filled >= 12 ? "text-success" : filled >= 6 ? "text-warning" : "text-muted-foreground")}>{filled} of 12 months complete</span>
+        <span className="flex items-center gap-3">
+          <CsvImport onLoad={(months) => set((x) => ({ ...x, months }))} />
+          <span className={cn("num font-medium", filled >= 12 ? "text-success" : filled >= 6 ? "text-warning" : "text-muted-foreground")}>{filled} of 12 months complete</span>
+        </span>
       </div>
       <Card>
         <CardContent className="overflow-x-auto px-0 pb-0">

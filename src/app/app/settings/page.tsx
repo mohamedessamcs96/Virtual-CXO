@@ -1,7 +1,9 @@
 "use client";
 
 import * as React from "react";
-import { Download, Lock, ShieldCheck } from "lucide-react";
+import { Download, Lock, LoaderCircle, ShieldCheck } from "lucide-react";
+import { useQueryClient } from "@tanstack/react-query";
+import type { CompanyState } from "@/lib/company";
 import { AGENTS, DOMAIN_AGENTS } from "@/lib/agents";
 import type { AgentId } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -33,8 +35,60 @@ const INITIAL = {
 
 export default function SettingsPage() {
   const { lang, setLang } = useLang();
+  const qc = useQueryClient();
   const [s, setS] = React.useState(INITIAL);
   const [saved, setSaved] = React.useState(INITIAL);
+  const [company, setCompany] = React.useState<CompanyState | null>(null);
+  const [saving, setSaving] = React.useState(false);
+  const [saveErr, setSaveErr] = React.useState<string | null>(null);
+
+  // Settings are the company's own saved state, not a demo form.
+  React.useEffect(() => {
+    fetch("/api/v1/company")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((c: CompanyState | null) => {
+        if (!c) return;
+        const v: typeof INITIAL = {
+          objective: c.objective.objective,
+          cashFloor: c.objective.cash_floor ?? 0,
+          maxHeadcount: c.objective.max_headcount ?? 0,
+          noBorrowing: c.objective.no_borrowing,
+          covenant: c.settings?.covenant ?? "",
+          roster: { ...INITIAL.roster, ...(c.settings?.roster ?? {}) },
+          approvalThreshold: c.settings?.approval_threshold ?? INITIAL.approvalThreshold,
+          language: "en",
+          currency: c.profile.currency,
+          fiscalStart: c.profile.fiscal_start,
+          benchmarkOptIn: c.settings?.benchmark_opt_in ?? false,
+        };
+        setCompany(c);
+        setS(v);
+        setSaved(v);
+      })
+      .catch(() => {});
+  }, []);
+
+  const save = async () => {
+    if (!company) return;
+    setSaving(true);
+    setSaveErr(null);
+    const next = {
+      ...company,
+      profile: { ...company.profile, currency: s.currency, fiscal_start: s.fiscalStart },
+      objective: { ...company.objective, objective: s.objective as CompanyState["objective"]["objective"], cash_floor: s.cashFloor, max_headcount: s.maxHeadcount || null, no_borrowing: s.noBorrowing },
+      settings: { covenant: s.covenant, roster: s.roster, approval_threshold: s.approvalThreshold, benchmark_opt_in: s.benchmarkOptIn },
+    };
+    try {
+      const res = await fetch("/api/v1/company", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(next) });
+      if (!res.ok) throw new Error();
+      setCompany(await res.json());
+      setSaved(s);
+      qc.invalidateQueries();
+    } catch {
+      setSaveErr("Couldn't save your changes. Try again.");
+    }
+    setSaving(false);
+  };
   const dirty = JSON.stringify(s) !== JSON.stringify(saved);
   const set = <K extends keyof typeof INITIAL>(k: K, v: (typeof INITIAL)[K]) => setS((x) => ({ ...x, [k]: v }));
 
@@ -234,7 +288,7 @@ export default function SettingsPage() {
               <ShieldCheck className="mt-0.5 size-5 shrink-0 text-success" />
               <div className="space-y-1 text-sm">
                 <p className="font-medium">Your data is never used to train models and never leaves the processing region.</p>
-                <p className="text-muted-foreground">Employee names never enter a prompt. Agents see aggregates and role-level data only. Every read of financial data is written to an immutable audit log.</p>
+                <p className="text-muted-foreground">Employee names never enter a prompt. Agents see aggregates and role-level data only. Every committed decision, rejection, assumption change and export is written to an audit log you can download.</p>
               </div>
             </CardContent>
           </Card>
@@ -253,10 +307,12 @@ export default function SettingsPage() {
             <CardContent className="flex flex-wrap items-center justify-between gap-4 pt-5">
               <div>
                 <p className="text-sm font-medium">Export everything you own</p>
-                <p className="text-xs text-muted-foreground">Firm State Model, decision packages, ledger and audit log, as JSON and CSV.</p>
+                <p className="text-xs text-muted-foreground">Company state, decision packages, ledger, actions and audit log, as one JSON file.</p>
               </div>
-              <Button variant="secondary">
-                <Download /> Request export
+              <Button variant="secondary" asChild>
+                <a href="/api/v1/export" download>
+                  <Download /> Download export
+                </a>
               </Button>
             </CardContent>
           </Card>
@@ -266,12 +322,14 @@ export default function SettingsPage() {
       {dirty ? (
         <div className="fixed inset-x-0 bottom-0 z-30 border-t bg-card/95 backdrop-blur lg:start-60" role="region" aria-label="Unsaved changes">
           <div className="mx-auto flex max-w-[1440px] items-center justify-between gap-3 px-4 py-3 sm:px-6 lg:px-8">
-            <p className="text-sm">You have unsaved changes. New constraints apply to sessions convened after you save.</p>
+            <p className="text-sm" role={saveErr ? "alert" : undefined}>{saveErr ?? "You have unsaved changes. New constraints apply to sessions convened after you save."}</p>
             <div className="flex gap-2">
               <Button variant="ghost" onClick={() => setS(saved)}>
                 Discard
               </Button>
-              <Button onClick={() => setSaved(s)}>Save changes</Button>
+              <Button onClick={save} disabled={saving}>
+                {saving ? <LoaderCircle className="animate-spin" /> : null} Save changes
+              </Button>
             </div>
           </div>
         </div>

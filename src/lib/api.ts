@@ -110,6 +110,16 @@ export function useRejectDecision(packageId: string) {
   });
 }
 
+export function useRecordOutcome() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (b: { id: string; realized: number; note?: string }) => post<LedgerEntry>(`/decisions/${b.id}/outcomes`, { realized: b.realized, note: b.note }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["ledger"] }),
+  });
+}
+
+export const useConnectors = () => useQuery({ queryKey: ["connectors"], queryFn: () => request<{ connectors: { id: string; name: string; kind: string; state: string }[] }>("/connectors") });
+
 export const useActions = () => useQuery({ queryKey: ["actions"], queryFn: () => request<{ actions: TrackedAction[] }>("/actions") });
 
 export function useSetActionStatus() {

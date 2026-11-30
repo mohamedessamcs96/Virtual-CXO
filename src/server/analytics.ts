@@ -176,6 +176,23 @@ export function deriveSnapshot(c: CompanyState) {
     });
   if (marginDrop > 1.5)
     alerts.push({ id: "q-margin", title: `Gross margin down ${marginDrop.toFixed(1)} pts in 3 months`, source: "system", trigger: "Rule: margin down more than 1.5 points over 3 months", decision_class: "pricing", tier: "directional", value_at_stake: stake((marginDrop / 100) * rev.slice(-12).reduce((a, b) => a + b, 0), "alert.margin", "Gross profit lost if the slide continues"), opened_at: at });
+  {
+    // Rule: the latest actual falls outside the 90% interval implied by its own trend (spec §12.2).
+    const t = trend(rev);
+    const lo = t.fitted[last] - 1.645 * t.sd;
+    const hi = t.fitted[last] + 1.645 * t.sd;
+    if (n >= 6 && (rev[last] < lo || rev[last] > hi))
+      alerts.push({
+        id: "q-interval",
+        title: `${lastLabel} revenue landed outside its expected range`,
+        source: "system",
+        trigger: "Rule: actual outside its 90% predicted interval",
+        decision_class: "budget_allocation",
+        tier: "directional",
+        value_at_stake: stake(Math.abs(rev[last] - t.fitted[last]) * 12, "alert.interval", "Revenue deviation annualised"),
+        opened_at: at,
+      });
+  }
   if (com.utilization_pct != null && com.utilization_pct < 65)
     alerts.push({ id: "q-util", title: `Billable utilization at ${com.utilization_pct}%`, source: "system", trigger: "Rule: utilization under 65%", decision_class: "capacity", tier: "directional", value_at_stake: stake(costs3 * 0.04 * 12, "alert.utilization", "Idle delivery capacity"), opened_at: at });
   if (com.top_client_share_pct != null && com.top_client_share_pct >= 25)

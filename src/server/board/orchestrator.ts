@@ -294,6 +294,23 @@ export async function runSession(id: string) {
 
     emit("session.opened", "convene", { question: s.question, participants: ["chair", ...domain, "quant", "challenger"], depth: s.depth, snapshot_version: snapshot.snapshot_version, llm: live ? MODEL : "scripted" });
 
+    // Quality gates (spec §6.3, §11.3): a failing gate blocks recommendations. The board abstains and says what to fix.
+    const failed = snapshot.data_health.gates.filter((g) => g.status === "fail");
+    if (failed.length) {
+      emit("phase.changed", "convene", { status: "Checking the data quality gates" });
+      emit("agent.thinking", "convene", { agent: "quant", status: "Checking the data quality gates", focus: failed.map((g) => g.label) });
+      await pace(900);
+      emit("session.abstained", "convene", {
+        agent: "quant",
+        reason: "quality_gates_failed",
+        text: `The data fails ${failed.length === 1 ? "a quality gate" : "quality gates"} (${failed.map((g) => g.label.toLowerCase()).join(", ")}), so the board won't give advice on numbers it can't trust.`,
+        needs: failed.map((g) => g.fix ?? `${g.label}: ${g.observed}`),
+      });
+      rec.session.status = "abstained";
+      await sessions.save(rec);
+      return;
+    }
+
     // 1. Convene and frame
     emit("phase.changed", "convene", { status: "The Chair is framing the question" });
     emit("agent.thinking", "convene", { agent: "chair", status: "Classifying the decision", focus: ["The question", "Your objective", "Hard constraints"] });

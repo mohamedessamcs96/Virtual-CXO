@@ -206,10 +206,35 @@ export const ledger = {
     await db().set(lKey(tenant), [entry, ...all.filter((e) => e.id !== entry.id)]);
     return entry;
   },
+  async update(tenant: string, id: string, patch: Partial<LedgerEntry>) {
+    const all = await ledger.list(tenant);
+    const e = all.find((x) => x.id === id);
+    if (!e) return null;
+    Object.assign(e, patch);
+    await db().set(lKey(tenant), all);
+    return e;
+  },
   /** The sample company starts with a history of committed decisions. */
   async seedSample(tenant: string) {
     if ((await ledger.list(tenant)).length) return;
     await db().set(lKey(tenant), LEDGER);
+  },
+};
+
+// ---- audit log: append-only record of decisions, overrides, edits and exports ---------------------
+export type AuditEvent = { at: string; actor: string; action: string; detail?: string };
+const auKey = (tenant: string) => `audit:${tenantKey(tenant)}`;
+export const audit = {
+  async list(tenant: string): Promise<AuditEvent[]> {
+    return (await db().get<AuditEvent[]>(auKey(tenant))) ?? [];
+  },
+  async log(tenant: string, action: string, detail?: string) {
+    try {
+      const all = await audit.list(tenant);
+      await db().set(auKey(tenant), [{ at: new Date().toISOString(), actor: tenant, action, detail }, ...all].slice(0, 500));
+    } catch {
+      /* an audit failure must never block the user's action */
+    }
   },
 };
 

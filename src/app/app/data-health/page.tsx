@@ -2,7 +2,8 @@
 
 import * as React from "react";
 import { ArrowRight, CircleCheck, CircleExclamationPoint, FileSpreadsheet, Keyboard, Plug, TriangleExclamationPoint, Upload } from "lucide-react";
-import { useDataHealth } from "@/lib/api";
+import Link from "next/link";
+import { useConnectors, useDataHealth } from "@/lib/api";
 import type { DataHealth, GateStatus } from "@/lib/types";
 import { cn, fmtDate, fmtNumber } from "@/lib/utils";
 import { TierBadge } from "@/components/tier-badge";
@@ -37,6 +38,7 @@ export default function DataHealthPage() {
             <div className="space-y-6">
               <ClassReadiness data={data} />
               <Sources data={data} />
+              <Connectors />
             </div>
           </div>
         </>
@@ -198,9 +200,38 @@ function Sources({ data }: { data: DataHealth }) {
             );
           })}
         </ul>
-        <Button variant="secondary" className="mt-4 w-full">
-          <Upload /> Upload a file
+        <Button variant="secondary" className="mt-4 w-full" asChild>
+          <Link href="/onboarding">
+            <Upload /> Upload a file or update numbers
+          </Link>
         </Button>
+      </CardContent>
+    </Card>
+  );
+}
+
+function Connectors() {
+  const { data } = useConnectors();
+  if (!data?.connectors.length) return null;
+  return (
+    <Card>
+      <CardHeader>
+        <div>
+          <CardTitle>Connectors</CardTitle>
+          <CardDescription>Live links to your accounting, CRM and ad accounts refresh numbers nightly. They arrive in a later release; today you upload or enter numbers.</CardDescription>
+        </div>
+      </CardHeader>
+      <CardContent>
+        <ul className="space-y-2">
+          {data.connectors.map((c) => (
+            <li key={c.id} className="flex items-center justify-between gap-3 text-[13px]">
+              <span>
+                <span className="font-medium">{c.name}</span> <span className="text-muted-foreground">· {c.kind}</span>
+              </span>
+              <Badge>Coming soon</Badge>
+            </li>
+          ))}
+        </ul>
       </CardContent>
     </Card>
   );
