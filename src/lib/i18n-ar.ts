@@ -989,5 +989,10 @@ export const AR: Record<string, string> = {
  "Trailing # months": "آخر # شهرًا",
  "Total marketing spend per month": "إجمالي الإنفاق التسويقي شهريًا",
  "Gross profit, trailing # months": "إجمالي الربح، آخر # شهرًا",
- "Revenue, trailing # months": "الإيرادات، آخر # شهرًا"
+ "Revenue, trailing # months": "الإيرادات، آخر # شهرًا",
+ "We couldn't find this session": "لم نعثر على هذه الجلسة",
+ "It may belong to another account, or it was removed. Your recent sessions are in the Decision Room.": "ربما تخص حسابًا آخر أو أُزيلت. تجد جلساتك الأخيرة في غرفة القرار.",
+ "Back to the Decision Room": "العودة إلى غرفة القرار",
+ "Yes. Use the language button to switch the whole product to Arabic with a right-to-left layout.": "نعم. استخدم زر اللغة لتحويل المنتج بالكامل إلى العربية بتخطيط من اليمين إلى اليسار.",
+ "The interface is available in English and Arabic. Arabic switches the layout to right-to-left.": "الواجهة متاحة بالإنجليزية والعربية. وتحوّل العربية التخطيط من اليمين إلى اليسار."
 };

@@ -25,7 +25,7 @@ export function DialogContent({
           "fixed z-50 flex flex-col border bg-card text-card-foreground shadow-2xl outline-none animate-fade-in",
           side === "right"
             ? "inset-y-0 end-0 h-full w-full max-w-xl rounded-none border-y-0 border-e-0"
-            : "start-1/2 top-1/2 max-h-[90vh] w-[calc(100%-2rem)] max-w-lg -translate-x-1/2 -translate-y-1/2 rounded-2xl",
+            : "left-1/2 top-1/2 max-h-[90vh] w-[calc(100%-2rem)] max-w-lg -translate-x-1/2 -translate-y-1/2 rounded-2xl",
           className,
         )}
         {...props}

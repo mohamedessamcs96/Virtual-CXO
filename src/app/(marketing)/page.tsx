@@ -281,7 +281,7 @@ const FAQ = [
   ["What do I need to start?", "Twelve months of revenue, direct cost, operating expense and cash, usually one accounting export. Marketing spend, leads and deals by channel make the answers on budget decisions firmer."],
   ["Is it AI?", "The advisors are language models; the numbers are not. Every figure comes from an optimizer and a simulation that run on your data, and a checker removes anything that can't be traced."],
   ["Which decisions can it handle today?", "Budget allocation across channels and sales hiring, end to end. Pricing, workforce, cash and capacity follow. For anything outside that, the board tells you it can't quantify the question."],
-  ["Is Arabic supported?", "Arabic with right-to-left layout is in the next release. The data layer already handles both languages."],
+  ["Is Arabic supported?", "Yes. Use the language button to switch the whole product to Arabic with a right-to-left layout."],
 ];
 
 function Faq() {

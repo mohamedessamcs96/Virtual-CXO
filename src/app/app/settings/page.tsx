@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Field, Input } from "@/components/ui/input";
 import { PageHeader } from "@/components/ui/misc";
+import { useLang } from "@/lib/i18n";
 import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 
@@ -31,6 +32,7 @@ const INITIAL = {
 };
 
 export default function SettingsPage() {
+  const { lang, setLang } = useLang();
   const [s, setS] = React.useState(INITIAL);
   const [saved, setSaved] = React.useState(INITIAL);
   const dirty = JSON.stringify(s) !== JSON.stringify(saved);
@@ -197,14 +199,14 @@ export default function SettingsPage() {
             <CardHeader>
               <div>
                 <CardTitle>Language & region</CardTitle>
-                <CardDescription>The interface and agent output are localized. Arabic switches the layout to right-to-left.</CardDescription>
+                <CardDescription>The interface is available in English and Arabic. Arabic switches the layout to right-to-left.</CardDescription>
               </div>
             </CardHeader>
             <CardContent className="grid gap-5 sm:grid-cols-3">
               <Field label="Language" htmlFor="lang">
-                <select id="lang" value={s.language} onChange={(e) => set("language", e.target.value)} className="h-9 w-full rounded-lg border border-input bg-card px-3 text-sm">
+                <select id="lang" value={lang} onChange={(e) => setLang(e.target.value === "ar" ? "ar" : "en")} className="h-9 w-full rounded-lg border border-input bg-card px-3 text-sm" data-no-translate>
                   <option value="en">English</option>
-                  <option value="ar">العربية (Arabic), phase 2</option>
+                  <option value="ar">العربية (Arabic)</option>
                 </select>
               </Field>
               <Field label="Currency" htmlFor="cur">

@@ -94,15 +94,16 @@ function walk(root: Node, toArabic: boolean) {
   }
   if (root.nodeType !== Node.ELEMENT_NODE) return;
   const el = root as Element;
-  if (SKIP.has(el.tagName) || el.closest("[data-no-translate]")) return;
-  translateAttrs(el, toArabic);
+  if (el.closest("[data-no-translate]")) return;
+  if (!SKIP.has(el.tagName) || el.tagName === "TEXTAREA") translateAttrs(el, toArabic);
+  if (SKIP.has(el.tagName)) return;
   const tw = document.createTreeWalker(el, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT);
   let n: Node | null = tw.nextNode();
   while (n) {
     if (n.nodeType === Node.TEXT_NODE) {
       const p = n.parentElement;
       if (p && !SKIP.has(p.tagName) && !p.closest("[data-no-translate]")) translateText(n as Text, toArabic);
-    } else if (!SKIP.has((n as Element).tagName) && !(n as Element).closest("[data-no-translate]")) translateAttrs(n as Element, toArabic);
+    } else if ((!SKIP.has((n as Element).tagName) || (n as Element).tagName === "TEXTAREA") && !(n as Element).closest("[data-no-translate]")) translateAttrs(n as Element, toArabic);
     n = tw.nextNode();
   }
 }

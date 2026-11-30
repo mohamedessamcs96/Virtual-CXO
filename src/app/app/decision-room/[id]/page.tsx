@@ -12,7 +12,7 @@ import { BoardTable } from "@/components/board-table";
 import { TierBadge } from "@/components/tier-badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
-import { Skeleton } from "@/components/ui/misc";
+import { EmptyState, Skeleton } from "@/components/ui/misc";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 
 export default function SessionPage() {
@@ -25,6 +25,24 @@ export default function SessionPage() {
   // When the package lands, bring it forward unless the user picked a tab. The session stays one click away.
   const [tabChoice, setTab] = React.useState<"board" | "package" | "audit" | null>(null);
   const tab = tabChoice ?? (ready ? "package" : "board");
+
+  if (session.isError) {
+    return (
+      <div className="mx-auto max-w-lg space-y-4 py-16">
+        <EmptyState
+          title="We couldn't find this session"
+          description="It may belong to another account, or it was removed. Your recent sessions are in the Decision Room."
+          action={
+            <Button asChild>
+              <Link href="/app/decision-room">
+                <ArrowLeft className="rtl:rotate-180" /> Back to the Decision Room
+              </Link>
+            </Button>
+          }
+        />
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-5">

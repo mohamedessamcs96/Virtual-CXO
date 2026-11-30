@@ -55,7 +55,7 @@ function layout(participants: AgentId[]): Seat[] {
 function SeatView({ seat, a, live }: { seat: Seat; a: AgentState; live: boolean }) {
   const meta = AGENTS[seat.id];
   const above = seat.y > 60;
-  const align = seat.x < 35 ? "start-0" : seat.x > 65 ? "end-0" : "start-1/2 -translate-x-1/2";
+  const align = seat.x < 35 ? "left-0" : seat.x > 65 ? "right-0" : "left-1/2 -translate-x-1/2";
   return (
     <div className="absolute -translate-x-1/2 -translate-y-1/2" style={{ left: `${seat.x}%`, top: `${seat.y}%` }}>
       <div className="relative flex flex-col items-center">
@@ -101,7 +101,7 @@ function Core({ state }: { state: SessionState }) {
   const q = state.quant;
   const working = q.state === "compiling" || q.state === "solving";
   return (
-    <div className="absolute start-1/2 top-1/2 flex -translate-x-1/2 -translate-y-1/2 flex-col items-center">
+    <div className="absolute left-1/2 top-1/2 flex -translate-x-1/2 -translate-y-1/2 flex-col items-center">
       <div className={cn("relative flex size-28 items-center justify-center rounded-full transition-shadow duration-700", q.state === "solved" && "shadow-[0_0_0_10px_color-mix(in_oklab,var(--success)_12%,transparent)]")}>
         <svg viewBox="0 0 100 100" className="absolute inset-0 size-full" aria-hidden>
           <circle cx="50" cy="50" r="44" fill="var(--card)" stroke="var(--border)" strokeWidth="1" />
