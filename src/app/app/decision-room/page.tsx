@@ -165,7 +165,7 @@ export default function DecisionRoomPage() {
                 </legend>
                 <div className="flex flex-wrap gap-2">
                   {(["chair", "quant", "challenger"] as AgentId[]).map((id) => (
-                    <span key={id} className="inline-flex items-center gap-2 rounded-lg border bg-muted/50 py-1 pl-1 pr-2.5 text-[13px] text-muted-foreground" title="Always present">
+                    <span key={id} className="inline-flex items-center gap-2 rounded-lg border bg-muted/50 py-1 ps-1 pe-2.5 text-[13px] text-muted-foreground" title="Always present">
                       <AgentAvatar id={id} size="sm" /> {AGENTS[id].short} <Lock className="size-3" aria-label="always included" />
                     </span>
                   ))}
@@ -183,7 +183,7 @@ export default function DecisionRoomPage() {
                         disabled={!!unavailable}
                         onClick={() => toggle(id)}
                         className={cn(
-                          "flex items-center gap-2.5 rounded-xl border p-2.5 text-left transition-colors",
+                          "flex items-center gap-2.5 rounded-xl border p-2.5 text-start transition-colors",
                           on ? "border-primary bg-primary-soft/60" : "hover:bg-muted/60",
                           (unavailable || full) && "opacity-50",
                           unavailable && "cursor-not-allowed",

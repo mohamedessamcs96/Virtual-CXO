@@ -26,7 +26,7 @@ export function TypeText({ text, speed = 55, instant, className }: { text: strin
   return (
     <span className={className} aria-label={text}>
       <span aria-hidden>{text.slice(0, n)}</span>
-      {n < text.length ? <span aria-hidden className="ml-0.5 inline-block h-[1em] w-[2px] translate-y-[2px] animate-pulse-soft bg-current" /> : null}
+      {n < text.length ? <span aria-hidden className="ms-0.5 inline-block h-[1em] w-[2px] translate-y-[2px] animate-pulse-soft bg-current" /> : null}
     </span>
   );
 }

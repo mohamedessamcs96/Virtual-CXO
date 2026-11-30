@@ -60,8 +60,8 @@ export default function PricingPage() {
       <div className="grid gap-6 lg:grid-cols-3">
         {PLANS.map((p) => (
           <div key={p.name} className={cn("relative flex flex-col rounded-md border bg-card p-7", p.featured && "border-primary")}>
-            {p.featured ? <span className="absolute -top-px left-7 right-7 h-0.5 bg-brass" aria-hidden /> : null}
-            <p className="font-display text-2xl">{p.name}{p.featured ? <span className="ml-2 align-middle text-[11px] font-sans font-medium uppercase tracking-[0.14em] text-brass">Most chosen</span> : null}</p>
+            {p.featured ? <span className="absolute -top-px start-7 end-7 h-0.5 bg-brass" aria-hidden /> : null}
+            <p className="font-display text-2xl">{p.name}{p.featured ? <span className="ms-2 align-middle text-[11px] font-sans font-medium uppercase tracking-[0.14em] text-brass">Most chosen</span> : null}</p>
             <p className="text-sm text-muted-foreground">{p.band}</p>
             <p className="mt-5 flex items-baseline gap-1.5">
               <span className="text-sm text-muted-foreground">EGP</span>
@@ -85,7 +85,7 @@ export default function PricingPage() {
       </div>
 
       <div className="mt-16 overflow-x-auto rounded-md border bg-card">
-        <table className="w-full min-w-[640px] text-left text-sm">
+        <table className="w-full min-w-[640px] text-start text-sm">
           <caption className="sr-only">Plan comparison</caption>
           <thead>
             <tr className="border-b">

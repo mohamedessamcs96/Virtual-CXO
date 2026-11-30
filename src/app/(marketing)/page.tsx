@@ -86,7 +86,7 @@ function BoardMinute() {
           <p className="text-[11px] uppercase tracking-[0.14em] text-muted-foreground">Question put to the board</p>
           <p className="mt-1 font-display text-xl leading-snug">“Should I hire two more sales reps, or raise ad spend by 40%?”</p>
         </div>
-        <div className="border-l-2 border-brass pl-4">
+        <div className="border-s-2 border-brass ps-4">
           <p className="text-[11px] uppercase tracking-[0.14em] text-muted-foreground">Resolved</p>
           <p className="mt-1 text-[15px] leading-relaxed">Move budget out of saturated Meta into outbound and Google, and hire two reps from January.</p>
         </div>
@@ -96,7 +96,7 @@ function BoardMinute() {
             ["Beats today", "94%", "of 10,000 simulations"],
             ["Cash floor", "Held", "every month, worst case"],
           ].map(([k, v, s]) => (
-            <div key={k} className="px-3 py-3 first:pl-0">
+            <div key={k} className="px-3 py-3 first:ps-0">
               <dt className="text-[11px] text-muted-foreground">{k}</dt>
               <dd className="num font-display text-2xl">{v}</dd>
               <dd className="num text-[11px] text-muted-foreground">{s}</dd>
@@ -128,7 +128,7 @@ function Facts() {
           ["Shows its work", "Every figure traces back to your data, a calculation or an assumption you can see and change."],
           ["Recommends, never acts", "Nothing is committed, spent or posted without your approval. Your data never trains any model."],
         ].map(([t, d]) => (
-          <div key={t} className="py-8 md:px-8 md:first:pl-0 md:last:pr-0">
+          <div key={t} className="py-8 md:px-8 md:first:ps-0 md:last:pe-0">
             <p className="font-display text-xl">{t}</p>
             <p className="mt-2 text-sm leading-relaxed text-muted-foreground">{d}</p>
           </div>
@@ -238,7 +238,7 @@ function Trust() {
               ["Every answer", "states its confidence", "Recommended, Directional, Needs input, or Abstain. The board says when it can't answer."],
               ["Every commitment", "is scored", "Predictions are compared with what happened, and the models recalibrate."],
             ].map(([a, b, d]) => (
-              <div key={a} className="border-b py-6 sm:odd:border-r sm:odd:pr-8 sm:even:pl-8">
+              <div key={a} className="border-b py-6 sm:odd:border-e sm:odd:pe-8 sm:even:ps-8">
                 <dt className="font-display text-2xl leading-tight">
                   {a} <span className="italic text-muted-foreground">{b}</span>
                 </dt>

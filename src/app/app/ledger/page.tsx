@@ -126,14 +126,14 @@ function LedgerTable({ entries }: { entries: LedgerEntry[] }) {
   const pos = (v: number) => `${((v - min) / (max - min)) * 100}%`;
   return (
     <div className="overflow-x-auto">
-      <table className="w-full min-w-[820px] text-left text-[13px]">
+      <table className="w-full min-w-[820px] text-start text-[13px]">
         <thead>
           <tr className="border-y bg-muted/40 text-xs text-muted-foreground">
             <th scope="col" className="px-5 py-2 font-medium">Decision</th>
             <th scope="col" className="px-3 py-2 font-medium">Committed</th>
             <th scope="col" className="px-3 py-2 font-medium">Predicted</th>
             <th scope="col" className="w-[220px] px-3 py-2 font-medium">Range vs outcome</th>
-            <th scope="col" className="px-3 py-2 text-right font-medium">Realized</th>
+            <th scope="col" className="px-3 py-2 text-end font-medium">Realized</th>
             <th scope="col" className="px-5 py-2 font-medium">Status</th>
           </tr>
         </thead>
@@ -166,7 +166,7 @@ function LedgerTable({ entries }: { entries: LedgerEntry[] }) {
                     ) : null}
                   </div>
                 </td>
-                <td className="num px-3 pt-3 text-right font-medium">{e.realized != null ? fmtMoney(e.realized, { sign: true }) : <span className="text-muted-foreground">pending</span>}</td>
+                <td className="num px-3 pt-3 text-end font-medium">{e.realized != null ? fmtMoney(e.realized, { sign: true }) : <span className="text-muted-foreground">pending</span>}</td>
                 <td className="px-5 pt-3">
                   <Badge tone={STATUS[e.status].tone}>{STATUS[e.status].label}</Badge>
                   <div className="mt-1 text-xs text-muted-foreground">{e.months_elapsed} mo tracked</div>

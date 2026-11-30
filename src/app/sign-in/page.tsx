@@ -3,6 +3,7 @@
 import * as React from "react";
 import Link from "next/link";
 import { ArrowLeft, LoaderCircle } from "lucide-react";
+import { LanguageToggle } from "@/lib/i18n";
 import { Logo } from "@/components/marketing/site-chrome";
 import { Button } from "@/components/ui/button";
 import { Field, Input } from "@/components/ui/input";
@@ -37,9 +38,12 @@ export default function SignInPage() {
       <div className="flex flex-col px-6 py-8 sm:px-12">
         <div className="flex items-center justify-between">
           <Logo />
-          <Link href="/" className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground">
-            <ArrowLeft className="size-3.5" /> Back to site
-          </Link>
+          <div className="flex items-center gap-2">
+            <LanguageToggle />
+            <Link href="/" className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground">
+              <ArrowLeft className="size-3.5" /> Back to site
+            </Link>
+          </div>
         </div>
         <div className="mx-auto flex w-full max-w-sm flex-1 flex-col justify-center py-12">
           <h1 className="font-display text-3xl font-normal tracking-[-0.01em]">Sign in to your board</h1>

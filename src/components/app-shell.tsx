@@ -29,6 +29,7 @@ import { LogoMark } from "./logo";
 import { BRAND } from "@/lib/brand";
 import { Tooltip } from "./ui/tooltip";
 import { useAsk, useTheme } from "./providers";
+import { LanguageToggle } from "@/lib/i18n";
 import { AskAgentDialog } from "./ask-agent-dialog";
 
 const NAV = [
@@ -154,12 +155,12 @@ export function AppShell({ children, companyName }: { children: React.ReactNode;
 
   return (
     <div className="flex min-h-screen">
-      <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-50 focus:rounded-md focus:bg-card focus:px-3 focus:py-2 focus:shadow">
+      <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:start-3 focus:top-3 focus:z-50 focus:rounded-md focus:bg-card focus:px-3 focus:py-2 focus:shadow">
         Skip to content
       </a>
 
       {/* Desktop sidebar */}
-      <aside className="sticky top-0 hidden h-screen w-60 shrink-0 flex-col justify-between border-r bg-card px-3 py-4 lg:flex">
+      <aside className="sticky top-0 hidden h-screen w-60 shrink-0 flex-col justify-between border-e bg-card px-3 py-4 lg:flex">
         <div className="space-y-6">
           <Brand companyName={companyName} />
           <NavList />
@@ -171,7 +172,7 @@ export function AppShell({ children, companyName }: { children: React.ReactNode;
       {mobileOpen ? (
         <div className="fixed inset-0 z-40 lg:hidden" role="dialog" aria-modal="true" aria-label="Navigation">
           <div className="absolute inset-0 bg-slate-950/40" onClick={() => setMobileOpen(false)} />
-          <div className="absolute inset-y-0 left-0 flex w-72 flex-col justify-between bg-card px-3 py-4 shadow-xl animate-fade-in">
+          <div className="absolute inset-y-0 start-0 flex w-72 flex-col justify-between bg-card px-3 py-4 shadow-xl animate-fade-in">
             <div className="space-y-6">
               <div className="flex items-center justify-between">
                 <Brand companyName={companyName} />
@@ -203,7 +204,7 @@ export function AppShell({ children, companyName }: { children: React.ReactNode;
             </Link>
           </Tooltip>
           <EngineStatus />
-          <div className="ml-auto flex items-center gap-1.5">
+          <div className="ms-auto flex items-center gap-1.5">
             <Button variant="secondary" size="sm" onClick={() => openAsk()} aria-keyshortcuts="Meta+J">
               <MessagesSquare /> <span className="hidden sm:inline">Ask an advisor</span>
               <span className="hidden items-center gap-0.5 md:inline-flex">
@@ -216,6 +217,7 @@ export function AppShell({ children, companyName }: { children: React.ReactNode;
                 <Plus /> <span className="hidden sm:inline">New decision</span>
               </Link>
             </Button>
+            <LanguageToggle />
             <ThemeToggle />
             <Tooltip content="Sign out">
               <Button

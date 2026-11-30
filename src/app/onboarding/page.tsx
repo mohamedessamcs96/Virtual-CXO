@@ -7,6 +7,7 @@ import { Area, CartesianGrid, ComposedChart, Line, ResponsiveContainer, Tooltip,
 import { COLLECTION_CYCLES, CONSTRAINT_CHOICES, GROWTH_STAGES, INDUSTRIES, PRICING_MODELS, REVENUE_BANDS, SEASONALITY, SIZE_BANDS, intakeConfidence, missingRequired, periodLabel, sampleCompany, type CompanyState, type MonthRow } from "@/lib/company";
 import { cn, fmtMoney } from "@/lib/utils";
 import { LogoMark } from "@/components/logo";
+import { LanguageToggle } from "@/lib/i18n";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Field, Input } from "@/components/ui/input";
@@ -56,7 +57,7 @@ function NumInput({ value, onChange, id, placeholder, invalid, suffix, className
         value={shown}
         placeholder={placeholder}
         aria-invalid={invalid || undefined}
-        className={cn("num text-right", suffix && "pr-12", className)}
+        className={cn("num text-end", suffix && "pe-12", className)}
         onFocus={() => {
           setText(value == null ? "" : String(value));
           setFocused(true);
@@ -68,7 +69,7 @@ function NumInput({ value, onChange, id, placeholder, invalid, suffix, className
         }}
         onPaste={onPaste}
       />
-      {suffix ? <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-xs text-muted-foreground">{suffix}</span> : null}
+      {suffix ? <span className="pointer-events-none absolute end-3 top-1/2 -translate-y-1/2 text-xs text-muted-foreground">{suffix}</span> : null}
     </div>
   );
 }
@@ -180,6 +181,7 @@ export default function OnboardingPage() {
             <LogoMark />
             <span className="text-sm font-semibold">Set up your board</span>
           </div>
+          <LanguageToggle />
           <span className="flex items-center gap-1.5 text-xs text-muted-foreground" aria-live="polite">
             {saving === "saving" ? <LoaderCircle className="size-3.5 animate-spin" /> : saving === "error" ? <TriangleExclamationPoint className="size-3.5 text-danger" /> : <Check className="size-3.5 text-success" />}
             {saving === "saving" ? "Saving…" : saving === "error" ? "Couldn't save" : "Saved. Resume anytime."}
@@ -190,7 +192,7 @@ export default function OnboardingPage() {
           <ol className="grid grid-cols-6 gap-2" aria-label="Onboarding steps">
             {STEPS.map((label, i) => (
               <li key={label} aria-current={i === step ? "step" : undefined}>
-                <button type="button" onClick={() => go(i)} className="block w-full cursor-pointer text-left" aria-label={`Go to step ${i + 1}: ${label}`}>
+                <button type="button" onClick={() => go(i)} className="block w-full cursor-pointer text-start" aria-label={`Go to step ${i + 1}: ${label}`}>
                   <div className={cn("h-1 rounded-full", i < step ? "bg-primary" : i === step ? "bg-brass" : "bg-muted")} />
                   <span className={cn("mt-1.5 hidden text-[11px] font-medium sm:block", i <= step ? "text-foreground" : "text-muted-foreground")}>
                     {i + 1}. {label}
@@ -235,7 +237,7 @@ export default function OnboardingPage() {
 
         {errors.length ? (
           <div role="alert" className="mt-6 rounded-md border border-danger/30 bg-danger-soft/50 p-4 text-sm">
-            <ul className="list-disc space-y-1 pl-5">
+            <ul className="list-disc space-y-1 ps-5">
               {errors.map((e) => (
                 <li key={e}>{e}</li>
               ))}
@@ -365,7 +367,7 @@ function StepBusiness({ c, set }: StepProps) {
             const on = cons.includes(k);
             return (
               <button key={k} type="button" aria-pressed={on} onClick={() => up({ constraints: on ? cons.filter((x) => x !== k) : [...cons, k] })} className={cn("rounded-full border px-3 py-1.5 text-[13px] transition-colors", on ? "border-primary bg-primary-soft/60 font-medium" : "hover:bg-muted/50")}>
-                {on ? <Check className="mr-1 inline size-3.5 text-primary" /> : null}
+                {on ? <Check className="me-1 inline size-3.5 text-primary" /> : null}
                 {k}
               </button>
             );
@@ -465,18 +467,18 @@ function StepFinancials({ c, set }: StepProps) {
       </div>
       <Card>
         <CardContent className="overflow-x-auto px-0 pb-0">
-          <table className="w-full min-w-[680px] text-left text-[13px]">
+          <table className="w-full min-w-[680px] text-start text-[13px]">
             <thead>
               <tr className="border-b bg-muted/40 text-xs text-muted-foreground">
                 <th scope="col" className="px-4 py-2 font-medium">
                   Month
                 </th>
                 {COLS.map((col) => (
-                  <th key={col.key} scope="col" className="px-2 py-2 text-right font-medium">
+                  <th key={col.key} scope="col" className="px-2 py-2 text-end font-medium">
                     {col.label} <span className="font-normal">({c.profile.currency})</span>
                   </th>
                 ))}
-                <th scope="col" className="px-4 py-2 text-right font-medium">
+                <th scope="col" className="px-4 py-2 text-end font-medium">
                   Gross margin
                 </th>
               </tr>
@@ -494,7 +496,7 @@ function StepFinancials({ c, set }: StepProps) {
                         <NumInput value={m[col.key]} onChange={(v) => update(i, col.key, v)} onPaste={paste(i, j)} className="h-8" />
                       </td>
                     ))}
-                    <td className={cn("num px-4 py-1.5 text-right", margin != null && margin < 0 ? "text-danger" : "text-muted-foreground")}>{margin != null ? `${margin.toFixed(1)}%` : "—"}</td>
+                    <td className={cn("num px-4 py-1.5 text-end", margin != null && margin < 0 ? "text-danger" : "text-muted-foreground")}>{margin != null ? `${margin.toFixed(1)}%` : "—"}</td>
                   </tr>
                 );
               })}
@@ -618,7 +620,7 @@ function StepReview({ c }: { c: CompanyState }) {
       {missing.length ? (
         <div role="alert" className="rounded-md border border-warning/40 bg-warning-soft/50 p-4 text-sm">
           <p className="font-medium">Still needed before the board can run:</p>
-          <ul className="mt-1 list-disc pl-5">
+          <ul className="mt-1 list-disc ps-5">
             {missing.map((m) => (
               <li key={m}>{m}</li>
             ))}

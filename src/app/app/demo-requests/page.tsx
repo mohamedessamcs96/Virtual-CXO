@@ -34,7 +34,7 @@ export default function DemoRequestsPage() {
             </div>
           ) : (
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[820px] text-left text-[13px]">
+              <table className="w-full min-w-[820px] text-start text-[13px]">
                 <thead>
                   <tr className="border-b bg-muted/40 text-xs text-muted-foreground">
                     <th scope="col" className="px-5 py-2.5 font-medium">When (your time)</th>

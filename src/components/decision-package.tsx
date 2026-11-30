@@ -93,7 +93,7 @@ export function DecisionPackageView({ pkg, onAdjust }: { pkg: DecisionPackage; o
                     <>
                       <span className="num text-2xl font-semibold">{(1 + card.roi.p50).toFixed(2)}×</span>
                       <Tooltip content="Return on spend: money coming back for every 1 spent on the plan. 1.00× is break-even; above it the plan pays for itself. Calculated as (net gain + incremental spend) ÷ incremental spend.">
-                        <span tabIndex={0} className="ml-1.5 inline-flex align-middle text-muted-foreground" aria-label="What is return on spend?">
+                        <span tabIndex={0} className="ms-1.5 inline-flex align-middle text-muted-foreground" aria-label="What is return on spend?">
                           <Info className="size-3.5" />
                         </span>
                       </Tooltip>
@@ -121,10 +121,10 @@ export function DecisionPackageView({ pkg, onAdjust }: { pkg: DecisionPackage; o
                   <h3 className="mb-2 text-[13px] font-semibold">What changes</h3>
                   <table className="w-full text-[13px]">
                     <thead>
-                      <tr className="text-left text-[11px] uppercase tracking-wide text-muted-foreground">
+                      <tr className="text-start text-[11px] uppercase tracking-wide text-muted-foreground">
                         <th className="pb-1.5 font-medium">Measure</th>
-                        <th className="pb-1.5 text-right font-medium">Today&apos;s plan</th>
-                        <th className="pb-1.5 text-right font-medium">With this plan</th>
+                        <th className="pb-1.5 text-end font-medium">Today&apos;s plan</th>
+                        <th className="pb-1.5 text-end font-medium">With this plan</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y">
@@ -133,9 +133,9 @@ export function DecisionPackageView({ pkg, onAdjust }: { pkg: DecisionPackage; o
                         const up = k.after > k.before;
                         return (
                           <tr key={k.id}>
-                            <th scope="row" className="py-2 pr-2 text-left font-normal text-muted-foreground">{k.label}</th>
-                            <td className="num py-2 text-right">{f(k.before)}</td>
-                            <td className={cn("num py-2 text-right font-semibold", k.after === k.before ? "" : up ? "text-success" : "text-danger")}>{f(k.after)}</td>
+                            <th scope="row" className="py-2 pe-2 text-start font-normal text-muted-foreground">{k.label}</th>
+                            <td className="num py-2 text-end">{f(k.before)}</td>
+                            <td className={cn("num py-2 text-end font-semibold", k.after === k.before ? "" : up ? "text-success" : "text-danger")}>{f(k.after)}</td>
                           </tr>
                         );
                       })}
@@ -354,7 +354,7 @@ function FrontierCard({ pkg }: { pkg: DecisionPackage }) {
                 role="radio"
                 aria-checked={active}
                 onClick={() => setChosen(f.name)}
-                className={cn("rounded-xl border p-4 text-left transition-colors", active ? "border-primary bg-primary-soft/60" : "hover:bg-muted/60")}
+                className={cn("rounded-xl border p-4 text-start transition-colors", active ? "border-primary bg-primary-soft/60" : "hover:bg-muted/60")}
               >
                 <div className="mb-3 flex items-center justify-between">
                   <span className="text-sm font-semibold">{f.name}</span>
@@ -509,7 +509,7 @@ function FailureCard({ pkg }: { pkg: DecisionPackage }) {
         <p className="text-sm">{pkg.failure_scenario.text}</p>
         <div className="rounded-lg bg-warning-soft p-3 text-[13px]">
           <div className="text-xs font-medium text-warning">Reversal trigger</div>
-          <Num prov={pkg.failure_scenario.prov} className="whitespace-normal text-left font-medium">
+          <Num prov={pkg.failure_scenario.prov} className="whitespace-normal text-start font-medium">
             {pkg.failure_scenario.trigger}
           </Num>
         </div>

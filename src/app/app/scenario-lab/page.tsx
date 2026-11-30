@@ -179,7 +179,7 @@ export default function ScenarioLabPage() {
                 <ul className="divide-y rounded-xl border">
                   {saved.map((s) => (
                     <li key={s.id} className="flex items-center justify-between gap-2 px-3 py-2.5">
-                      <button className="min-w-0 text-left" onClick={() => setValues(s.values)}>
+                      <button className="min-w-0 text-start" onClick={() => setValues(s.values)}>
                         <span className="block truncate text-[13px] font-medium">{s.name}</span>
                         <span className="num block text-[11px] text-muted-foreground">12m GP {fmtMoney(s.gp)}</span>
                       </button>

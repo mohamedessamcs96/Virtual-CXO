@@ -187,7 +187,7 @@ function TreeRow({ node, depth, onSelect, defaultOpen }: { node: DriverNode; dep
   const v = varianceTone(node);
   return (
     <li role="treeitem" aria-expanded={hasChildren ? open : undefined} aria-selected={false}>
-      <div className="group flex items-center gap-1 rounded-lg pr-2 hover:bg-muted/70" style={{ paddingLeft: depth * 20 }}>
+      <div className="group flex items-center gap-1 rounded-lg pe-2 hover:bg-muted/70" style={{ paddingLeft: depth * 20 }}>
         <button
           type="button"
           onClick={() => setOpen((o) => !o)}
@@ -197,7 +197,7 @@ function TreeRow({ node, depth, onSelect, defaultOpen }: { node: DriverNode; dep
         >
           {open ? <ChevronDown className="size-4" /> : <ChevronRight className="size-4" />}
         </button>
-        <button type="button" onClick={() => onSelect(node)} className="flex min-w-0 flex-1 items-center gap-3 py-2 text-left">
+        <button type="button" onClick={() => onSelect(node)} className="flex min-w-0 flex-1 items-center gap-3 py-2 text-start">
           <span className={cn("h-7 w-1 shrink-0 rounded-full", TONE_BAR[v.tone])} aria-hidden />
           <span className="min-w-0 flex-1">
             <span className={cn("block truncate text-sm", depth === 0 ? "font-semibold" : "font-medium")}>{node.label}</span>
@@ -206,8 +206,8 @@ function TreeRow({ node, depth, onSelect, defaultOpen }: { node: DriverNode; dep
               {node.levers.length ? ` · ${node.levers.length} lever${node.levers.length > 1 ? "s" : ""}` : ""}
             </span>
           </span>
-          <span className="num hidden w-28 text-right text-[13px] text-muted-foreground sm:block">fcst {fmtValue(node.forecast, node.unit)}</span>
-          <span className="num w-24 text-right text-sm font-medium">{fmtValue(node.value, node.unit)}</span>
+          <span className="num hidden w-28 text-end text-[13px] text-muted-foreground sm:block">fcst {fmtValue(node.forecast, node.unit)}</span>
+          <span className="num w-24 text-end text-sm font-medium">{fmtValue(node.value, node.unit)}</span>
           <Badge tone={v.tone} className="num w-16 justify-center">
             {fmtPct(node.variance * 100, { sign: true })}
             <span className="sr-only"> {v.label}</span>

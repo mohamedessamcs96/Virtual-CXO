@@ -61,3 +61,9 @@ Without a database the app shows a setup message instead of failing silently. Lo
 - **Booking emails** are not sent. Bookings are stored and appear in `/app/demo-requests`. Hook up an email provider and a video-link generator.
 - Only the **budget allocation** decision class (channel spend and sales hiring) is modelled. Other questions abstain, as the spec intends.
 - Model parameters are calibrated priors for the demo tenant, not fitted from data.
+
+## Arabic / RTL
+
+The language button (العربية / English) in the site nav, sign-in, onboarding and app header flips the whole UI to Arabic with a right-to-left layout. The choice is stored in a `lang` cookie and applied server-side (`<html lang dir>`).
+
+The UI source stays English. `src/lib/i18n.tsx` swaps text, placeholders and aria labels at runtime from `src/lib/i18n-ar.ts` (`#` carries numbers through). To add or fix a string, edit that dictionary. Text without an entry stays in English. Agent prose written by a live model is not translated yet; scripted board text is covered by the dictionary.

@@ -150,7 +150,7 @@ export default function SettingsPage() {
               <Button variant="secondary" size="sm">Invite</Button>
             </CardHeader>
             <CardContent className="px-0">
-              <table className="w-full text-left text-[13px]">
+              <table className="w-full text-start text-[13px]">
                 <thead>
                   <tr className="border-y bg-muted/40 text-xs text-muted-foreground">
                     <th scope="col" className="px-5 py-2 font-medium">Person</th>
@@ -262,7 +262,7 @@ export default function SettingsPage() {
       </Tabs>
 
       {dirty ? (
-        <div className="fixed inset-x-0 bottom-0 z-30 border-t bg-card/95 backdrop-blur lg:left-60" role="region" aria-label="Unsaved changes">
+        <div className="fixed inset-x-0 bottom-0 z-30 border-t bg-card/95 backdrop-blur lg:start-60" role="region" aria-label="Unsaved changes">
           <div className="mx-auto flex max-w-[1440px] items-center justify-between gap-3 px-4 py-3 sm:px-6 lg:px-8">
             <p className="text-sm">You have unsaved changes. New constraints apply to sessions convened after you save.</p>
             <div className="flex gap-2">

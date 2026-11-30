@@ -150,7 +150,7 @@ function Abstention({ text, needs }: { text: string; needs: string[] }) {
         </div>
         <div className="rounded-xl bg-muted/60 p-4">
           <p className="mb-2 text-[13px] font-semibold">To get a quantified answer, provide:</p>
-          <ol className="list-decimal space-y-1.5 pl-5 text-[13px]">
+          <ol className="list-decimal space-y-1.5 ps-5 text-[13px]">
             {needs.map((n) => (
               <li key={n}>{n}</li>
             ))}

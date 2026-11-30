@@ -51,7 +51,7 @@ function NextActions({ data, done, onDone }: { data: DataHealth; done: Set<strin
   return (
     <Card className="overflow-hidden">
       <div className="grid gap-0 lg:grid-cols-[320px_minmax(0,1fr)]">
-        <div className="space-y-3 border-b bg-primary-soft/40 p-5 lg:border-b-0 lg:border-r">
+        <div className="space-y-3 border-b bg-primary-soft/40 p-5 lg:border-b-0 lg:border-e">
           <h2 className="text-lg font-semibold leading-snug text-primary">Next best actions</h2>
           <p className="text-[13px] leading-relaxed text-muted-foreground">The quickest ways to firm up your board&apos;s answers, ranked by how much confidence each adds.</p>
           <div className="space-y-1.5 pt-1">

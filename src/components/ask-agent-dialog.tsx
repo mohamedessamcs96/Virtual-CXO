@@ -60,7 +60,7 @@ function AskForm({ initialAgent }: { initialAgent: AgentId }) {
                       m.reset();
                     }}
                     className={cn(
-                      "flex items-center gap-2 rounded-lg border px-2 py-1.5 text-left text-[13px] transition-colors",
+                      "flex items-center gap-2 rounded-lg border px-2 py-1.5 text-start text-[13px] transition-colors",
                       selected ? "border-primary bg-primary-soft" : "hover:bg-muted",
                       disabled && "cursor-not-allowed opacity-45",
                     )}
@@ -105,7 +105,7 @@ function AskForm({ initialAgent }: { initialAgent: AgentId }) {
                 <div className="flex items-center gap-2">
                   <AgentAvatar id={m.data.agent} size="sm" />
                   <span className="text-sm font-medium">{AGENTS[m.data.agent].name}</span>
-                  <span className="ml-auto rounded-full bg-card px-2 py-0.5 text-[11px] text-muted-foreground ring-1 ring-border">{m.data.mode === "live" ? m.data.model : "scripted (no API key)"}</span>
+                  <span className="ms-auto rounded-full bg-card px-2 py-0.5 text-[11px] text-muted-foreground ring-1 ring-border">{m.data.mode === "live" ? m.data.model : "scripted (no API key)"}</span>
                 </div>
                 <p className="text-sm leading-relaxed">{m.data.answer}</p>
                 <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground">

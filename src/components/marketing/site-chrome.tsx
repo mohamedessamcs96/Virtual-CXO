@@ -9,6 +9,7 @@ import { BRAND } from "@/lib/brand";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { useTheme } from "@/components/providers";
+import { LanguageToggle } from "@/lib/i18n";
 
 const LINKS = [
   { href: "/#how", label: "How it works" },
@@ -45,6 +46,7 @@ export function SiteNav() {
           ))}
         </nav>
         <div className="hidden items-center gap-2 md:flex">
+          <LanguageToggle />
           <Button variant="ghost" size="icon-sm" aria-label="Toggle colour theme" onClick={() => setTheme(document.documentElement.classList.contains("dark") ? "light" : "dark")}>
             <Sun className="dark:hidden" />
             <Moon className="hidden dark:block" />
@@ -62,6 +64,7 @@ export function SiteNav() {
       </div>
       {open ? (
         <div className="border-t bg-background px-4 pb-4 md:hidden">
+          <LanguageToggle className="mt-2" />
           <nav aria-label="Mobile" className="flex flex-col py-2">
             {LINKS.map((l) => (
               <Link key={l.href} href={l.href} onClick={() => setOpen(false)} className="rounded-md px-2 py-2.5 text-sm">
