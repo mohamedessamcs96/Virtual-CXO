@@ -205,14 +205,15 @@ export function buildPackage(rec: SessionRecord, q: QuantResult, inputs: QuantIn
 // ---------------------------------------------------------------------------
 
 export async function runSession(id: string) {
-  // Claim synchronously so a second trigger (stream connect + after()) can't double-run.
+  // One runner per session across all instances (stream connect and after() can both trigger).
   if (sessions.isRunning(id)) return;
-  sessions.markRunning(id, true);
+  if (!(await sessions.claim(id))) return;
   const rec = await sessions.get(id);
   if (!rec || rec.session.status === "complete" || rec.session.status === "abstained") {
-    sessions.markRunning(id, false);
+    await sessions.release(id);
     return;
   }
+  sessions.markRunning(id, true, rec);
   rec.session.status = "running";
   rec.events = [];
   let seq = 0;
@@ -421,7 +422,9 @@ export async function runSession(id: string) {
     rec.session.status = "error";
     await sessions.save(rec);
   } finally {
+    await sessions.save(rec).catch(() => {});
     sessions.markRunning(id, false);
+    await sessions.release(id).catch(() => {});
   }
 }
 

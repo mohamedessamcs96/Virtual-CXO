@@ -1,20 +1,114 @@
 /**
- * Durable storage for board sessions, packages and demo bookings.
- * JSON files under .data/ (swap for Postgres in production; spec §14). Each session stores
- * its events, program object, seed and package so it can be replayed exactly (§15.4).
+ * Durable storage for companies, board sessions, the ledger and demo bookings.
+ *
+ * Backends:
+ *  - Upstash Redis when UPSTASH_REDIS_REST_URL/TOKEN (or Vercel's KV_REST_API_URL/TOKEN) are set.
+ *    Required on Vercel and any serverless host: the filesystem there is read-only and requests
+ *    land on different instances.
+ *  - JSON files under .data/ for local development.
+ * Each session stores its events, program object, seed and package so it can be replayed (§15.4).
  */
 import { EventEmitter } from "node:events";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { createHash } from "node:crypto";
+import { Redis } from "@upstash/redis";
 import type { BoardSession, DecisionPackage, LedgerEntry, SessionEvent } from "@/lib/types";
 import type { CompanyState } from "@/lib/company";
 import { LEDGER } from "@/lib/mock/data";
 
-/** File-safe key for a tenant (the signed-in email in this version). */
+/** Storage key for a tenant (the signed-in email in this version). */
 export const tenantKey = (tenant: string) => createHash("sha256").update(tenant.toLowerCase()).digest("hex").slice(0, 24);
 
-const DIR = path.join(process.cwd(), ".data");
+export class StorageUnavailableError extends Error {
+  constructor() {
+    super(
+      "This deployment has no database. On Vercel, add Upstash Redis (Storage → Marketplace → Upstash for Redis), connect it to this project, and redeploy.",
+    );
+  }
+}
+
+// ---- backends ------------------------------------------------------------------
+
+interface Backend {
+  get<T>(key: string): Promise<T | null>;
+  set(key: string, value: unknown): Promise<void>;
+  /** Set only if absent; returns true if this caller took the key. */
+  claim(key: string, ttlSeconds: number): Promise<boolean>;
+  release(key: string): Promise<void>;
+}
+
+function redisBackend(): Backend | null {
+  const url = process.env.UPSTASH_REDIS_REST_URL ?? process.env.KV_REST_API_URL;
+  const token = process.env.UPSTASH_REDIS_REST_TOKEN ?? process.env.KV_REST_API_TOKEN;
+  if (!url || !token) return null;
+  const r = new Redis({ url, token });
+  const ns = (k: string) => `mashura:${k}`;
+  return {
+    get: async <T,>(key: string) => ((await r.get<T>(ns(key))) ?? null),
+    set: async (key, value) => {
+      await r.set(ns(key), value);
+    },
+    claim: async (key, ttl) => (await r.set(ns(key), "1", { nx: true, ex: ttl })) === "OK",
+    release: async (key) => {
+      await r.del(ns(key));
+    },
+  };
+}
+
+function fileBackend(): Backend {
+  const DIR = path.join(process.cwd(), ".data");
+  const file = (key: string) => path.join(DIR, `${key.replace(/:/g, "/")}.json`);
+  const locks = new Set<string>();
+  return {
+    async get<T>(key: string) {
+      try {
+        return JSON.parse(await fs.readFile(file(key), "utf8")) as T;
+      } catch {
+        return null;
+      }
+    },
+    async set(key, value) {
+      const f = file(key);
+      try {
+        await fs.mkdir(path.dirname(f), { recursive: true });
+        await fs.writeFile(`${f}.tmp`, JSON.stringify(value));
+        await fs.rename(`${f}.tmp`, f);
+      } catch (e) {
+        const code = (e as NodeJS.ErrnoException).code;
+        if (code === "EROFS" || code === "EACCES" || code === "ENOENT") throw new StorageUnavailableError();
+        throw e;
+      }
+    },
+    async claim(key) {
+      if (locks.has(key)) return false;
+      locks.add(key);
+      return true;
+    },
+    async release(key) {
+      locks.delete(key);
+    },
+  };
+}
+
+type Mem = { backend?: Backend; local: Map<string, SessionRecord>; bus: EventEmitter; running: Set<string> };
+const g = globalThis as unknown as { __mashuraStore?: Mem };
+const mem: Mem = g.__mashuraStore ?? (g.__mashuraStore = { local: new Map(), bus: new EventEmitter(), running: new Set() });
+mem.bus.setMaxListeners(200);
+
+function db(): Backend {
+  if (!mem.backend) {
+    const redis = redisBackend();
+    if (redis) mem.backend = redis;
+    else if (process.env.VERCEL) throw new StorageUnavailableError();
+    else mem.backend = fileBackend();
+  }
+  return mem.backend;
+}
+
+export const storageMode = () => (process.env.UPSTASH_REDIS_REST_URL || process.env.KV_REST_API_URL ? "redis" : process.env.VERCEL ? "missing" : "files");
+
+// ---- sessions --------------------------------------------------------------------
 
 export type SessionRecord = {
   tenant: string;
@@ -26,106 +120,88 @@ export type SessionRecord = {
   overrides: Record<string, number>;
 };
 
-type Mem = { sessions: Map<string, SessionRecord>; bus: EventEmitter; running: Set<string>; loaded: boolean };
-const g = globalThis as unknown as { __vcxoStore?: Mem };
-const mem: Mem = g.__vcxoStore ?? (g.__vcxoStore = { sessions: new Map(), bus: new EventEmitter(), running: new Set(), loaded: false });
-mem.bus.setMaxListeners(200);
-
-async function ensureDir(sub = "") {
-  await fs.mkdir(path.join(DIR, sub), { recursive: true });
-}
-
-async function readJson<T>(file: string, fallback: T): Promise<T> {
-  try {
-    return JSON.parse(await fs.readFile(path.join(DIR, file), "utf8")) as T;
-  } catch {
-    return fallback;
-  }
-}
-
-async function writeJson(file: string, data: unknown) {
-  await ensureDir(path.dirname(file));
-  const tmp = path.join(DIR, `${file}.tmp`);
-  await fs.writeFile(tmp, JSON.stringify(data, null, 1));
-  await fs.rename(tmp, path.join(DIR, file));
-}
-
-async function loadAll() {
-  if (mem.loaded) return;
-  mem.loaded = true;
-  await ensureDir("sessions");
-  for (const f of await fs.readdir(path.join(DIR, "sessions"))) {
-    if (!f.endsWith(".json")) continue;
-    const rec = await readJson<SessionRecord | null>(`sessions/${f}`, null);
-    if (rec) {
-      // A process restart interrupts running sessions; mark them so the UI can offer a re-run.
-      if (rec.session.status === "running" || rec.session.status === "queued") rec.session.status = "error";
-      mem.sessions.set(rec.session.id, rec);
-    }
-  }
-}
+const sKey = (id: string) => `sessions:${id}`;
+const idxKey = (tenant: string) => `session-index:${tenantKey(tenant)}`;
 
 export const sessions = {
   async list(tenant: string) {
-    await loadAll();
-    return [...mem.sessions.values()].filter((r) => r.tenant === tenant).map((r) => r.session).sort((a, b) => b.created_at.localeCompare(a.created_at));
+    const ids = (await db().get<string[]>(idxKey(tenant))) ?? [];
+    const recs = await Promise.all(ids.slice(0, 30).map((id) => sessions.get(id, tenant)));
+    return recs.filter((r): r is SessionRecord => !!r).map((r) => r.session).sort((a, b) => b.created_at.localeCompare(a.created_at));
   },
   /** Pass the tenant to enforce isolation; omit only for internal server use. */
   async get(id: string, tenant?: string) {
-    await loadAll();
-    const rec = mem.sessions.get(id) ?? null;
+    // A session running in this instance is fresher in memory than in storage.
+    const rec = mem.running.has(id) ? (mem.local.get(id) ?? null) : await db().get<SessionRecord>(sKey(id));
     return rec && (tenant === undefined || rec.tenant === tenant) ? rec : null;
   },
   async create(tenant: string, session: BoardSession) {
-    await loadAll();
     const rec: SessionRecord = { tenant, session, events: [], overrides: {} };
-    mem.sessions.set(session.id, rec);
-    await writeJson(`sessions/${session.id}.json`, rec);
+    await db().set(sKey(session.id), rec);
+    const ids = (await db().get<string[]>(idxKey(tenant))) ?? [];
+    await db().set(idxKey(tenant), [session.id, ...ids].slice(0, 100));
     return rec;
   },
   async save(rec: SessionRecord) {
-    mem.sessions.set(rec.session.id, rec);
-    await writeJson(`sessions/${rec.session.id}.json`, rec);
+    mem.local.set(rec.session.id, rec);
+    await db().set(sKey(rec.session.id), rec);
   },
+  /** Append an event: broadcast in this instance and persist so other instances can replay it. */
   emit(id: string, event: SessionEvent) {
-    const rec = mem.sessions.get(id);
-    if (rec) rec.events.push(event);
+    const rec = mem.local.get(id);
+    if (rec) {
+      rec.events.push(event);
+      void db().set(sKey(id), rec).catch(() => {});
+    }
     mem.bus.emit(`s:${id}`, event);
   },
   subscribe(id: string, fn: (e: SessionEvent) => void) {
     mem.bus.on(`s:${id}`, fn);
     return () => mem.bus.off(`s:${id}`, fn);
   },
+  /** Cross-instance lock so exactly one instance runs a session. */
+  claim: (id: string) => db().claim(`lock:${id}`, 900),
+  release: (id: string) => db().release(`lock:${id}`),
   isRunning: (id: string) => mem.running.has(id),
-  markRunning: (id: string, on: boolean) => (on ? mem.running.add(id) : mem.running.delete(id)),
+  markRunning(id: string, on: boolean, rec?: SessionRecord) {
+    if (on) {
+      mem.running.add(id);
+      if (rec) mem.local.set(id, rec);
+    } else {
+      mem.running.delete(id);
+      mem.local.delete(id);
+    }
+  },
 };
 
-// ---- ledger ------------------------------------------------------------------
+// ---- ledger --------------------------------------------------------------------
+const lKey = (tenant: string) => `ledger:${tenantKey(tenant)}`;
 export const ledger = {
   async list(tenant: string): Promise<LedgerEntry[]> {
-    return readJson<LedgerEntry[]>(`ledger/${tenantKey(tenant)}.json`, []);
+    return (await db().get<LedgerEntry[]>(lKey(tenant))) ?? [];
   },
   async add(tenant: string, entry: LedgerEntry) {
     const all = await ledger.list(tenant);
-    const next = [entry, ...all.filter((e) => e.id !== entry.id)];
-    await writeJson(`ledger/${tenantKey(tenant)}.json`, next);
+    await db().set(lKey(tenant), [entry, ...all.filter((e) => e.id !== entry.id)]);
     return entry;
   },
-  /** The product tour's sample company starts with a history of committed decisions. */
+  /** The sample company starts with a history of committed decisions. */
   async seedSample(tenant: string) {
     if ((await ledger.list(tenant)).length) return;
-    await writeJson(`ledger/${tenantKey(tenant)}.json`, LEDGER);
+    await db().set(lKey(tenant), LEDGER);
   },
 };
 
 // ---- company state -------------------------------------------------------------
+const cKey = (tenant: string) => `companies:${tenantKey(tenant)}`;
 export const companies = {
   async get(tenant: string): Promise<CompanyState | null> {
-    return readJson<CompanyState | null>(`companies/${tenantKey(tenant)}.json`, null);
+    return db().get<CompanyState>(cKey(tenant));
   },
   async save(state: CompanyState) {
-    await writeJson(`companies/${tenantKey(state.tenant)}.json`, { ...state, updated_at: new Date().toISOString() });
-    return companies.get(state.tenant);
+    const next = { ...state, updated_at: new Date().toISOString() };
+    await db().set(cKey(state.tenant), next);
+    return next;
   },
 };
 
@@ -148,13 +224,14 @@ export type Booking = {
 
 export const bookings = {
   async list(): Promise<Booking[]> {
-    return readJson<Booking[]>("bookings.json", []);
+    return (await db().get<Booking[]>("bookings")) ?? [];
   },
   async add(b: Booking) {
+    // Slot lock prevents two people taking the same time from different instances.
+    if (!(await db().claim(`slot:${b.slot_utc}`, 60 * 60 * 24 * 30))) return null;
     const all = await bookings.list();
     if (all.some((x) => x.slot_utc === b.slot_utc && x.status === "confirmed")) return null;
-    all.push(b);
-    await writeJson("bookings.json", all);
+    await db().set("bookings", [...all, b]);
     return b;
   },
   async cancel(id: string) {
@@ -162,7 +239,8 @@ export const bookings = {
     const b = all.find((x) => x.id === id);
     if (!b) return null;
     b.status = "cancelled";
-    await writeJson("bookings.json", all);
+    await db().set("bookings", all);
+    await db().release(`slot:${b.slot_utc}`);
     return b;
   },
 };

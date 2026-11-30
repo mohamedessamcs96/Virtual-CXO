@@ -44,6 +44,16 @@ The spec's central rule holds: **agents never produce numbers.**
 
 Without `ANTHROPIC_API_KEY` the app runs **scripted agents** and says so in the UI. The solver, simulation and checker still run for real.
 
+## Deploying to Vercel
+
+Vercel's filesystem is read-only and requests run on different instances, so the app needs a database there:
+
+1. In the Vercel project, open **Storage**, choose **Upstash for Redis** from the Marketplace, create a database and connect it to the project. That adds `KV_REST_API_URL` and `KV_REST_API_TOKEN`; `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` work too.
+2. Add `AUTH_SECRET` (a long random string) and, for live advisors, `ANTHROPIC_API_KEY`.
+3. Redeploy.
+
+Without a database the app shows a setup message instead of failing silently. Locally it stores data in `.data/`.
+
 ## Still to do before real customers
 
 - **Auth** is a signed-cookie placeholder: any email opens the demo tenant, with no password. Replace it with Clerk or Auth0 (spec §14).

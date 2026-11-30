@@ -1,7 +1,7 @@
 import type { NextRequest } from "next/server";
 import * as z from "zod/v4";
 import { createSessionToken, SESSION_COOKIE } from "@/server/auth";
-import { companies, ledger } from "@/server/store";
+import { companies, ledger, StorageUnavailableError } from "@/server/store";
 import { sampleCompany } from "@/lib/company";
 
 // Any address that looks like an email is accepted; no password in the demo.
@@ -16,12 +16,19 @@ export async function POST(req: NextRequest) {
   if (!parsed.success) return Response.json({ error: "invalid", message: "Enter an email address, like name@company.com." }, { status: 400 });
   const email = parsed.data.email.toLowerCase();
   // The product tour opens a ready-made sample company; everyone else starts at onboarding.
-  if (parsed.data.demo && !(await companies.get(email))) {
-    await companies.save(sampleCompany(email));
-    await ledger.seedSample(email);
+  let company;
+  try {
+    if (parsed.data.demo && !(await companies.get(email))) {
+      await companies.save(sampleCompany(email));
+      await ledger.seedSample(email);
+    }
+    company = await companies.get(email);
+  } catch (error) {
+    console.error("[sign-in] storage failed", error);
+    const message = error instanceof StorageUnavailableError ? error.message : "We couldn't reach the database. Try again in a moment.";
+    return Response.json({ error: "storage_unavailable", message }, { status: 503 });
   }
   const token = await createSessionToken({ email, name: email.split("@")[0], role: "owner" });
-  const company = await companies.get(email);
   const res = Response.json({ ok: true, next: company?.status === "confirmed" ? "/app" : "/onboarding" });
   res.headers.append("Set-Cookie", `${SESSION_COOKIE}=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${7 * 86400}${process.env.NODE_ENV === "production" ? "; Secure" : ""}`);
   return res;

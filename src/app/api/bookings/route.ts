@@ -2,6 +2,7 @@ import type { NextRequest } from "next/server";
 import * as z from "zod/v4";
 import { COMPANY_SIZES, DEMO_MINUTES, isBookableSlot, REVENUE_BANDS, ROLES } from "@/lib/booking";
 import { bookings } from "@/server/store";
+import { StorageUnavailableError } from "@/server/store";
 import { readSession } from "@/server/auth";
 
 const BookingInput = z.object({
@@ -18,7 +19,7 @@ const BookingInput = z.object({
 });
 
 /** Availability (public) or the full list (signed-in team only). */
-export async function GET(req: NextRequest) {
+async function getImpl(req: NextRequest) {
   const all = await bookings.list();
   if (req.nextUrl.searchParams.get("view") === "all") {
     const session = await readSession(req.cookies.get("vcxo_session")?.value);
@@ -28,7 +29,7 @@ export async function GET(req: NextRequest) {
   return Response.json({ taken: all.filter((b) => b.status === "confirmed").map((b) => b.slot_utc) });
 }
 
-export async function POST(req: NextRequest) {
+async function postImpl(req: NextRequest) {
   const body = await req.json().catch(() => null);
   const parsed = BookingInput.safeParse(body);
   if (!parsed.success) {
@@ -56,4 +57,24 @@ export async function POST(req: NextRequest) {
   });
   if (!booking) return Response.json({ error: "slot_taken", message: "Someone just booked that time. Pick another slot." }, { status: 409 });
   return Response.json(booking, { status: 201 });
+}
+
+export async function GET(req: NextRequest) {
+  try {
+    return await getImpl(req);
+  } catch (error) {
+    console.error("[bookings] request failed", error);
+    const message = error instanceof StorageUnavailableError ? error.message : "Bookings are temporarily unavailable. Try again shortly.";
+    return Response.json({ error: "storage_unavailable", message }, { status: 503 });
+  }
+}
+
+export async function POST(req: NextRequest) {
+  try {
+    return await postImpl(req);
+  } catch (error) {
+    console.error("[bookings] request failed", error);
+    const message = error instanceof StorageUnavailableError ? error.message : "Bookings are temporarily unavailable. Try again shortly.";
+    return Response.json({ error: "storage_unavailable", message }, { status: 503 });
+  }
 }

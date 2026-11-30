@@ -30,6 +30,18 @@ const parseNum = (s: string): number | null => {
   return Number.isFinite(n) ? n : null;
 };
 
+async function saveError(res: Response): Promise<string[]> {
+  const data = await res.json().catch(() => ({}));
+  if (Array.isArray(data.missing)) return data.missing;
+  if (data.error === "invalid" && Array.isArray(data.issues)) {
+    return data.issues.map((issue: { path?: (string | number)[]; message?: string }) => {
+      const field = issue.path?.join(".");
+      return field ? `${field}: ${issue.message ?? "Invalid value"}` : issue.message ?? "Invalid request";
+    });
+  }
+  return [data.message ?? `Couldn't save (HTTP ${res.status}). Try again.`];
+}
+
 /** Number input that shows thousands separators and stores a plain number. */
 function NumInput({ value, onChange, id, placeholder, invalid, suffix, className, onPaste }: { value: number | null; onChange: (v: number | null) => void; id?: string; placeholder?: string; invalid?: boolean; suffix?: string; className?: string; onPaste?: (e: React.ClipboardEvent<HTMLInputElement>) => void }) {
   const [text, setText] = React.useState(value == null ? "" : value.toLocaleString("en-US"));
@@ -91,8 +103,12 @@ export default function OnboardingPage() {
     if (!c || !loaded.current) return;
     const t = setTimeout(async () => {
       setSaving("saving");
-      const res = await fetch("/api/v1/company", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(c) });
-      setSaving(res.ok ? "saved" : "error");
+      try {
+        const res = await fetch("/api/v1/company", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(c) });
+        setSaving(res.ok ? "saved" : "error");
+      } catch {
+        setSaving("error");
+      }
     }, 600);
     return () => clearTimeout(t);
   }, [c]);
@@ -141,14 +157,17 @@ export default function OnboardingPage() {
 
   const confirm = async () => {
     setConfirming(true);
-    const res = await fetch("/api/v1/company", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...c, confirm: true }) });
-    if (res.ok) {
-      router.push("/app");
-      router.refresh();
-      return;
+    try {
+      const res = await fetch("/api/v1/company", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...c, confirm: true }) });
+      if (res.ok) {
+        router.push("/app");
+        router.refresh();
+        return;
+      }
+      setErrors(await saveError(res));
+    } catch {
+      setErrors(["Couldn't reach the server. Check your connection and try again."]);
     }
-    const d = await res.json().catch(() => ({}));
-    setErrors(d.missing ?? ["Couldn't save. Try again."]);
     setConfirming(false);
   };
 

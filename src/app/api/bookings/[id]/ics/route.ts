@@ -1,10 +1,11 @@
 import type { NextRequest } from "next/server";
 import { bookings } from "@/server/store";
+import { StorageUnavailableError } from "@/server/store";
 
 const stamp = (d: Date) => d.toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, "");
 const esc = (s: string) => s.replace(/[\\;,]/g, (c) => `\\${c}`).replace(/\n/g, "\\n");
 
-export async function GET(_req: NextRequest, ctx: RouteContext<"/api/bookings/[id]/ics">) {
+async function getImpl(_req: NextRequest, ctx: RouteContext<"/api/bookings/[id]/ics">) {
   const { id } = await ctx.params;
   const b = (await bookings.list()).find((x) => x.id === id);
   if (!b) return new Response("Not found", { status: 404 });
@@ -27,4 +28,14 @@ export async function GET(_req: NextRequest, ctx: RouteContext<"/api/bookings/[i
     "END:VCALENDAR",
   ].join("\r\n");
   return new Response(ics, { headers: { "Content-Type": "text/calendar; charset=utf-8", "Content-Disposition": `attachment; filename="mashura-demo.ics"` } });
+}
+
+export async function GET(req: NextRequest, ctx: RouteContext<"/api/bookings/[id]/ics">) {
+  try {
+    return await getImpl(req, ctx);
+  } catch (error) {
+    console.error("[bookings] request failed", error);
+    const message = error instanceof StorageUnavailableError ? error.message : "Bookings are temporarily unavailable. Try again shortly.";
+    return Response.json({ error: "storage_unavailable", message }, { status: 503 });
+  }
 }

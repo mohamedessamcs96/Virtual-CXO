@@ -9,13 +9,16 @@ import { SUBSCRIPTION_MONTHLY } from "@/lib/mock/data";
 import { emptyCompany, missingRequired, type CompanyState } from "@/lib/company";
 import type { AgentId, BoardSession, LedgerEntry } from "@/lib/types";
 import { DOMAIN_AGENTS } from "@/lib/agents";
-import { companies, ledger, sessions } from "@/server/store";
+import { companies, ledger, sessions, storageMode, StorageUnavailableError } from "@/server/store";
 import { readSession, SESSION_COOKIE } from "@/server/auth";
 import { deriveSnapshot } from "@/server/analytics";
 import { rerunWithOverrides, runSession } from "@/server/board/orchestrator";
 import { simulateScenario } from "@/server/quant/scenario";
 import { askAgent } from "@/server/board/ask";
 import { llmEnabled, MODEL } from "@/server/board/llm";
+
+/** Board sessions keep running after the response (after()); give them room on serverless hosts. */
+export const maxDuration = 300;
 
 type Ctx = { params: Promise<{ path: string[] }> };
 const json = (data: unknown, status = 200) => Response.json(data, { status });
@@ -33,10 +36,10 @@ async function confirmedCompany(tenant: string) {
   return c?.status === "confirmed" ? c : null;
 }
 
-export async function GET(req: NextRequest, ctx: Ctx) {
+async function getImpl(req: NextRequest, ctx: Ctx) {
   const { path } = await ctx.params;
   const [res, id] = path;
-  if (res === "status") return json({ llm: llmEnabled() ? "live" : "scripted", model: llmEnabled() ? MODEL : null, solver: "HiGHS (WASM)" });
+  if (res === "status") return json({ llm: llmEnabled() ? "live" : "scripted", model: llmEnabled() ? MODEL : null, solver: "HiGHS (WASM)", storage: storageMode() });
 
   const tenant = await tenantOf(req);
   if (!tenant) return unauthorized();
@@ -96,18 +99,26 @@ async function saveCompany(req: NextRequest, tenant: string) {
   const parsed = CompanyInput.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return json({ error: "invalid", issues: parsed.error.issues.slice(0, 5) }, 400);
   const { confirm, ...data } = parsed.data;
-  const existing = (await companies.get(tenant)) ?? emptyCompany(tenant);
-  const next: CompanyState = { ...existing, ...data, step: data.step ?? existing.step, tenant };
-  if (confirm) {
-    const missing = missingRequired(next);
-    if (missing.length) return json({ error: "incomplete", missing }, 422);
-    next.status = "confirmed";
-    next.confirmed_at = new Date().toISOString();
+  try {
+    const existing = (await companies.get(tenant)) ?? emptyCompany(tenant);
+    const next: CompanyState = { ...existing, ...data, step: data.step ?? existing.step, tenant };
+    if (confirm) {
+      const missing = missingRequired(next);
+      if (missing.length) return json({ error: "incomplete", missing }, 422);
+      next.status = "confirmed";
+      next.confirmed_at = new Date().toISOString();
+    }
+    return json(await companies.save(next));
+  } catch (error) {
+    console.error("[onboarding] company save failed", error);
+    if (error instanceof StorageUnavailableError) {
+      return json({ error: "storage_unavailable", message: error.message }, 503);
+    }
+    return json({ error: "company_save_failed", message: "Company data could not be saved. Check the database connection and retry." }, 503);
   }
-  return json(await companies.save(next));
 }
 
-export async function PUT(req: NextRequest, ctx: Ctx) {
+async function putImpl(req: NextRequest, ctx: Ctx) {
   const { path } = await ctx.params;
   const tenant = await tenantOf(req);
   if (!tenant) return unauthorized();
@@ -115,7 +126,7 @@ export async function PUT(req: NextRequest, ctx: Ctx) {
   return notFound();
 }
 
-export async function POST(req: NextRequest, ctx: Ctx) {
+async function postImpl(req: NextRequest, ctx: Ctx) {
   const { path } = await ctx.params;
   const [res, id, sub] = path;
   const tenant = await tenantOf(req);
@@ -174,3 +185,20 @@ export async function POST(req: NextRequest, ctx: Ctx) {
   }
   return notFound();
 }
+
+/** Storage problems (e.g. no database on a serverless host) become a clear 503, not a bare 500. */
+function guarded(fn: (req: NextRequest, ctx: Ctx) => Promise<Response>) {
+  return async (req: NextRequest, ctx: Ctx) => {
+    try {
+      return await fn(req, ctx);
+    } catch (error) {
+      console.error("[api] request failed", error);
+      if (error instanceof StorageUnavailableError) return json({ error: "storage_unavailable", message: error.message }, 503);
+      return json({ error: "server_error", message: "Something went wrong on our side. Try again." }, 500);
+    }
+  };
+}
+
+export const GET = guarded(getImpl);
+export const PUT = guarded(putImpl);
+export const POST = guarded(postImpl);

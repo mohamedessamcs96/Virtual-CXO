@@ -8,7 +8,8 @@ import { companies } from "@/server/store";
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const session = await readSession((await cookies()).get(SESSION_COOKIE)?.value);
   if (!session) redirect("/sign-in?next=/app");
-  const company = await companies.get(session.email);
+  // If storage is unavailable, onboarding shows the setup message instead of a crash page.
+  const company = await companies.get(session.email).catch(() => null);
   if (company?.status !== "confirmed") redirect("/onboarding");
   return <AppShell companyName={company.profile.name}>{children}</AppShell>;
 }
