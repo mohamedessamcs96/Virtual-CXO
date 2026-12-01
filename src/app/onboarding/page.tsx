@@ -654,7 +654,7 @@ function StepReview({ c }: { c: CompanyState }) {
       ) : (
         <div className="flex items-start gap-3 rounded-md bg-success-soft/60 p-4 text-sm">
           <ShieldCheck className="mt-0.5 size-4 shrink-0 text-success" />
-          <p>Everything the board needs is here. Confirm to open your cockpit; you can update these numbers any time.</p>
+          <p>Everything the board needs is here. Confirm to open your board; you can update these numbers any time.</p>
         </div>
       )}
     </div>

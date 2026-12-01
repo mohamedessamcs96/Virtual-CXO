@@ -30,14 +30,14 @@ import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { PageHeader, Skeleton } from "@/components/ui/misc";
 import { Tooltip } from "@/components/ui/tooltip";
 
-export default function CockpitPage() {
+export default function HomePage() {
   // A KPI card can open its node in the driver tree, so the number leads to its explanation.
   const [nodeId, setNodeId] = React.useState<string | null>(null);
   return (
     <div className="space-y-8">
       <PageHeader
         eyebrow="Your company today"
-        title="Cockpit"
+        title="Home"
         description="Where the company stands against plan, and what the board thinks needs a decision."
         actions={
           <Button variant="secondary" asChild>

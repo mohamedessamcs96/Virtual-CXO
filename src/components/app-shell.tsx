@@ -8,7 +8,7 @@ import {
   CalendarDays,
   LogOut,
   FlaskConical,
-  Gauge,
+  House,
   HeartPulse,
   Lightbulb,
   Menu,
@@ -35,7 +35,7 @@ import { AskAgentDialog } from "./ask-agent-dialog";
 
 /** Eight items for a customer. Actions live inside the Ledger ("In flight"); demo requests are staff-only. */
 const NAV = [
-  { href: "/app", label: "Cockpit", icon: Gauge, hint: "KPIs, driver tree, monthly close" },
+  { href: "/app", label: "Home", icon: House, hint: "Your numbers, risks and what to decide next" },
   { href: "/app/recommendations", label: "Recommendations", icon: Lightbulb, hint: "What the board would do now, ranked" },
   { href: "/app/decision-room", label: "Decision Room", icon: MessagesSquare, hint: "Convene the board on a question" },
   { href: "/app/plan", label: "Plan", icon: Route, hint: "Annual goal, quarters, months, weeks" },
@@ -103,7 +103,7 @@ function ThemeToggle() {
 
 function Brand({ companyName }: { companyName: string }) {
   return (
-    <Link href="/app" className="flex items-center gap-2.5 px-1" aria-label={`${BRAND.name} cockpit`}>
+    <Link href="/app" className="flex items-center gap-2.5 px-1" aria-label={`${BRAND.name} home`}>
       <LogoMark />
       <span className="leading-tight">
         <span className="block font-display text-[17px] font-medium leading-none">{BRAND.name}</span>

@@ -184,7 +184,6 @@ export const AR: Record<string, string> = {
  "Client concentration nearing limit": "تركّز العملاء يقترب من الحد",
  "Client risk": "مخاطر العملاء",
  "Close": "إغلاق",
- "Cockpit": "لوحة القيادة",
  "Code": "برمجي",
  "Code + Chair": "برمجي + الرئيس",
  "Collapse Direct cost of delivery": "طيّ التكلفة المباشرة للتنفيذ",
@@ -298,7 +297,6 @@ export const AR: Record<string, string> = {
  "Every number traced to source": "كل رقم مرتبط بمصدره",
  "Everything in Growth": "كل ما في باقة النمو",
  "Everything in Starter": "كل ما في الباقة الأساسية",
- "Everything the board needs is here. Confirm to open your cockpit; you can update these numbers any time.": "كل ما يحتاجه المجلس موجود هنا. أكّد لفتح لوحة القيادة، ويمكنك تحديث هذه الأرقام في أي وقت.",
  "Excel & CSV intake with mapping assistant": "استيراد Excel وCSV مع مساعد مطابقة الأعمدة",
  "Excludes credit facilities from every plan.": "يستبعد التسهيلات الائتمانية من كل خطة.",
  "Expand Marketing spend / month": "توسيع الإنفاق التسويقي / شهريًا",
@@ -409,7 +407,6 @@ export const AR: Record<string, string> = {
  "Marketing spend / month": "الإنفاق التسويقي / شهريًا",
  "Marketing spend EGP #K a month": "الإنفاق التسويقي # ألف ج.م شهريًا",
  "Marketing spend per month": "الإنفاق التسويقي شهريًا",
- "Mashura cockpit": "لوحة قيادة مشورة",
  "Mashura home": "الصفحة الرئيسية لمشورة",
  "Maximum headcount (optional)": "أقصى عدد للموظفين (اختياري)",
  "Measure": "المقياس",
@@ -1270,7 +1267,6 @@ export const AR: Record<string, string> = {
  "last month EGP #M": "الشهر الماضي # مليون ج.م",
  "last month EGP #K": "الشهر الماضي # ألف ج.م",
  "mo tracked": "شهر متابعة",
- "mo, same measure as the cockpit": "شهر، بنفس مقياس لوحة القيادة",
  "month-end utilization check against the assumption": "فحص الاستخدام في نهاية الشهر مقابل الافتراض",
  "numbers to confirm · # minutes": "أرقام للتأكيد · # دقيقة",
  "offer accepted and start date confirmed": "قُبل العرض وتأكد موعد البدء",
@@ -1473,5 +1469,10 @@ export const AR: Record<string, string> = {
  "Revenue for the month, compared with the plan you entered.": "إيرادات الشهر مقارنةً بالخطة التي أدخلتها.",
  "The share of revenue left after the direct cost of delivering it.": "حصة الإيرادات المتبقية بعد التكلفة المباشرة لتقديمها.",
  "(Revenue − direct cost) ÷ revenue for the month.": "(الإيرادات − التكلفة المباشرة) ÷ إيرادات الشهر.",
- "How do we get cash cover back above target without stalling growth?": "كيف نعيد تغطية النقد فوق المستهدف دون أن يتوقف النمو؟"
+ "How do we get cash cover back above target without stalling growth?": "كيف نعيد تغطية النقد فوق المستهدف دون أن يتوقف النمو؟",
+ "Home": "الرئيسية",
+ "Everything the board needs is here. Confirm to open your board; you can update these numbers any time.": "كل ما يحتاجه المجلس موجود هنا. أكّد لفتح الرئيسية، ويمكنك تحديث هذه الأرقام في أي وقت.",
+ "Mashura Home": "لوحة قيادة مشورة",
+ "mo, same measure as Home": "شهر، بنفس مقياس الرئيسية",
+ "Your numbers, risks and what to decide next": "أرقامك والمخاطر وما تقرره بعد ذلك"
 };
