@@ -8,7 +8,7 @@ import {
   CalendarDays,
   LogOut,
   FlaskConical,
-  House,
+  LayoutDashboard,
   HeartPulse,
   Lightbulb,
   Menu,
@@ -35,7 +35,7 @@ import { AskAgentDialog } from "./ask-agent-dialog";
 
 /** Eight items for a customer. Actions live inside the Ledger ("In flight"); demo requests are staff-only. */
 const NAV = [
-  { href: "/app", label: "Home", icon: House, hint: "Your numbers, risks and what to decide next" },
+  { href: "/app", label: "Dashboard", icon: LayoutDashboard, hint: "Your numbers, risks and what to decide next" },
   { href: "/app/recommendations", label: "Recommendations", icon: Lightbulb, hint: "What the board would do now, ranked" },
   { href: "/app/decision-room", label: "Decision Room", icon: MessagesSquare, hint: "Convene the board on a question" },
   { href: "/app/plan", label: "Plan", icon: Route, hint: "Annual goal, quarters, months, weeks" },
@@ -103,7 +103,7 @@ function ThemeToggle() {
 
 function Brand({ companyName }: { companyName: string }) {
   return (
-    <Link href="/app" className="flex items-center gap-2.5 px-1" aria-label={`${BRAND.name} home`}>
+    <Link href="/app" className="flex items-center gap-2.5 px-1" aria-label={`${BRAND.name} dashboard`}>
       <LogoMark />
       <span className="leading-tight">
         <span className="block font-display text-[17px] font-medium leading-none">{BRAND.name}</span>
@@ -134,7 +134,7 @@ function EngineStatus() {
   if (!data) return null;
   const live = data.llm === "live";
   return (
-    <Tooltip content={live ? `Advisors run on ${data.model}. Every number comes from the solver and simulation.` : "Demo mode: advisor text is pre-written because no ANTHROPIC_API_KEY is set. The solver and simulation are real."}>
+    <Tooltip content={live ? `Advisors run on ${data.model}. Every number comes from the solver and simulation.` : "Demo mode: advisor text is pre-written because no GEMINI_API_KEY is set. The solver and simulation are real."}>
       <span tabIndex={0} className={cn("hidden items-center gap-1.5 rounded-full border px-3 py-1 text-xs md:inline-flex", live ? "text-foreground" : "border-warning/40 bg-warning-soft/50 text-warning")}>
         <span className={cn("size-1.5 rounded-full", live ? "bg-success" : "bg-warning")} aria-hidden />
         {live ? "Live board" : "Demo board"}

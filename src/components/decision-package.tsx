@@ -685,9 +685,9 @@ function RationaleCard({ pkg, dim }: { pkg: DecisionPackage; dim: boolean }) {
           <CardDescription>Written by the Chair. Every number has been checked against the solver output and your data.</CardDescription>
         </div>
         {pkg.llm ? (
-          <Tooltip content={pkg.llm.mode === "live" ? `Agents ran on ${pkg.llm.model}` : pkg.llm.note ?? "Scripted agent text"}>
+          <Tooltip content={pkg.llm.mode === "live" ? `Agents ran on ${pkg.llm.model}${pkg.llm.note ? `. ${pkg.llm.note}` : ""}` : pkg.llm.note ?? "Scripted agent text"}>
             <span tabIndex={0}>
-              <Badge tone={pkg.llm.mode === "live" ? "primary" : "neutral"}>{pkg.llm.mode === "live" ? "Live board" : "Demo board"}</Badge>
+              <Badge tone={pkg.llm.mode === "live" ? "primary" : "neutral"}>{pkg.llm.mode === "live" ? (pkg.llm.note ? "Live board · partial" : "Live board") : "Demo board"}</Badge>
             </span>
           </Tooltip>
         ) : null}

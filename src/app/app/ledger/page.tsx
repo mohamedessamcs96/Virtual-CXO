@@ -232,7 +232,7 @@ function InFlightDetail({ e }: { e: LedgerEntry }) {
             </>
           ) : (
             <>
-              <p className="text-muted-foreground">Close the coming month on Home and this is scored from your books. If you ran a holdout test, you can enter its measured result instead.</p>
+              <p className="text-muted-foreground">Close the coming month on the Dashboard and this is scored from your books. If you ran a holdout test, you can enter its measured result instead.</p>
               <RecordOutcome entry={e} label="Enter a measured result" />
             </>
           )}

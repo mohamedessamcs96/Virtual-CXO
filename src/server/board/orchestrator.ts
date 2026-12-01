@@ -271,11 +271,17 @@ export async function runSession(id: string) {
   const emit: Emit = (type, phase, payload) => sessions.emit(id, { type, session_id: id, phase, seq: ++seq, payload });
   const live = llmEnabled();
   const stats = { calls: 0, input_tokens: 0, output_tokens: 0 };
+  const fallbacks: string[] = [];
+  let lastLlmError = "";
   const call = async <T,>(agent: AgentId, phase: SessionPhase, schema: Parameters<typeof runAgent>[0]["schema"], user: string, scripted: () => T): Promise<{ data: T; ok: boolean; error?: string }> => {
     const r = await runAgent({ agent, system: systemPrompt(agent), user, schema, effort: AGENT_PHASE_EFFORT[phase], scripted, live });
     stats.calls += r.usage ? 1 : 0;
     stats.input_tokens += r.usage?.input_tokens ?? 0;
     stats.output_tokens += r.usage?.output_tokens ?? 0;
+    if (live && !r.ok) {
+      fallbacks.push(agent);
+      lastLlmError = r.error ?? "";
+    }
     return r as { data: T; ok: boolean; error?: string };
   };
 
@@ -473,7 +479,19 @@ export async function runSession(id: string) {
     const arbitration = arb.data as Arbitration;
 
     const inputs: QuantInputs = { options, constraints, widen: [...widen], challenge, arbitration, notes, constraints_added: constraintsAdded, omissions };
-    const llmStats = { mode: live ? ("live" as const) : ("scripted" as const), model: live ? MODEL : undefined, ...stats, note: live ? undefined : "No ANTHROPIC_API_KEY set: agent text is scripted. Every number still comes from the real solver and simulation." };
+    // Live only if at least one advisor actually answered; otherwise say plainly why the text is scripted.
+    const anyLive = live && stats.calls > 0;
+    const fellBack = live && fallbacks.length > 0;
+    const llmStats = {
+      mode: anyLive ? ("live" as const) : ("scripted" as const),
+      model: anyLive ? MODEL : undefined,
+      ...stats,
+      note: !live
+        ? "No GEMINI_API_KEY set: agent text is scripted. Every number still comes from the real solver and simulation."
+        : fellBack
+          ? `${fallbacks.length} advisor ${fallbacks.length === 1 ? "turn" : "turns"} used scripted text because the model was unavailable (${lastLlmError}). Every number still comes from the real solver and simulation.`
+          : undefined,
+    };
     const pkg = buildPackage(rec, q, inputs, assumptions, arbitration.rationale, llmStats, company, snapshot);
     emit("arbitration.result", "arbitration", { agent: "chair", recommended_option_id: pkg.recommended_option_id, tier: pkg.tier, text: groundedToString(pkg.rationale!) });
 

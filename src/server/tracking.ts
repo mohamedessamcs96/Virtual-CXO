@@ -140,5 +140,5 @@ export function closeQuestions(company: CompanyState, entries: LedgerEntry[], al
     ? { id: "reps_started", question: "Did the new hires start on time?", options: ["Yes", "Late", "Didn't happen"] }
     : { id: "unusual", question: "Did anything unusual hit this month?", options: ["No", "A big client won or lost", "A one-off cost", "Something else"] };
   const scoring = active[0]?.title;
-  return { watch, derived, judgement, buys: scoring ? `This scores "${scoring}" against its prediction and tightens next quarter's forecast.` : "This keeps Home current and tightens next quarter's forecast." };
+  return { watch, derived, judgement, buys: scoring ? `This scores "${scoring}" against its prediction and tightens next quarter's forecast.` : "This keeps the Dashboard current and tightens next quarter's forecast." };
 }

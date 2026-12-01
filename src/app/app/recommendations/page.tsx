@@ -33,7 +33,7 @@ export default function RecommendationsPage() {
       {isLoading ? (
         <Skeleton className="h-64 rounded-xl" />
       ) : items.length === 0 ? (
-        <EmptyState icon={<Lightbulb />} title="Nothing to recommend right now" description="The board raises items here as your numbers change. Close each month on Home to keep it current." />
+        <EmptyState icon={<Lightbulb />} title="Nothing to recommend right now" description="The board raises items here as your numbers change. Close each month on the Dashboard to keep it current." />
       ) : (
         GROUPS.map((g) => {
           const list = items.filter((i) => i.horizon === g.id);

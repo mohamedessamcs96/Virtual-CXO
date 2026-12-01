@@ -4,7 +4,7 @@ A B2B web app that gives an SME CEO a standing board of AI executives, backed by
 
 ```bash
 npm install
-cp .env.example .env.local     # add ANTHROPIC_API_KEY for live agents
+cp .env.example .env.local     # add GEMINI_API_KEY for live advisors
 npm run dev                    # http://localhost:3000
 ```
 
@@ -42,14 +42,14 @@ The spec's central rule holds: **agents never produce numbers.**
 - **Groundedness checker** (`board/groundedness.ts`). Deterministic. Every numeral in agent prose must resolve to a KPI, a solver output, a simulation percentile or an assumption. Otherwise the sentence is removed. Resolved numerals carry provenance into the UI.
 - **Storage** (`store.ts`). JSON files under `.data/` for sessions (events, program object, package, overrides), the ledger and bookings. Swap for Postgres in production.
 
-Without `ANTHROPIC_API_KEY` the app runs **scripted agents** and says so in the UI. The solver, simulation and checker still run for real.
+Without `GEMINI_API_KEY` (or `ANTHROPIC_API_KEY` as a fallback) the app runs **scripted agents** and says so in the UI. The solver, simulation and checker still run for real.
 
 ## Deploying to Vercel
 
 Vercel's filesystem is read-only and requests run on different instances, so the app needs a database there:
 
 1. In the Vercel project, open **Storage**, choose **Upstash for Redis** from the Marketplace, create a database and connect it to the project. That adds `KV_REST_API_URL` and `KV_REST_API_TOKEN`; `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` work too.
-2. Add `AUTH_SECRET` (a long random string) and, for live advisors, `ANTHROPIC_API_KEY`.
+2. Add `AUTH_SECRET` (a long random string) and, for live advisors, `GEMINI_API_KEY` and `GEMINI_MODEL`.
 3. Redeploy.
 
 Without a database the app shows a setup message instead of failing silently. Locally it stores data in `.data/`.
