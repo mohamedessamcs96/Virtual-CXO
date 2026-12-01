@@ -1,0 +1,295 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { ArrowDown, ArrowRight } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
+import { llmEnabled, MODEL, scriptedReason } from "@/server/board/llm";
+import { DRAWS, SEED } from "@/server/quant/quantify";
+
+export const metadata: Metadata = {
+  title: "The model",
+  description: "How Mashura works: language models write the argument, optimisation and simulation produce every number.",
+};
+
+// Reads the live provider switch, so render per request.
+export const dynamic = "force-dynamic";
+
+type Kind = "llm" | "math" | "data";
+
+const KIND: Record<Kind, { label: string; dot: string; box: string }> = {
+  llm: { label: "Language model", dot: "bg-brass", box: "border-brass/50 bg-brass/10" },
+  math: { label: "Optimisation and simulation", dot: "bg-primary", box: "border-primary/40 bg-primary-soft" },
+  data: { label: "Your data and records", dot: "bg-muted-foreground", box: "border-border bg-background" },
+};
+
+/** A board session, in order. Each step says who does it. */
+const FLOW: { kind: Kind; step: string; title: string; text: string }[] = [
+  { kind: "data", step: "Input", title: "Your numbers", text: "Monthly revenue, costs, cash, channel spend, team and pipeline, from onboarding and each monthly close." },
+  { kind: "math", step: "Metric layer", title: "Snapshot and forecast", text: "KPIs, driver tree, linear-trend forecast with residual intervals, and the monitoring rules that raise alerts." },
+  { kind: "llm", step: "Convene", title: "Chair frames the question", text: "Classifies the decision, seats the right advisors and names any inputs that are missing." },
+  { kind: "llm", step: "Proposals", title: "Advisors propose in parallel", text: "Finance, marketing, sales, people. Each proposes options using only the levers it owns." },
+  { kind: "math", step: "Quantification", title: "Solver and simulation", text: `Options are compiled into a mixed-integer program and solved with HiGHS, then stress-tested with ${DRAWS.toLocaleString()} paired Monte Carlo draws.` },
+  { kind: "llm", step: "Debate", title: "Machine-readable objections", text: "An objection must be a constraint, a disputed estimate or a missing option. Each one is applied and the numbers are re-run." },
+  { kind: "llm", step: "Challenge", title: "Challenger attacks the leader", text: "Required in every session. Finds the weakest assumption, the downside case and what would change the answer." },
+  { kind: "math", step: "Ranking", title: "The solver's ranking is final", text: "Options are ordered by expected operating profit within every constraint. The language models cannot reorder them." },
+  { kind: "llm", step: "Arbitration", title: "Chair explains the decision", text: "Writes the rationale for the CEO, copying numbers only from the solver's table." },
+  { kind: "math", step: "Check", title: "Groundedness checker", text: "Every numeral in the prose is matched to a computed fact. A sentence with an unmatched number is deleted." },
+  { kind: "data", step: "Output", title: "Decision package and ledger", text: "Recommendation, ranges, watch metrics and steps. Approved decisions are tracked and scored against your books." },
+];
+
+const AGENTS: [string, string, string][] = [
+  ["Chair", "Frames the question, seats advisors, writes the final explanation", "Convene, arbitration"],
+  ["CFO", "Cash, margins, cost levers", "Proposals, debate"],
+  ["CMO", "Channel spend: Meta, Google, outbound", "Proposals, debate"],
+  ["CSO", "Sales hiring and pipeline", "Proposals, debate"],
+  ["CHRO", "Hiring cost, ramp and reversibility", "Proposals, debate"],
+  ["Challenger", "Attacks the leading option", "Challenge"],
+  ["Quant", "Not a language model: the solver and simulation below", "Quantification"],
+];
+
+const ALGORITHMS: { name: string; where: string; what: string; math?: string }[] = [
+  {
+    name: "Response model",
+    where: "Every forecast of an option's effect",
+    what: "Each channel has diminishing returns (Hill saturation) and carry-over from past spend (adstock). New hires produce on a ramp, capped by how many leads the team can absorb.",
+    math: "a_t = x_t + λ·a_{t−1}     y = M · a^α / (k^α + a^α)",
+  },
+  {
+    name: "Mixed-integer program (HiGHS)",
+    where: "Board sessions: the optimal option",
+    what: "Chooses monthly spend per channel and a whole number of hires to maximise operating profit. The saturation curve is linearised into 10 segments with decreasing slopes, so no extra binaries are needed.",
+    math: "max Σ profit_t   s.t.  cash_t ≥ floor ∀t,  outbound ≤ capacity,  hires ∈ ℤ⁺",
+  },
+  {
+    name: "Shadow prices",
+    where: "Which constraint is costing you",
+    what: "After the integer solve, the hires are fixed and the problem is re-solved as a linear program. Its duals price one more unit of cash floor or outbound capacity.",
+  },
+  {
+    name: "Paired Monte Carlo",
+    where: "Ranges, probability of beating today's plan",
+    what: `${DRAWS.toLocaleString()} draws over response-curve, ramp and capacity priors (seed ${SEED}). Every option sees the same draws, so comparisons are fair. Same inputs and seed always give the same result.`,
+    math: "P(option beats baseline) = share of draws where profit_option > profit_baseline",
+  },
+  {
+    name: "Sensitivity and frontier",
+    where: "What the answer depends on",
+    what: "A tornado swing on each disputed parameter, and a trade-off frontier between revenue growth and profit.",
+  },
+  {
+    name: "Portfolio optimiser",
+    where: "The standing plan",
+    what: "A second HiGHS model picks which initiatives start in which quarter under a spend cap, a cash floor, a limit on concurrent starts, lead times, prerequisites and mutually exclusive choices.",
+    math: "start_{i,q} ∈ {0,1}   Σ_q start_{i,q} ≤ 1   start_j ≤ Σ_{q'<q} start_{i,q'} (prerequisite)",
+  },
+  {
+    name: "Scenario Lab",
+    where: "Interactive what-ifs",
+    what: "The same response model and Monte Carlo on 2,000 draws, fast enough to move sliders. Presets (protect cash, balanced, push growth) come from the solver.",
+  },
+  {
+    name: "Forecasts and monitoring",
+    where: "Dashboard alerts",
+    what: "Linear trend with residual-based intervals. Rules fire when a month lands outside its interval, revenue falls behind plan, one client grows too large, or utilisation drops.",
+  },
+  {
+    name: "Groundedness checker",
+    where: "Every sentence the advisors write",
+    what: "Extracts each number, resolves it against the fact registry (snapshot, solver output, simulation percentiles, assumptions) within rounding tolerance, and tags its source for the \"show source\" links.",
+  },
+  {
+    name: "Scoring and attribution",
+    where: "Decision ledger",
+    what: "Before-and-after from your monthly closes, annualised, and split across decisions that overlap in time. The gap between predicted and realised recalibrates the priors.",
+  },
+];
+
+function Eyebrow({ children }: { children: React.ReactNode }) {
+  return <p className="text-xs font-semibold uppercase tracking-[0.14em] text-muted-foreground">{children}</p>;
+}
+
+function Legend() {
+  return (
+    <div className="flex flex-wrap gap-x-5 gap-y-2 text-sm">
+      {(Object.keys(KIND) as Kind[]).map((k) => (
+        <span key={k} className="inline-flex items-center gap-2">
+          <span className={cn("size-2.5 rounded-full", KIND[k].dot)} />
+          {KIND[k].label}
+        </span>
+      ))}
+    </div>
+  );
+}
+
+export default function ModelPage() {
+  const live = llmEnabled();
+  const reason = scriptedReason();
+
+  return (
+    <>
+      {/* Header */}
+      <section className="border-b">
+        <div className="mx-auto max-w-6xl space-y-6 px-4 py-16 sm:px-6 sm:py-20">
+          <Eyebrow>The model</Eyebrow>
+          <h1 className="max-w-3xl font-display text-4xl leading-tight tracking-[-0.01em] sm:text-5xl">Language models write the argument. Optimisation produces every number.</h1>
+          <p className="max-w-2xl text-lg text-muted-foreground">
+            Mashura has two layers. The advisors are language models that frame, propose, object and explain. The numbers come from a solver and a simulation that give the same answer for the same inputs, every time.
+          </p>
+          <div className="inline-flex flex-wrap items-center gap-2 rounded-md border bg-card px-3 py-2 text-sm">
+            <span className={cn("size-2 rounded-full", live ? "bg-primary" : "bg-muted-foreground")} />
+            {live ? (
+              <span>
+                Right now: advisors run live on <span className="font-medium">{MODEL}</span>.
+              </span>
+            ) : (
+              <span>{`Right now: advisor text is pre-written because ${reason}. The solver and simulation run for real.`}</span>
+            )}
+          </div>
+        </div>
+      </section>
+
+      {/* Flow */}
+      <section className="border-b bg-card">
+        <div className="mx-auto max-w-6xl space-y-8 px-4 py-16 sm:px-6">
+          <div className="flex flex-col justify-between gap-4 md:flex-row md:items-end">
+            <div className="space-y-3">
+              <Eyebrow>Architecture</Eyebrow>
+              <h2 className="font-display text-3xl tracking-[-0.01em]">One board session, step by step</h2>
+            </div>
+            <Legend />
+          </div>
+          <ol className="grid gap-3 md:grid-cols-2 lg:grid-cols-3">
+            {FLOW.map((f, i) => (
+              <li key={f.step} className={cn("relative flex flex-col gap-2 rounded-md border p-4", KIND[f.kind].box)}>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-semibold uppercase tracking-[0.12em] text-muted-foreground">
+                    <span dir="ltr">{String(i + 1).padStart(2, "0")}</span> · <span>{f.step}</span>
+                  </span>
+                  <span className={cn("size-2.5 shrink-0 rounded-full", KIND[f.kind].dot)} aria-label={KIND[f.kind].label} />
+                </div>
+                <p className="font-medium">{f.title}</p>
+                <p className="text-sm text-muted-foreground">{f.text}</p>
+                {i < FLOW.length - 1 ? (
+                  <ArrowDown className="absolute -bottom-3 start-1/2 z-10 size-4 -translate-x-1/2 rounded-full bg-card text-muted-foreground md:hidden rtl:translate-x-1/2" aria-hidden />
+                ) : null}
+              </li>
+            ))}
+          </ol>
+          <p className="max-w-3xl text-sm text-muted-foreground">
+            After approval, the loop continues: each monthly close updates the snapshot, scores decisions that have been live long enough, checks their watch metrics, and feeds the gap between predicted and realised back into the priors.
+          </p>
+        </div>
+      </section>
+
+      {/* LLM layer */}
+      <section className="border-b">
+        <div className="mx-auto grid max-w-6xl gap-10 px-4 py-16 sm:px-6 lg:grid-cols-[1fr_1.4fr]">
+          <div className="space-y-4">
+            <Eyebrow>Layer 1 · Language model</Eyebrow>
+            <h2 className="font-display text-3xl tracking-[-0.01em]">The advisors</h2>
+            <p className="text-muted-foreground">Each advisor is the same runtime with a different role prompt, set of levers and output schema. They are fenced in on purpose.</p>
+            <ul className="space-y-3 text-sm">
+              {[
+                ["Provider", "Google Gemini (gemini-3.6-flash), with Anthropic Claude as an optional fallback. Set by environment variables."],
+                ["Structured output", "Every call must return JSON that matches the advisor's schema. Anything else is rejected."],
+                ["One call per phase", "Advisors in the same phase run in parallel. Thinking effort is low for proposals and debate, medium for challenge and arbitration."],
+                ["Failure handling", "A failed call is retried once with back-off. If it fails again the advisor is dropped, the session continues, and the omission is recorded on the package."],
+                ["Off switch", "NO_BACKEND=1 turns the model off completely. Advisors use pre-written text and everything numeric still runs."],
+              ].map(([k, v]) => (
+                <li key={k} className="grid grid-cols-[8.5rem_1fr] gap-3 border-t pt-3">
+                  <span className="font-medium">{k}</span>
+                  <span className="text-muted-foreground">{v}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+          <div className="overflow-x-auto rounded-md border">
+            <table className="w-full text-sm">
+              <thead className="bg-muted/50 text-start text-xs uppercase tracking-[0.1em] text-muted-foreground">
+                <tr>
+                  <th className="px-4 py-3 text-start font-semibold">Seat</th>
+                  <th className="px-4 py-3 text-start font-semibold">Owns</th>
+                  <th className="px-4 py-3 text-start font-semibold">Speaks in</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y">
+                {AGENTS.map(([seat, owns, phase]) => (
+                  <tr key={seat}>
+                    <td className="px-4 py-3 font-medium">
+                      <span className="inline-flex items-center gap-2">
+                        <span className={cn("size-2 rounded-full", seat === "Quant" ? "bg-primary" : "bg-brass")} />
+                        {seat}
+                      </span>
+                    </td>
+                    <td className="px-4 py-3 text-muted-foreground">{owns}</td>
+                    <td className="whitespace-nowrap px-4 py-3 text-muted-foreground">{phase}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <p className="border-t px-4 py-3 text-xs text-muted-foreground">What the advisors may not do: compute an outcome, change the ranking, or state a number the checker cannot trace.</p>
+          </div>
+        </div>
+      </section>
+
+      {/* Optimisation layer */}
+      <section className="border-b bg-card">
+        <div className="mx-auto max-w-6xl space-y-8 px-4 py-16 sm:px-6">
+          <div className="max-w-2xl space-y-3">
+            <Eyebrow>Layer 2 · Optimisation and simulation</Eyebrow>
+            <h2 className="font-display text-3xl tracking-[-0.01em]">The engine room</h2>
+            <p className="text-muted-foreground">Deterministic code, run on the server. Money is held in thousands of EGP inside the solver for numerical stability.</p>
+          </div>
+          <div className="grid gap-px overflow-hidden rounded-md border bg-border md:grid-cols-2">
+            {ALGORITHMS.map((a) => (
+              <div key={a.name} className="space-y-2 bg-background p-6">
+                <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+                  <p className="font-display text-xl">{a.name}</p>
+                  <p className="text-xs text-muted-foreground">{a.where}</p>
+                </div>
+                <p className="text-sm text-muted-foreground">{a.what}</p>
+                {a.math ? (
+                  <pre dir="ltr" className="whitespace-pre-wrap break-words rounded bg-muted/60 px-3 py-2 font-mono text-xs leading-relaxed">
+                    {a.math}
+                  </pre>
+                ) : null}
+              </div>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      {/* Guarantees */}
+      <section>
+        <div className="mx-auto max-w-6xl space-y-8 px-4 py-16 sm:px-6">
+          <div className="max-w-2xl space-y-3">
+            <Eyebrow>What this buys you</Eyebrow>
+            <h2 className="font-display text-3xl tracking-[-0.01em]">Answers you can audit</h2>
+          </div>
+          <div className="grid gap-6 md:grid-cols-3">
+            {[
+              ["Reproducible", `Same inputs and seed give the same numbers. Every package records the solver, seed, draws and runtime.`],
+              ["Traceable", "Every figure in the explanation links to where it came from: your data, the solver or the simulation."],
+              ["Scored", "Approved decisions are measured against your monthly closes. The model is judged on what actually happened."],
+            ].map(([k, v]) => (
+              <div key={k} className="space-y-2 border-t pt-4">
+                <p className="font-medium">{k}</p>
+                <p className="text-sm text-muted-foreground">{v}</p>
+              </div>
+            ))}
+          </div>
+          <div className="flex flex-wrap gap-3">
+            <Button asChild>
+              <Link href="/sign-in">
+                Try the sample company <ArrowRight className="rtl:rotate-180" />
+              </Link>
+            </Button>
+            <Button asChild variant="secondary">
+              <Link href="/book-demo">Book a demo</Link>
+            </Button>
+          </div>
+        </div>
+      </section>
+    </>
+  );
+}

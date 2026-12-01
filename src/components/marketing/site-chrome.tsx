@@ -14,6 +14,7 @@ import { LanguageToggle } from "@/lib/i18n";
 const LINKS = [
   { href: "/#how", label: "How it works" },
   { href: "/#engine", label: "The engine" },
+  { href: "/model", label: "The model" },
   { href: "/#trust", label: "Trust" },
   { href: "/pricing", label: "Pricing" },
 ];
