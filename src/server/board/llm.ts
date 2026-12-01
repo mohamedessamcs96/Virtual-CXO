@@ -13,7 +13,25 @@ import * as z from "zod/v4";
 
 type Provider = "gemini" | "anthropic" | null;
 
+/**
+ * NO_BACKEND=<any value> switches the AI backend off entirely: no model calls, advisor text is
+ * scripted, everything else (solver, simulation, storage) runs as normal. Remove it (or set it to
+ * "", "0" or "false") to use the backend again.
+ */
+export function backendDisabled() {
+  const v = (process.env.NO_BACKEND ?? "").trim().toLowerCase();
+  return v !== "" && v !== "0" && v !== "false";
+}
+
+/** Why advisor text is scripted, for the UI. Null when the backend is live. */
+export function scriptedReason(): string | null {
+  if (backendDisabled()) return "NO_BACKEND is set";
+  if (!provider()) return "no GEMINI_API_KEY is set";
+  return null;
+}
+
 function provider(): Provider {
+  if (backendDisabled()) return null;
   if (process.env.GEMINI_API_KEY) return "gemini";
   if (process.env.ANTHROPIC_API_KEY || process.env.ANTHROPIC_AUTH_TOKEN) return "anthropic";
   return null;

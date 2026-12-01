@@ -20,7 +20,7 @@ import { closeQuestions, deriveLedger, dueClose } from "@/server/tracking";
 import { buildRecommendations } from "@/server/recommendations";
 import { scenarioPresets } from "@/server/quant/scenario";
 import { askAgent } from "@/server/board/ask";
-import { llmEnabled, MODEL } from "@/server/board/llm";
+import { llmEnabled, MODEL, scriptedReason } from "@/server/board/llm";
 
 /** Board sessions keep running after the response (after()); give them room on serverless hosts. */
 export const maxDuration = 300;
@@ -44,7 +44,7 @@ async function confirmedCompany(tenant: string) {
 async function getImpl(req: NextRequest, ctx: Ctx) {
   const { path } = await ctx.params;
   const [res, id] = path;
-  if (res === "status") return json({ llm: llmEnabled() ? "live" : "scripted", model: llmEnabled() ? MODEL : null, solver: "HiGHS (WASM)", storage: storageMode(), redis_env: redisEnvNames() });
+  if (res === "status") return json({ llm: llmEnabled() ? "live" : "scripted", model: llmEnabled() ? MODEL : null, scripted_reason: scriptedReason(), solver: "HiGHS (WASM)", storage: storageMode(), redis_env: redisEnvNames() });
 
   const tenant = await tenantOf(req);
   if (!tenant) return unauthorized();

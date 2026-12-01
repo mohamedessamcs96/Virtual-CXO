@@ -14,7 +14,7 @@ import { AGENT_PHASE_EFFORT, runAgent } from "./runtime";
 import { assumptionFacts, briefingDigest, focusFor, metricFacts, structuralFacts } from "./briefing";
 import { checkGroundedness, groundedToString, type Fact } from "./groundedness";
 import { ArbitrationSchema, ChallengeSchema, DebateSchema, FrameSchema, OWNERSHIP, ProposalSchema, SCRIPTED, systemPrompt, type Arbitration, type Challenge } from "./agents";
-import { llmEnabled, MODEL } from "./llm";
+import { llmEnabled, MODEL, scriptedReason } from "./llm";
 import { sleep } from "@/lib/utils";
 
 type Emit = (type: SessionEventType, phase: SessionPhase, payload: Record<string, unknown>) => void;
@@ -487,7 +487,7 @@ export async function runSession(id: string) {
       model: anyLive ? MODEL : undefined,
       ...stats,
       note: !live
-        ? "No GEMINI_API_KEY set: agent text is scripted. Every number still comes from the real solver and simulation."
+        ? `Agent text is scripted because ${scriptedReason()}. Every number still comes from the real solver and simulation.`
         : fellBack
           ? `${fallbacks.length} advisor ${fallbacks.length === 1 ? "turn" : "turns"} used scripted text because the model was unavailable (${lastLlmError}). Every number still comes from the real solver and simulation.`
           : undefined,

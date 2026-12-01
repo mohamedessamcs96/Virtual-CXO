@@ -130,11 +130,11 @@ function SidebarFooter() {
 }
 
 function EngineStatus() {
-  const { data } = useQuery({ queryKey: ["status"], queryFn: async () => (await (await fetch("/api/v1/status")).json()) as { llm: "live" | "scripted"; model: string | null } });
+  const { data } = useQuery({ queryKey: ["status"], queryFn: async () => (await (await fetch("/api/v1/status")).json()) as { llm: "live" | "scripted"; model: string | null; scripted_reason?: string | null } });
   if (!data) return null;
   const live = data.llm === "live";
   return (
-    <Tooltip content={live ? `Advisors run on ${data.model}. Every number comes from the solver and simulation.` : "Demo mode: advisor text is pre-written because no GEMINI_API_KEY is set. The solver and simulation are real."}>
+    <Tooltip content={live ? `Advisors run on ${data.model}. Every number comes from the solver and simulation.` : `Demo mode: advisor text is pre-written because ${data.scripted_reason ?? "no GEMINI_API_KEY is set"}. The solver and simulation are real.`}>
       <span tabIndex={0} className={cn("hidden items-center gap-1.5 rounded-full border px-3 py-1 text-xs md:inline-flex", live ? "text-foreground" : "border-warning/40 bg-warning-soft/50 text-warning")}>
         <span className={cn("size-1.5 rounded-full", live ? "bg-success" : "bg-warning")} aria-hidden />
         {live ? "Live board" : "Demo board"}
