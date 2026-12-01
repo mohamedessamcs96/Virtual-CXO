@@ -2,26 +2,23 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import {
   ArrowRight,
-  Bell,
   ChevronDown,
   ChevronRight,
   FlaskConical,
-  LoaderCircle,
   MessagesSquare,
   TriangleExclamationPoint,
-  User,
 } from "lucide-react";
-import { AGENTS, CLASS_LABEL } from "@/lib/agents";
-import { useAlerts, useCreateSession, useDriverTree, useKpis, useLevers } from "@/lib/api";
-import type { DriverNode, KpiTile, QueueItem } from "@/lib/types";
+import { AGENTS } from "@/lib/agents";
+import { useDriverTree, useKpis, useLevers, useRecommendations } from "@/lib/api";
+import { MonthlyCloseCard } from "@/components/monthly-close";
+import { RecommendationCard } from "@/components/recommendation-card";
+import type { DriverNode, KpiTile } from "@/lib/types";
 import { cn, fmtPct, fmtValue } from "@/lib/utils";
 import { AgentAvatar } from "@/components/agent-avatar";
 import { HistoryChart, Sparkline } from "@/components/charts/charts";
 import { EstimateText, Num } from "@/components/num";
-import { TierBadge } from "@/components/tier-badge";
 import { useAsk } from "@/components/providers";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -45,10 +42,11 @@ export default function CockpitPage() {
           </Button>
         }
       />
+      <MonthlyCloseCard />
       <KpiBand />
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1fr)_380px]">
         <DriverTreeCard />
-        <DecisionQueue />
+        <TopRecommendations />
       </div>
     </div>
   );
@@ -291,24 +289,24 @@ function Stat({ label, value, sub, tone }: { label: string; value: string; sub?:
 // Decision queue (right rail)
 // ---------------------------------------------------------------------------
 
-function DecisionQueue() {
-  const { data, isLoading } = useAlerts();
+/** The board's top three, ranked by value at stake. The full list is its own tab. */
+function TopRecommendations() {
+  const { data, isLoading } = useRecommendations();
+  const top = (data?.items ?? []).filter((r) => r.kind !== "abstention").slice(0, 3);
   return (
     <Card className="self-start xl:sticky xl:top-20">
       <CardHeader>
         <div>
-          <CardTitle>Decision queue</CardTitle>
-          <CardDescription>Your questions and decisions the system raised from monitoring rules.</CardDescription>
+          <CardTitle>What the board recommends</CardTitle>
+          <CardDescription>Top three by value at stake, raised from your numbers without being asked.</CardDescription>
         </div>
         {data ? <Badge tone="primary">{data.items.length} open</Badge> : null}
       </CardHeader>
       <CardContent className="space-y-2.5">
-        {isLoading || !data
-          ? Array.from({ length: 4 }).map((_, i) => <Skeleton key={i} className="h-28 rounded-xl" />)
-          : data.items.map((q) => <QueueCard key={q.id} q={q} />)}
+        {isLoading ? Array.from({ length: 3 }).map((_, i) => <Skeleton key={i} className="h-28 rounded-xl" />) : top.map((r) => <RecommendationCard key={r.key} r={r} compact />)}
         <Button variant="ghost" className="w-full" asChild>
-          <Link href="/app/decision-room">
-            Ask the board something new <ArrowRight />
+          <Link href="/app/recommendations">
+            See all recommendations <ArrowRight />
           </Link>
         </Button>
       </CardContent>
@@ -316,36 +314,3 @@ function DecisionQueue() {
   );
 }
 
-function QueueCard({ q }: { q: QueueItem }) {
-  const router = useRouter();
-  const create = useCreateSession();
-  const convene = () => {
-    create.mutate(
-      { question: q.title, horizon_months: 12, depth: "standard", participants: ["cfo", "cmo", "cso", "chro"] },
-      { onSuccess: (s) => router.push(`/app/decision-room/${s.id}`) },
-    );
-  };
-  return (
-    <article className="rounded-xl border p-3.5 transition-colors hover:border-primary/40">
-      <div className="mb-2 flex items-center justify-between gap-2">
-        <span className="flex items-center gap-1.5 text-[11px] font-medium text-muted-foreground">
-          {q.source === "system" ? <Bell className="size-3.5" aria-hidden /> : <User className="size-3.5" aria-hidden />}
-          {q.source === "system" ? "System raised" : "You asked"} · {CLASS_LABEL[q.decision_class]}
-        </span>
-        <TierBadge tier={q.tier} />
-      </div>
-      <h3 className="text-sm font-semibold leading-snug">{q.title}</h3>
-      {q.trigger ? <p className="mt-1 text-xs text-muted-foreground">{q.trigger}</p> : null}
-      <div className="mt-3 flex items-end justify-between gap-2">
-        <div className="text-xs">
-          <div className="text-muted-foreground">Value at stake, 12m</div>
-          <EstimateText e={q.value_at_stake} className="text-sm font-semibold" />
-        </div>
-        <Button size="sm" variant={q.source === "ceo" ? "primary" : "secondary"} onClick={convene} disabled={create.isPending}>
-          {create.isPending ? <LoaderCircle className="animate-spin" /> : null}
-          Convene board
-        </Button>
-      </div>
-    </article>
-  );
-}

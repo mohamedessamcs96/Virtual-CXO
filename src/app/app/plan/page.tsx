@@ -2,9 +2,9 @@
 
 import * as React from "react";
 import { useRouter } from "next/navigation";
-import { CircleCheck, History, Layers, Lock, LockOpen, LoaderCircle, RefreshCw, Route, TriangleExclamationPoint } from "lucide-react";
-import { usePlan, usePlanAction } from "@/lib/api";
-import type { PlanInitiative, StandingPlan } from "@/lib/types";
+import { ChevronRight, CircleCheck, History, Layers, Lock, LockOpen, LoaderCircle, RefreshCw, Route, Trash2, TriangleExclamationPoint } from "lucide-react";
+import { useActions, usePlan, usePlanAction, useUpdateAction } from "@/lib/api";
+import type { PlanInitiative, StandingPlan, TrackedAction } from "@/lib/types";
 import { cn, fmtDate, fmtMoney } from "@/lib/utils";
 import { EstimateText } from "@/components/num";
 import { TierBadge } from "@/components/tier-badge";
@@ -13,29 +13,49 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { Field, Input } from "@/components/ui/input";
-import { EmptyState, PageHeader, Skeleton } from "@/components/ui/misc";
+import { EmptyState, PageHeader, Progress, Skeleton } from "@/components/ui/misc";
+
+type Run = (path: string, body?: unknown) => Promise<unknown>;
 
 const KIND_DOT: Record<string, string> = { created: "bg-primary", cadence: "bg-info", variance: "bg-warning", completion: "bg-success", approved: "bg-success", replan: "bg-primary", exception: "bg-danger", edit: "bg-muted-foreground" };
 const KIND_LABEL: Record<string, string> = { created: "Created", cadence: "Monthly re-forecast", variance: "Variance", completion: "Completion", approved: "Approved", replan: "Re-plan", exception: "Exception", edit: "Edit" };
 const ATTR: Record<string, string> = { geo_holdout: "Geo-holdout", before_after: "Before and after", none: "No control" };
-const STATUS: Record<PlanInitiative["status"], { label: string; tone: "neutral" | "primary" | "success" | "warning" }> = {
+const STATUS: Record<PlanInitiative["status"], { label: string; tone: "neutral" | "primary" | "success" | "warning" | "danger" }> = {
   planned: { label: "Planned", tone: "neutral" },
   approved: { label: "Approved", tone: "primary" },
   at_risk: { label: "At risk", tone: "warning" },
   done: { label: "Scored", tone: "success" },
+  dropped: { label: "Dropped", tone: "neutral" },
+  reversed: { label: "Reversed", tone: "danger" },
 };
+const STEP: { id: Exclude<TrackedAction["status"], "cancelled">; label: string }[] = [
+  { id: "todo", label: "Not started" },
+  { id: "doing", label: "In progress" },
+  { id: "done", label: "Done" },
+  { id: "blocked", label: "Blocked" },
+];
+const todayIso = () => new Date().toISOString().slice(0, 10);
+
+/** Progress for a set of steps: one bar and one sentence, details only when something is late. */
+function progressOf(steps: TrackedAction[]) {
+  const live = steps.filter((s) => s.status !== "cancelled");
+  const done = live.filter((s) => s.status === "done").length;
+  const overdue = live.filter((s) => s.status !== "done" && s.status !== "blocked" && s.due < todayIso()).length;
+  const blocked = live.filter((s) => s.status === "blocked").length;
+  const note = overdue ? `${overdue} overdue` : blocked ? `${blocked} blocked` : live.length ? "on track" : "";
+  return { done, total: live.length, overdue, blocked, note };
+}
 
 export default function PlanPage() {
   const { data, isLoading } = usePlan();
   const act = usePlanAction();
   const plan = data?.plan ?? null;
   const error = act.error instanceof Error ? act.error.message : null;
-
   return (
     <div className="space-y-6">
       <PageHeader
         title="Plan"
-        description="The board's standing plan: one annual goal, the initiatives that get you there by quarter, and a changelog of everything it changes. You approve a quarter at a time."
+        description="The board's standing plan: one annual goal and the initiatives that reach it, a quarter at a time. Approve a quarter and its monthly actions and weekly steps are generated for you."
         actions={
           plan ? (
             <div className="flex flex-wrap gap-2">
@@ -49,13 +69,11 @@ export default function PlanPage() {
           ) : null
         }
       />
-
       {error ? (
         <p role="alert" className="flex items-start gap-2 rounded-lg bg-danger-soft px-3 py-2 text-[13px]">
           <TriangleExclamationPoint className="mt-0.5 size-4 shrink-0 text-danger" aria-hidden /> {error}
         </p>
       ) : null}
-
       {isLoading ? (
         <Skeleton className="h-64 rounded-xl" />
       ) : !plan ? (
@@ -76,163 +94,224 @@ export default function PlanPage() {
   );
 }
 
-function PlanView({ plan, busy, run }: { plan: StandingPlan; busy: boolean; run: (path: string, body?: unknown) => Promise<unknown> }) {
-  const g = plan.goal;
+function goalHeadline(g: StandingPlan["goal"]) {
   const gain = g.target - g.baseline;
+  if (g.baseline < 0 && g.target < 0) return `Cut the annual operating loss by ${fmtMoney(gain)}`;
+  if (g.baseline < 0) return `Reach operating break-even and earn ${fmtMoney(g.target)} over the year`;
+  return `Grow operating profit by ${fmtMoney(gain)} this year`;
+}
+
+function PlanView({ plan, busy, run }: { plan: StandingPlan; busy: boolean; run: Run }) {
+  const acts = useActions();
+  const steps = acts.data?.actions ?? [];
+  const g = plan.goal;
+  const t = todayIso();
+  // The quarter in progress, then the next one; the rest sit behind "later in the year".
+  const currentIdx = Math.max(0, plan.quarters.findIndex((q, i) => q.start <= t && (plan.quarters[i + 1]?.start ?? "9999") > t));
+  const focus = plan.quarters.slice(currentIdx, currentIdx + 2);
+  const later = plan.quarters.filter((q) => !focus.includes(q));
   return (
     <>
       <Card>
-        <CardContent className="grid gap-5 pt-5 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)]">
+        <CardContent className="grid gap-5 pt-5 lg:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)]">
           <div className="space-y-2">
             <div className="flex flex-wrap items-center gap-2">
               <TierBadge tier={g.tier} />
               <Badge>Owner: {g.owner}</Badge>
             </div>
-            <h2 className="font-display text-2xl font-medium leading-snug tracking-tight">Annual goal: {g.metric.toLowerCase()}</h2>
-            <p className="text-[13px] text-muted-foreground">{g.tier_reason}</p>
+            <h2 className="font-display text-2xl font-medium leading-snug tracking-tight">{goalHeadline(g)}</h2>
+            <p className="text-[13px] text-muted-foreground">Measured as {g.metric.toLowerCase()}. {g.tier_reason}</p>
           </div>
-          <dl className="grid grid-cols-3 gap-3 text-sm">
+          <dl className="grid grid-cols-2 gap-3 text-sm">
             <div className="rounded-xl bg-muted/50 p-3">
               <dt className="text-xs text-muted-foreground">Today&apos;s run-rate</dt>
               <dd className="num mt-1 text-lg font-semibold">{fmtMoney(g.baseline)}</dd>
             </div>
             <div className="rounded-xl bg-primary-soft/60 p-3">
-              <dt className="text-xs text-muted-foreground">Target</dt>
+              <dt className="text-xs text-muted-foreground">With the plan</dt>
               <dd className="num mt-1 text-lg font-semibold">{fmtMoney(g.target)}</dd>
-              <dd className="num text-xs text-muted-foreground">at least {fmtMoney(g.target_low)} if estimates land low</dd>
-            </div>
-            <div className="rounded-xl bg-muted/50 p-3">
-              <dt className="text-xs text-muted-foreground">Gain from the plan</dt>
-              <dd className={cn("num mt-1 text-lg font-semibold", gain > 0 && "text-success")}>{fmtMoney(gain, { sign: true })}</dd>
+              <dd className="num text-xs text-muted-foreground">at worst {fmtMoney(g.target_low)}</dd>
             </div>
           </dl>
         </CardContent>
       </Card>
 
-      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
-        {plan.quarters.map((q) => (
-          <Quarter key={q.q} plan={plan} q={q} busy={busy} run={run} />
+      <div className="space-y-4">
+        {focus.map((q, i) => (
+          <QuarterSection key={q.q} plan={plan} q={q} steps={steps} busy={busy} run={run} defaultOpen={i === 0} current={i === 0} />
         ))}
       </div>
 
-      {plan.considered.length ? (
-        <Card>
-          <CardHeader>
-            <div>
-              <CardTitle>Considered and left out</CardTitle>
-              <CardDescription>What the solver looked at and why it isn&apos;t in the plan.</CardDescription>
-            </div>
-          </CardHeader>
-          <CardContent>
-            <ul className="space-y-2 text-[13px]">
-              {plan.considered.map((c) => (
-                <li key={c.key}>
-                  <span className="font-medium">{c.title}.</span> <span className="text-muted-foreground">{c.reason}</span>
-                </li>
-              ))}
-            </ul>
-          </CardContent>
-        </Card>
+      {later.length ? (
+        <details className="group rounded-xl border bg-card">
+          <summary className="flex cursor-pointer list-none items-center gap-2 px-5 py-4 text-sm font-semibold [&::-webkit-details-marker]:hidden">
+            <ChevronRight className="size-4 text-muted-foreground transition-transform group-open:rotate-90" aria-hidden />
+            Later in the year · {later.map((q) => q.label).join(", ")}
+            <span className="font-normal text-muted-foreground">· {later.reduce((n, q) => n + plan.initiatives.filter((x) => x.quarter === q.q && x.status !== "dropped").length, 0)} initiatives so far</span>
+          </summary>
+          <div className="space-y-4 border-t p-4">
+            <p className="text-[13px] text-muted-foreground">Initiatives appear here as your data improves. The plan is re-planned formally at each quarter boundary, and every change is written to the changelog.</p>
+            {later.map((q) => (
+              <QuarterSection key={q.q} plan={plan} q={q} steps={steps} busy={busy} run={run} defaultOpen={false} current={false} />
+            ))}
+          </div>
+        </details>
       ) : null}
 
-      <Card>
-        <CardHeader>
-          <div>
-            <CardTitle className="flex items-center gap-2">
-              <History className="size-4 text-primary" /> What the board changed, and why
-            </CardTitle>
-            <CardDescription>The current quarter stays locked. Estimates are re-forecast monthly, the plan is formally re-planned at quarter boundaries, and nothing changes without an entry here.</CardDescription>
-          </div>
-        </CardHeader>
-        <CardContent>
-          <ol className="space-y-3">
-            {plan.changelog.map((c, i) => (
-              <li key={i} className="flex gap-3 text-[13px]">
-                <span className={cn("mt-1.5 size-2 shrink-0 rounded-full", KIND_DOT[c.kind])} aria-hidden />
-                <div>
-                  <p>
-                    <span className="font-medium">{KIND_LABEL[c.kind]}</span> <span className="text-muted-foreground">· {fmtDate(c.at, { month: "short", day: "numeric" })}</span>
-                  </p>
-                  <p className="text-muted-foreground">{c.text}</p>
-                </div>
+      {plan.considered.length ? (
+        <details className="group rounded-xl border bg-card">
+          <summary className="flex cursor-pointer list-none items-center gap-2 px-5 py-4 text-sm font-semibold [&::-webkit-details-marker]:hidden">
+            <ChevronRight className="size-4 text-muted-foreground transition-transform group-open:rotate-90" aria-hidden />
+            Considered and left out · {plan.considered.length}
+          </summary>
+          <ul className="space-y-2 border-t px-5 py-4 text-[13px]">
+            {plan.considered.map((c) => (
+              <li key={c.key}>
+                <span className="font-medium">{c.title}.</span> <span className="text-muted-foreground">{c.reason}</span>
               </li>
             ))}
-          </ol>
-          <p className="mt-4 text-[11px] text-muted-foreground">
-            Initiatives chosen by {plan.solver.name} · {plan.solver.variables} variables · {plan.solver.constraints} constraints · {plan.solver.runtime_ms} ms
-          </p>
-        </CardContent>
-      </Card>
+          </ul>
+        </details>
+      ) : null}
+
+      <Changelog plan={plan} />
     </>
   );
 }
 
-function Quarter({ plan, q, busy, run }: { plan: StandingPlan; q: StandingPlan["quarters"][number]; busy: boolean; run: (path: string, body?: unknown) => Promise<unknown> }) {
-  const inis = plan.initiatives.filter((i) => i.quarter === q.q);
-  const locked = q.status === "locked";
+function Changelog({ plan }: { plan: StandingPlan }) {
+  const [all, setAll] = React.useState(false);
+  const list = all ? plan.changelog : plan.changelog.slice(0, 5);
+  return (
+    <Card>
+      <CardHeader>
+        <div>
+          <CardTitle className="flex items-center gap-2">
+            <History className="size-4 text-primary" /> What the board changed, and why
+          </CardTitle>
+          <CardDescription>The current quarter stays locked. Estimates are re-forecast monthly, the plan is re-planned at quarter boundaries, and nothing changes without an entry here.</CardDescription>
+        </div>
+      </CardHeader>
+      <CardContent>
+        <ol className="space-y-3">
+          {list.map((c, i) => (
+            <li key={i} className="flex gap-3 text-[13px]">
+              <span className={cn("mt-1.5 size-2 shrink-0 rounded-full", KIND_DOT[c.kind])} aria-hidden />
+              <div>
+                <p>
+                  <span className="font-medium">{KIND_LABEL[c.kind]}</span> <span className="text-muted-foreground">· {fmtDate(c.at, { month: "short", day: "numeric" })}</span>
+                </p>
+                <p className="text-muted-foreground">{c.text}</p>
+              </div>
+            </li>
+          ))}
+        </ol>
+        {plan.changelog.length > 5 ? (
+          <Button variant="link" size="sm" className="mt-2 px-0" onClick={() => setAll((x) => !x)}>
+            {all ? "Show fewer" : `Show all ${plan.changelog.length}`}
+          </Button>
+        ) : null}
+        <p className="mt-3 text-[11px] text-muted-foreground">
+          Initiatives chosen by {plan.solver.name} · {plan.solver.variables} variables · {plan.solver.constraints} constraints · {plan.solver.runtime_ms} ms
+        </p>
+      </CardContent>
+    </Card>
+  );
+}
+
+function QuarterSection({ plan, q, steps, busy, run, defaultOpen, current }: { plan: StandingPlan; q: StandingPlan["quarters"][number]; steps: TrackedAction[]; busy: boolean; run: Run; defaultOpen: boolean; current: boolean }) {
+  const [open, setOpen] = React.useState(defaultOpen);
   const [approve, setApprove] = React.useState(false);
   const [reopen, setReopen] = React.useState(false);
   const [reason, setReason] = React.useState("");
+  const inis = plan.initiatives.filter((i) => i.quarter === q.q);
+  const active = inis.filter((i) => i.status !== "dropped");
+  const locked = q.status === "locked";
+  const qSteps = steps.filter((s) => inis.some((i) => i.id === s.initiative_id));
+  const pr = progressOf(qSteps);
+  const atRisk = active.filter((i) => i.status === "at_risk").length;
   const end = new Date(q.start + "T00:00:00Z");
   end.setUTCMonth(end.getUTCMonth() + 3, 0);
   return (
-    <Card className={cn("flex flex-col", locked && "border-primary/40")}>
-      <CardHeader className="pb-2">
-        <div>
-          <CardTitle className="flex items-center gap-2">
-            {q.label}
-            {locked ? (
-              <Badge tone="primary">
-                <Lock className="size-3" aria-hidden /> Locked
-              </Badge>
-            ) : (
-              <Badge>Proposed</Badge>
-            )}
-          </CardTitle>
-          <CardDescription>
-            {fmtDate(q.start, { month: "short", year: "numeric" })} to {fmtDate(end.toISOString(), { month: "short", year: "numeric" })}
-          </CardDescription>
-        </div>
-      </CardHeader>
-      <CardContent className="flex flex-1 flex-col gap-3">
-        {inis.length === 0 ? <p className="rounded-lg border border-dashed p-3 text-[13px] text-muted-foreground">Nothing clears the bar to start in this quarter on today&apos;s numbers.</p> : null}
-        {inis.map((i) => (
-          <Initiative key={i.id} i={i} run={run} locked={locked} />
-        ))}
-        <div className="mt-auto flex flex-wrap gap-2 pt-1">
-          {!locked && inis.length ? (
-            <Button size="sm" onClick={() => setApprove(true)} disabled={busy}>
-              <CircleCheck /> Approve {q.label}
-            </Button>
-          ) : null}
-          {locked ? (
-            <Button size="sm" variant="ghost" onClick={() => setReopen(true)} disabled={busy}>
-              <LockOpen /> Reopen by exception
-            </Button>
-          ) : null}
-        </div>
-      </CardContent>
+    <Card className={cn(locked && "border-primary/40")}>
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 px-5 py-4">
+        <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open} className="flex min-w-0 flex-1 items-center gap-2 text-start">
+          <ChevronRight className={cn("size-4 shrink-0 text-muted-foreground transition-transform", open && "rotate-90")} aria-hidden />
+          <span className="min-w-0">
+            <span className="flex flex-wrap items-center gap-2 text-sm font-semibold">
+              {q.label}
+              {current ? <Badge tone="info">Now</Badge> : null}
+              {locked ? (
+                <Badge tone="primary">
+                  <Lock className="size-3" aria-hidden /> Committed
+                </Badge>
+              ) : (
+                <Badge>Proposed</Badge>
+              )}
+              {atRisk ? <Badge tone="warning">{atRisk} at risk</Badge> : null}
+              {pr.overdue ? <Badge tone="danger">{pr.overdue} overdue</Badge> : null}
+            </span>
+            <span className="block text-xs text-muted-foreground">
+              {fmtDate(q.start, { month: "short", year: "numeric" })} to {fmtDate(end.toISOString(), { month: "short", year: "numeric" })} · {active.length} initiative{active.length === 1 ? "" : "s"}
+              {active.length ? ` · ${fmtMoney(active.reduce((t, i) => t + i.benefit.p50, 0), { sign: true })} expected` : ""}
+            </span>
+          </span>
+        </button>
+        {locked && pr.total ? (
+          <span className="w-56 space-y-1">
+            <span className="flex justify-between text-xs text-muted-foreground">
+              <span>
+                {pr.done} of {pr.total} steps done
+              </span>
+              <span className={cn(pr.overdue && "text-danger")}>{pr.note}</span>
+            </span>
+            <Progress value={(pr.done / pr.total) * 100} label={`${q.label} progress`} tone={pr.overdue ? "warning" : "primary"} />
+          </span>
+        ) : null}
+        {!locked && active.length ? (
+          <Button size="sm" onClick={() => setApprove(true)} disabled={busy}>
+            <CircleCheck /> Approve {q.label}
+          </Button>
+        ) : null}
+        {locked ? (
+          <Button size="sm" variant="ghost" onClick={() => setReopen(true)} disabled={busy}>
+            <LockOpen /> Reopen by exception
+          </Button>
+        ) : null}
+      </div>
+      {open ? (
+        <CardContent className="space-y-2 border-t pt-4">
+          {active.length === 0 ? <p className="text-[13px] text-muted-foreground">Nothing clears the bar to start in {q.label} on today&apos;s numbers. That changes as your data improves.</p> : null}
+          {inis.map((i) => (
+            <InitiativeRow key={i.id} i={i} steps={steps.filter((s) => s.initiative_id === i.id)} run={run} locked={locked} />
+          ))}
+        </CardContent>
+      ) : null}
 
       <Dialog open={approve} onOpenChange={setApprove}>
-        <DialogContent title={`Approve ${q.label}?`} description="Approving locks the quarter, records each initiative's prediction in the ledger, and generates the monthly and weekly actions with owners and dates.">
+        <DialogContent title={`Approve ${q.label}?`} description="Approving commits the quarter: each initiative's prediction goes to the ledger, and its monthly actions and weekly steps are created with owners and dates.">
           <div className="flex justify-end gap-2 p-5">
             <Button variant="secondary" onClick={() => setApprove(false)}>
               Cancel
             </Button>
             <Button
               onClick={async () => {
-                await run(`quarters/${q.q}/approve`).catch(() => {});
-                setApprove(false);
+                try {
+                  await run(`quarters/${q.q}/approve`);
+                  setApprove(false);
+                } catch {
+                  setApprove(false);
+                }
               }}
               disabled={busy}
             >
-              {busy ? <LoaderCircle className="animate-spin" /> : <CircleCheck />} Approve and lock
+              {busy ? <LoaderCircle className="animate-spin" /> : <CircleCheck />} Approve and commit
             </Button>
           </div>
         </DialogContent>
       </Dialog>
       <Dialog open={reopen} onOpenChange={setReopen}>
-        <DialogContent title={`Reopen ${q.label}?`} description="A locked quarter changes only by exception, and the reason is written to the changelog.">
+        <DialogContent title={`Reopen ${q.label}?`} description="A committed quarter changes only by exception, and the reason is written to the changelog.">
           <form
             className="space-y-4 p-5"
             onSubmit={async (e) => {
@@ -260,82 +339,104 @@ function Quarter({ plan, q, busy, run }: { plan: StandingPlan; q: StandingPlan["
   );
 }
 
-function Initiative({ i, run, locked }: { i: PlanInitiative; run: (path: string, body?: unknown) => Promise<unknown>; locked: boolean }) {
+function InitiativeRow({ i, steps, run, locked }: { i: PlanInitiative; steps: TrackedAction[]; run: Run; locked: boolean }) {
   const router = useRouter();
+  const [open, setOpen] = React.useState(false);
   const [variance, setVariance] = React.useState(false);
+  const [drop, setDrop] = React.useState(false);
   const [note, setNote] = React.useState("");
   const st = STATUS[i.status];
-  const drift = i.latest_benefit_p50 != null && i.benefit.p50 ? ((i.latest_benefit_p50 - i.benefit.p50) / Math.abs(i.benefit.p50)) * 100 : 0;
+  const pr = progressOf(steps);
+  const dropped = i.status === "dropped";
+  const months = React.useMemo(() => {
+    const by = new Map<string, TrackedAction[]>();
+    for (const s of steps) by.set(s.due.slice(0, 7), [...(by.get(s.due.slice(0, 7)) ?? []), s]);
+    return [...by.entries()].sort(([a], [b]) => a.localeCompare(b));
+  }, [steps]);
   return (
-    <div className={cn("space-y-2.5 rounded-xl border p-3 text-[13px]", i.status === "at_risk" && "border-warning/50 bg-warning-soft/30")}>
-      <div className="flex items-start justify-between gap-2">
-        <p className="font-medium leading-snug">{i.title}</p>
-        <Badge tone={st.tone}>{st.label}</Badge>
-      </div>
-      <p className="text-xs text-muted-foreground">
-        {i.owner_role} · starts {fmtDate(i.start_date, { month: "short", day: "numeric" })} · {i.lead_days} day lead · {i.reversibility === "free" ? "reversible" : "costly to reverse"}
-      </p>
-      <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-        <EstimateText e={i.benefit} sign inline className="font-semibold" />
-        <span className="text-xs text-muted-foreground">
-          cost {fmtMoney(i.cost)} · {i.payback_months == null ? "payback beyond the year" : i.payback_months === 0 ? "pays back at once" : `pays back in ${i.payback_months} mo`}
-        </span>
-      </div>
-      {drift !== 0 ? <p className="text-xs text-muted-foreground">Latest re-forecast: {drift > 0 ? "+" : "−"}{Math.abs(drift).toFixed(1)}% vs the plan figure.</p> : null}
-      {i.depends_on ? <p className="text-xs text-muted-foreground">Needs the earlier test to finish first.</p> : null}
-      <div className="flex flex-wrap items-center gap-2">
-        <TierBadge tier={i.tier} />
-        <label className="flex items-center gap-1.5 text-xs text-muted-foreground">
-          How we&apos;ll tell it worked
-          <select
-            aria-label={`Attribution method for ${i.title}`}
-            value={i.attribution.method}
-            onChange={(e) => run(`initiatives/${i.id}`, { attribution_method: e.target.value }).catch(() => {})}
-            className="h-7 rounded-md border bg-card px-1.5 text-xs text-foreground"
-          >
-            {Object.entries(ATTR).map(([k, v]) => (
-              <option key={k} value={k}>
-                {v}
-              </option>
-            ))}
-          </select>
-        </label>
-      </div>
-      <p className="text-xs text-muted-foreground">{i.attribution.note}</p>
-      {i.assumption ? (
-        <label className="block space-y-1 rounded-lg bg-muted/50 p-2 text-xs">
-          <span className="text-muted-foreground">Assumption you can change: {i.assumption.text}</span>
-          <span className="flex items-center gap-2">
-            <input
-              type="range"
-              min={i.assumption.min}
-              max={i.assumption.max}
-              step={i.assumption.step}
-              defaultValue={i.assumption.value}
-              aria-label={i.assumption.text}
-              onMouseUp={(e) => run(`initiatives/${i.id}`, { assumption_value: Number((e.target as HTMLInputElement).value) }).catch(() => {})}
-              onKeyUp={(e) => run(`initiatives/${i.id}`, { assumption_value: Number((e.target as HTMLInputElement).value) }).catch(() => {})}
-              className="flex-1 accent-[var(--primary)]"
-            />
-            <span className="num w-10 text-end font-medium text-foreground">
-              {i.assumption.value}
-              {i.assumption.unit}
-            </span>
+    <div className={cn("rounded-xl border", i.status === "at_risk" && "border-warning/50 bg-warning-soft/20", dropped && "opacity-60")}>
+      <div className="flex w-full flex-wrap items-center gap-x-4 gap-y-1.5 px-3 py-3 text-[13px]">
+      <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open} className="flex min-w-0 flex-1 items-center gap-x-4 text-start">
+        <ChevronRight className={cn("size-4 shrink-0 text-muted-foreground transition-transform", open && "rotate-90")} aria-hidden />
+        <span className="min-w-0 flex-1">
+          <span className="flex flex-wrap items-center gap-2">
+            <span className="font-medium">{i.title}</span>
+            <Badge tone={st.tone}>{st.label}</Badge>
+            {pr.overdue ? <Badge tone="danger">{pr.overdue} overdue</Badge> : pr.blocked ? <Badge tone="warning">{pr.blocked} blocked</Badge> : null}
           </span>
-        </label>
+          <span className="block text-xs text-muted-foreground">
+            {i.owner_role} · {i.cost > 0 ? `cost ${fmtMoney(i.cost)} · ${i.payback_months == null ? "payback beyond the year" : i.payback_months === 0 ? "pays back at once" : `pays back in ${i.payback_months} mo`}` : "no new spend"}
+            {pr.total ? ` · ${pr.done} of ${pr.total} steps done` : ""}
+          </span>
+        </span>
+      </button>
+        <EstimateText e={i.benefit} sign inline className="font-semibold" />
+      </div>
+      {open ? (
+        <div className="space-y-3 border-t px-3 py-3 text-[13px]">
+          <p className="text-xs text-muted-foreground">
+            Starts {fmtDate(i.start_date, { month: "short", day: "numeric" })} · {i.lead_days} day lead · {i.reversibility === "free" ? "reversible" : "costly to reverse"}
+            {i.depends_on ? " · needs the earlier test to finish first" : ""}
+          </p>
+          <div className="flex flex-wrap items-center gap-2">
+            <TierBadge tier={i.tier} />
+            <label className="flex items-center gap-1.5 text-xs text-muted-foreground">
+              How we&apos;ll tell it worked
+              <select aria-label={`Attribution method for ${i.title}`} value={i.attribution.method} disabled={dropped} onChange={(e) => run(`initiatives/${i.id}`, { attribution_method: e.target.value }).catch(() => {})} className="h-7 rounded-md border bg-card px-1.5 text-xs text-foreground">
+                {Object.entries(ATTR).map(([k, v]) => (
+                  <option key={k} value={k}>
+                    {v}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+          <p className="text-xs text-muted-foreground">{i.attribution.note}</p>
+          {i.assumption ? (
+            <label className="block space-y-1 rounded-lg bg-muted/50 p-2 text-xs">
+              <span className="text-muted-foreground">Assumption you can change: {i.assumption.text}</span>
+              <span className="flex items-center gap-2">
+                <input type="range" min={i.assumption.min} max={i.assumption.max} step={i.assumption.step} defaultValue={i.assumption.value} aria-label={i.assumption.text} onMouseUp={(e) => run(`initiatives/${i.id}`, { assumption_value: Number((e.target as HTMLInputElement).value) }).catch(() => {})} onKeyUp={(e) => run(`initiatives/${i.id}`, { assumption_value: Number((e.target as HTMLInputElement).value) }).catch(() => {})} className="flex-1 accent-[var(--primary)]" />
+                <span className="num w-10 text-end font-medium text-foreground">
+                  {i.assumption.value}
+                  {i.assumption.unit}
+                </span>
+              </span>
+            </label>
+          ) : null}
+
+          {i.status === "planned" || dropped ? (
+            <p className="rounded-lg border border-dashed p-2 text-xs text-muted-foreground">Monthly actions and weekly steps are generated when you approve the quarter. You won&apos;t plan them by hand.</p>
+          ) : (
+            <div className="space-y-1.5">
+              {months.map(([m, list]) => (
+                <MonthRow key={m} month={m} steps={list} />
+              ))}
+            </div>
+          )}
+
+          <div className="flex flex-wrap gap-3">
+            {locked && !dropped && i.status !== "done" && i.status !== "reversed" ? (
+              <Button variant="link" size="sm" className="h-auto p-0 text-xs" onClick={() => setVariance(true)}>
+                Report a variance
+              </Button>
+            ) : null}
+            {!locked && !dropped ? (
+              <Button variant="link" size="sm" className="h-auto p-0 text-xs text-muted-foreground" onClick={() => setDrop(true)}>
+                <Trash2 className="size-3" /> Drop this initiative
+              </Button>
+            ) : null}
+          </div>
+        </div>
       ) : null}
-      {locked && i.status !== "done" ? (
-        <Button variant="link" size="sm" className="h-auto p-0 text-xs" onClick={() => setVariance(true)}>
-          Report a variance
-        </Button>
-      ) : null}
+
       <Dialog open={variance} onOpenChange={setVariance}>
         <DialogContent title="Report a variance" description="Tell the board what you're seeing. It re-convenes on this initiative only; the rest of the plan stays as it is.">
           <form
             className="space-y-4 p-5"
             onSubmit={async (e) => {
               e.preventDefault();
-              const r = (await run(`initiatives/${i.id}/variance`, { note })) as { question?: string };
+              const r = (await run(`initiatives/${i.id}/variance`, { note }).catch(() => null)) as { question?: string } | null;
               setVariance(false);
               if (r?.question) {
                 try {
@@ -359,6 +460,103 @@ function Initiative({ i, run, locked }: { i: PlanInitiative; run: (path: string,
           </form>
         </DialogContent>
       </Dialog>
+      <Dialog open={drop} onOpenChange={setDrop}>
+        <DialogContent title={`Drop "${i.title}"?`} description="The open quarters are re-run without it, and the change is written to the changelog.">
+          <form
+            className="space-y-4 p-5"
+            onSubmit={async (e) => {
+              e.preventDefault();
+              await run(`initiatives/${i.id}/drop`, { reason: note }).catch(() => {});
+              setDrop(false);
+            }}
+          >
+            <Field label="Why? (optional)" htmlFor={`drop-${i.id}`}>
+              <Input id={`drop-${i.id}`} value={note} onChange={(e) => setNote(e.target.value)} maxLength={200} placeholder="e.g. We can't hire until the new office opens" />
+            </Field>
+            <div className="flex justify-end gap-2">
+              <Button type="button" variant="secondary" onClick={() => setDrop(false)}>
+                Cancel
+              </Button>
+              <Button type="submit">Drop and re-run</Button>
+            </div>
+          </form>
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
+}
+
+function MonthRow({ month, steps }: { month: string; steps: TrackedAction[] }) {
+  const [open, setOpen] = React.useState(false);
+  const pr = progressOf(steps);
+  const monthly = steps.filter((s) => s.level !== "weekly");
+  const weeks = React.useMemo(() => {
+    const by = new Map<number, TrackedAction[]>();
+    for (const s of steps) {
+      const w = Math.min(5, Math.ceil(Number(s.due.slice(8, 10)) / 7));
+      by.set(w, [...(by.get(w) ?? []), s]);
+    }
+    return [...by.entries()].sort(([a], [b]) => a - b);
+  }, [steps]);
+  const label = fmtDate(month + "-01", { month: "long", year: "numeric" });
+  return (
+    <div className="rounded-lg bg-muted/40">
+      <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open} className="flex w-full items-center gap-3 px-2.5 py-2 text-start text-xs">
+        <ChevronRight className={cn("size-3.5 shrink-0 text-muted-foreground transition-transform", open && "rotate-90")} aria-hidden />
+        <span className="flex-1">
+          <span className="font-medium">{label}</span>
+          {monthly.length ? <span className="text-muted-foreground"> · {monthly.map((m) => m.text.toLowerCase()).join("; ")}</span> : null}
+        </span>
+        <span className={cn("shrink-0", pr.overdue ? "text-danger" : "text-muted-foreground")}>
+          {pr.done} of {pr.total}
+          {pr.note && pr.note !== "on track" ? ` · ${pr.note}` : ""}
+        </span>
+      </button>
+      {open ? (
+        <div className="space-y-2 px-2.5 pb-2.5">
+          {weeks.map(([w, list]) => (
+            <WeekRow key={w} week={w} steps={list} />
+          ))}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function WeekRow({ week, steps }: { week: number; steps: TrackedAction[] }) {
+  const update = useUpdateAction();
+  return (
+    <div className="rounded-md border bg-card p-2">
+      <p className="mb-1.5 text-[11px] font-medium text-muted-foreground">Week {week}</p>
+      {update.error ? (
+        <p role="alert" className="mb-1.5 text-xs text-danger">
+          {(update.error as Error).message}
+        </p>
+      ) : null}
+      <ul className="space-y-1.5">
+        {steps.map((s) => {
+          const cancelled = s.status === "cancelled";
+          const overdue = !cancelled && s.status !== "done" && s.due < todayIso();
+          return (
+            <li key={s.id} className={cn("flex flex-wrap items-center gap-2 text-xs", cancelled && "opacity-50")}>
+              <span className={cn("min-w-0 flex-1", s.status === "done" && "line-through")}>{s.text}</span>
+              {cancelled ? (
+                <Badge>Cancelled</Badge>
+              ) : (
+                <select aria-label={`Status of: ${s.text}`} value={s.status} onChange={(e) => update.mutate({ id: s.id, status: e.target.value as Exclude<TrackedAction["status"], "cancelled"> })} className={cn("h-7 rounded-md border bg-card px-1.5", s.status === "blocked" && "border-warning", s.status === "done" && "border-success")}>
+                  {STEP.map((x) => (
+                    <option key={x.id} value={x.id}>
+                      {x.label}
+                    </option>
+                  ))}
+                </select>
+              )}
+              <input aria-label={`Owner of: ${s.text}`} defaultValue={s.owner} disabled={cancelled} onBlur={(e) => e.target.value.trim() && e.target.value !== s.owner && update.mutate({ id: s.id, owner: e.target.value.trim() })} className="h-7 w-28 rounded-md border bg-card px-1.5" />
+              <input type="date" aria-label={`Due date of: ${s.text}`} defaultValue={s.due} disabled={cancelled} onChange={(e) => e.target.value && update.mutate({ id: s.id, due: e.target.value })} className={cn("h-7 rounded-md border bg-card px-1.5", overdue && "border-danger text-danger")} />
+            </li>
+          );
+        })}
+      </ul>
     </div>
   );
 }

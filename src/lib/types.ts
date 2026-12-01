@@ -188,7 +188,9 @@ export type TrackedAction = {
   text: string;
   owner: string;
   due: string;
-  status: "todo" | "doing" | "done" | "blocked";
+  status: "todo" | "doing" | "done" | "blocked" | "cancelled";
+  /** a named person, not just a role; confirmation happens in the product for now */
+  assignee?: { name: string; email?: string };
   created_at: string;
   updated_at: string;
 };
@@ -219,7 +221,7 @@ export type PlanInitiative = {
   attribution: { method: "geo_holdout" | "before_after" | "none"; note: string };
   /** soft initiatives rest on a causal assumption the CEO can edit */
   assumption?: { text: string; value: number; unit: string; min: number; max: number; step: number };
-  status: "planned" | "approved" | "at_risk" | "done";
+  status: "planned" | "approved" | "at_risk" | "done" | "dropped" | "reversed";
   latest_benefit_p50?: number;
   ledger_id?: string;
 };
@@ -256,7 +258,7 @@ export type DecisionPackage = {
   failure_scenario: { text: string; trigger: string; prov: Provenance };
   challenger: { kind: string; text: string; resolved: boolean }[];
   steps: { text: string; owner: string; due: string }[];
-  watch: { metric: string; current: string; trigger: string; prov: Provenance }[];
+  watch: WatchMetric[];
   omissions: string[];
   card?: DecisionCardData;
   rejected?: { reason: string; at: string };
@@ -318,6 +320,24 @@ export type BoardSession = {
   package_id?: string;
 };
 
+/** A metric the decision promised to move, with a machine-readable reversal trigger. */
+export type WatchMetric = {
+  metric: string;
+  current: string;
+  trigger: string;
+  prov: Provenance;
+  metric_id?: string;
+  /** value at commit, in the metric's own unit */
+  value?: number;
+  threshold?: number;
+  direction?: "below" | "above";
+  /** what the trigger says to do */
+  action?: "revert" | "reconvene" | "freeze";
+  kind?: "money" | "count" | "pct";
+};
+
+export type Lifecycle = "approved" | "in_progress" | "live" | "measurable" | "scored" | "reversed";
+
 export type LedgerEntry = {
   id: string;
   title: string;
@@ -329,6 +349,48 @@ export type LedgerEntry = {
   status: "tracking" | "inside" | "outside_high" | "outside_low";
   variance_note?: string;
   months_elapsed: number;
+  source?: "decision" | "plan";
+  session_id?: string;
+  initiative_id?: string;
+  watch?: WatchMetric[];
+  /** how realized impact is separated from the market */
+  attribution?: "geo_holdout" | "before_after" | "none";
+  reversed?: { at: string; trigger: string; note: string };
+  /** derived when listed, never stored */
+  lifecycle?: Lifecycle;
+  progress?: { done: number; total: number; next_due?: string; overdue: number; blocked: number; days_live?: number };
+  watch_now?: { metric_id: string; value: number | null; source: "close" | "commit"; fired: boolean; distance_pct: number | null }[];
+  score_suggestion?: { realized: number; basis: string } | null;
+  scored_by?: "books" | "measured";
+};
+
+/** One month's close, entered from the cockpit prompt. Partial saves are allowed. */
+export type MonthClose = {
+  period: string;
+  figures: { revenue: number | null; direct_cost: number | null; opex: number | null; cash: number | null };
+  watch: Record<string, number | null>;
+  judgement?: { id: string; question: string; answer: string };
+  skipped?: boolean;
+  saved_at: string;
+  complete: boolean;
+};
+
+export type Recommendation = {
+  key: string;
+  kind: "decision" | "rule" | "abstention";
+  title: string;
+  why: string;
+  horizon: "now" | "quarter" | "watch";
+  value_at_stake: Estimate | null;
+  tier: Tier;
+  effort: string;
+  rank_reason: string;
+  source: string;
+  raised_at: string;
+  outcome?: { net_gain: Estimate; cost: number; payback_months: number | null; objective: string };
+  question?: string;
+  fix?: { title: string; href: string };
+  can_add_to_plan?: boolean;
 };
 
 export type GateStatus = "pass" | "warn" | "fail";

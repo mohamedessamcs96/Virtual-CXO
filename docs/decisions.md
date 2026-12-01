@@ -24,6 +24,18 @@ Three decisions the review document said block design work. Each was applied wit
 
 **Still to do outside the code:** register a `mashura` domain, point the production Vercel project at it, and keep `mashora` as a redirect. Renaming the Vercel project and domain is an account action; it cannot be done from the repository.
 
+## 4. Who marks an action done, and how: in the product, by a named person
+
+**Applied.** Every step carries an owner role and, optionally, a named person (name and email). Status (not started, in progress, done, blocked) is changed in the product, in the Ledger's "In flight" tab or the Plan's week view. There is no email or WhatsApp confirmation yet.
+
+**Why.** It keeps the schema ready for both later options. The assignee identity already exists on each step, so adding an email or WhatsApp "mark done" link later doesn't change the data model, only adds a channel.
+
+**Change it:** `TrackedAction.assignee` in `src/lib/types.ts`; the step editors in `src/app/app/ledger/page.tsx` and `src/app/app/plan/page.tsx`.
+
+## 5. Internal screens stay internal
+
+Demo requests are visible only to the Mashura team. Set `STAFF_EMAILS` (comma-separated addresses) or `STAFF_DOMAINS` (comma-separated domains) in the environment. Customer accounts get a 404 and never see the menu item.
+
 ## Still open
 
 - Accounting connectors: build or partner (Zoho Books, QuickBooks, Odoo, Xero). The intake accepts CSV today; connectors are listed as coming soon.

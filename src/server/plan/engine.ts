@@ -152,8 +152,9 @@ async function select(company: CompanyState, cands: Cand[], ev: Eval, opts: { fi
 
   const qs = [1, 2, 3, 4].filter((q) => q >= opts.firstQuarter);
   const capQ = () => 0.3 * headroom; // kEGP an initiative batch may add per quarter
-  const committedCost = (upTo: number) => opts.fixed.filter((f) => f.quarter <= upTo).reduce((t, f) => t + f.cost, 0); // EGP already committed
-  const committedIn = (q: number) => opts.fixed.filter((f) => f.quarter === q).reduce((t, f) => t + f.cost, 0);
+  const live = opts.fixed.filter((f) => f.status !== "dropped" && f.status !== "reversed");
+  const committedCost = (upTo: number) => live.filter((f) => f.quarter <= upTo).reduce((t, f) => t + f.cost, 0); // EGP already committed
+  const committedIn = (q: number) => live.filter((f) => f.quarter === q).reduce((t, f) => t + f.cost, 0);
   const cumCap = (q: number) => Math.max(0, p.cash0 * 1000 + p.baseNet * 1000 * 3 * q - floor * 1000) * 0.6;
 
   const kk = (v: number) => (Math.abs(v) < 1e-9 ? "0" : Number((v / 1000).toFixed(6)).toString());
@@ -167,7 +168,7 @@ async function select(company: CompanyState, cands: Cand[], ev: Eval, opts: { fi
   items.forEach((x, i) => x.exclusive && groups.set(x.exclusive, [...(groups.get(x.exclusive) ?? []), i]));
   groups.forEach((idx, g) => add(`excl_${g}`, idx.flatMap((i) => qs.map((q) => `+ ${v(i, q)}`)).join(" "), "<= 1"));
   qs.forEach((q) => {
-    add(`conc${q}`, items.map((_, i) => `+ ${v(i, q)}`).join(" "), `<= ${Math.max(0, 2 - opts.fixed.filter((f) => f.quarter === q).length)}`);
+    add(`conc${q}`, items.map((_, i) => `+ ${v(i, q)}`).join(" "), `<= ${Math.max(0, 2 - live.filter((f) => f.quarter === q).length)}`);
     const spend = items.map((x, i) => `+ ${kk(ev.out.get(x.key)!.cost * spendShare(q))} ${v(i, q)}`).join(" ");
     add(`cap${q}`, spend, `<= ${kk(Math.max(0, capQ() * 1000 - committedIn(q)))}`);
     const cum = items.flatMap((x, i) => qs.filter((qq) => qq <= q).map((qq) => `+ ${kk(ev.out.get(x.key)!.cost * spendShare(qq))} ${v(i, qq)}`)).join(" ");
@@ -233,7 +234,8 @@ function build(company: CompanyState, cands: Cand[], ev: Eval, sel: Awaited<Retu
   return [...fixed, ...made].sort((a, b) => a.quarter - b.quarter || b.benefit.p50 - a.benefit.p50);
 }
 
-function goalOf(company: CompanyState, inis: PlanInitiative[]): StandingPlan["goal"] {
+function goalOf(company: CompanyState, all: PlanInitiative[]): StandingPlan["goal"] {
+  const inis = all.filter((i) => i.status !== "dropped" && i.status !== "reversed");
   const m = trailing(company);
   const baseline = m.reduce((t, x) => t + x.revenue! - x.direct_cost! - x.opex!, 0);
   const sum = (f: (i: PlanInitiative) => number) => inis.reduce((t, i) => t + f(i), 0);
@@ -297,7 +299,7 @@ export async function replan(company: CompanyState, plan: StandingPlan): Promise
   const ev = await evaluate(company, cands);
   const sel = await select(company, cands, ev, { firstQuarter: firstOpen, fixed });
   const startBase = new Date(plan.quarters[0].start + "T00:00:00Z");
-  const inis = build(company, cands, ev, sel, new Date(Date.UTC(startBase.getUTCFullYear(), startBase.getUTCMonth() - 1, 1)), fixed);
+  const inis = build(company, cands, ev, sel, startBase, fixed);
   const was = new Set(plan.initiatives.filter((i) => i.quarter >= firstOpen && i.status === "planned").map((i) => i.key));
   const now = new Set(inis.filter((i) => i.quarter >= firstOpen && i.status === "planned").map((i) => i.key));
   const at = new Date().toISOString();
@@ -361,9 +363,70 @@ export function approveQuarter(plan: StandingPlan, q: number): { plan: StandingP
     TEMPLATES[i.kind].forEach((t, n) =>
       actions.push({ id: `act-${i.id}-${n + 1}`, session_id: plan.id, decision_id: `plan-${i.id}`, initiative_id: i.id, level: t.level, title: `${quarter.label} · ${i.title}`, text: t.text, owner: i.owner_role, due: iso(new Date(start + t.day * 86_400_000)), status: "todo", created_at: now, updated_at: now }),
     );
-    ledger.push({ id: `plan-${i.id}`, title: i.title, decision_class: i.kind === "hire" ? "headcount" : i.kind === "soft" ? "capacity" : "budget_allocation", committed_at: now, approver: "Owner / CEO", predicted: i.benefit, realized: null, status: "tracking", months_elapsed: 0 });
+    ledger.push({ id: `plan-${i.id}`, title: i.title, decision_class: i.kind === "hire" ? "headcount" : i.kind === "soft" ? "capacity" : "budget_allocation", committed_at: now, approver: "Owner / CEO", predicted: i.benefit, realized: null, status: "tracking", months_elapsed: 0, source: "plan", initiative_id: i.id, attribution: i.attribution.method });
     return { ...i, status: "approved" as const, ledger_id: `plan-${i.id}` };
   });
   const change: PlanChange = { at: now, kind: "approved", text: `${quarter.label} approved and locked: ${initiatives.filter((i) => i.quarter === q).length} initiatives, ${actions.length} monthly and weekly actions generated. It changes only by a recorded exception.` };
   return { plan: { ...plan, initiatives, quarters: plan.quarters.map((x) => (x.q === q ? { ...x, status: "locked" as const } : x)), changelog: [change, ...plan.changelog] }, actions, ledger };
+}
+
+/** Candidates ranked for the Recommendations tab, with the same numbers and eligibility rules the plan uses. */
+export async function rankCandidates(company: CompanyState) {
+  const cands = candidates(company);
+  const ev = await evaluate(company, cands);
+  return cands
+    .map((x) => {
+      const e = ev.out.get(x.key);
+      if (!e) return null;
+      const eligible = x.kind === "test" ? true : e.benefit.p50 > 0 && e.p_pos >= 0.6 && e.feasible;
+      const reason = x.kind !== "test" && e.benefit.p50 <= 0 ? "Its expected gain is not positive after its own cost." : x.kind !== "test" && e.p_pos < 0.6 ? `Beats today's plan in only ${Math.round(e.p_pos * 100)}% of simulations.` : !e.feasible ? "Would breach the cash floor or outbound capacity." : "";
+      const tier: Tier = x.kind === "soft" || x.kind === "test" ? "directional" : e.p_pos >= 0.8 ? "recommended" : "directional";
+      return { key: x.key, title: x.title, summary: x.summary, kind: x.kind, owner: x.owner, lead_days: x.lead_days, reversibility: x.reversibility, depends_on: x.depends_on, exclusive: x.exclusive, benefit: e.benefit, cost: e.cost, payback: e.payback, p_pos: e.p_pos, tier, eligible, reason };
+    })
+    .filter((r): r is NonNullable<typeof r> => !!r);
+}
+
+/** Put one candidate into the earliest open quarter (from Recommendations). Its prerequisite goes in first if needed. */
+export async function addInitiative(company: CompanyState, plan: StandingPlan, key: string): Promise<StandingPlan> {
+  const cands = candidates(company);
+  const x = cands.find((c) => c.key === key);
+  if (!x) throw new Error("unknown");
+  const active = plan.initiatives.filter((i) => i.status !== "dropped" && i.status !== "reversed");
+  if (active.some((i) => i.key === key)) throw new Error("already_in_plan");
+  if (x.exclusive && active.some((i) => cands.find((c) => c.key === i.key)?.exclusive === x.exclusive)) throw new Error("conflict");
+  const open = plan.quarters.filter((q) => q.status === "proposed").map((q) => q.q);
+  if (!open.length) throw new Error("all_locked");
+  const ev = await evaluate(company, cands);
+  const picked = new Map<string, number>();
+  const dep = x.depends_on && !plan.initiatives.some((i) => i.key === x.depends_on && i.status !== "dropped") ? x.depends_on : null;
+  if (dep) {
+    if (open.length < 2) throw new Error("no_room_for_prerequisite");
+    picked.set(dep, open[0]);
+    picked.set(key, open[1]);
+  } else picked.set(key, open[0]);
+  const fakeSel = { picked } as Awaited<ReturnType<typeof select>>;
+  const added = build(company, cands, ev, fakeSel, new Date(plan.quarters[0].start + "T00:00:00Z"), []);
+  const kept = plan.initiatives.filter((i) => !picked.has(i.key));
+  const inis = [...kept, ...added].sort((a, b) => a.quarter - b.quarter || b.benefit.p50 - a.benefit.p50);
+  const at = new Date().toISOString();
+  return {
+    ...plan,
+    goal: goalOf(company, inis),
+    initiatives: inis,
+    quarters: plan.quarters.map((q) => ({ ...q, initiative_ids: inis.filter((i) => i.quarter === q.q).map((i) => i.id) })),
+    considered: plan.considered.filter((c) => !picked.has(c.key)),
+    changelog: [{ at, kind: "edit", text: `Added "${x.title}" to Q${picked.get(key)} from Recommendations${dep ? `, after its prerequisite in Q${picked.get(dep)}` : ""}.` }, ...plan.changelog],
+  };
+}
+
+/** The CEO drops an initiative from an open quarter; the open quarters are re-run without it. */
+export async function dropInitiative(company: CompanyState, plan: StandingPlan, id: string, reason: string): Promise<StandingPlan> {
+  const ini = plan.initiatives.find((i) => i.id === id);
+  if (!ini) throw new Error("not_found");
+  const quarter = plan.quarters.find((q) => q.q === ini.quarter);
+  if (quarter?.status !== "proposed") throw new Error("locked");
+  const marked = { ...plan, initiatives: plan.initiatives.map((i) => (i.id === id ? { ...i, status: "dropped" as const } : i)) };
+  const rerun = await replan(company, marked).catch(() => marked);
+  const at = new Date().toISOString();
+  return { ...rerun, changelog: [{ at, kind: "edit", text: `You dropped "${ini.title}"${reason ? `: ${reason}` : ""}. The open quarters were re-run without it.` }, ...rerun.changelog] };
 }

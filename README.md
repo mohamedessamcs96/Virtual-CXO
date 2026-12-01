@@ -82,3 +82,17 @@ Decisions that shaped this (first vertical, market order, name) are in `docs/dec
 ## One definition per metric
 
 `src/lib/metrics.ts` holds cash cover (cash ÷ monthly total cost) and runway (cash ÷ monthly burn). The cockpit, the board's frontier and the Scenario Lab all read it, and the frontier and Scenario Lab show today's value next to the month-12 figure.
+
+## The tracking loop
+
+Approve → steps → close → score, with nothing typed that the system can derive (`src/server/tracking.ts`).
+
+- **Approve** a decision (Decision Room) or a plan quarter (Plan). The decision gets a ledger entry with machine-readable watch metrics; the quarter commits, writes a changelog entry and generates monthly actions and weekly steps.
+- **Lifecycle** of every ledger entry is derived, never stored: Approved → In progress → Live → Ready to score → Scored, or Reversed. Steps (owner, named person, date, status) are edited in the Ledger's "In flight" tab or the Plan's week view.
+- **Monthly close** is one inline card on the cockpit: four figures (last month shown as a placeholder, one tap to repeat it), only the watch metrics that can't be derived, at most one judgement question, partial saves, and a one-tap "nothing changed" skip. A complete close becomes a month on file.
+- **Triggers**: each watch metric is checked against its threshold after every close. A fired trigger offers "Roll back this decision", which cancels open steps and writes the reversal to the ledger, the plan's changelog and the audit log.
+- **Scoring** comes from the books (operating profit after go-live against the three months before, annualised, split across decisions live at the same time). A measured result, such as a holdout, can be entered instead.
+
+## Recommendations
+
+`/app/recommendations` (`src/server/recommendations.ts`) ranks what the board would do now: the plan's quantified candidates, monitoring rules that fired, and abstentions, the decision classes the board refuses to answer yet with the fix. Grouped as act now, this quarter and watch, and sorted by value at stake. Each card can convene the board, be added to the plan, or be dismissed with a reason. Dismissals hide the card for 90 days and are added to the company's "already ruled out" list.

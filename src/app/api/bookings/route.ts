@@ -3,7 +3,7 @@ import * as z from "zod/v4";
 import { COMPANY_SIZES, DEMO_MINUTES, isBookableSlot, REVENUE_BANDS, ROLES } from "@/lib/booking";
 import { bookings } from "@/server/store";
 import { StorageUnavailableError } from "@/server/store";
-import { readSession } from "@/server/auth";
+import { isStaff, readSession } from "@/server/auth";
 
 const BookingInput = z.object({
   slot_utc: z.iso.datetime(),
@@ -23,7 +23,7 @@ async function getImpl(req: NextRequest) {
   const all = await bookings.list();
   if (req.nextUrl.searchParams.get("view") === "all") {
     const session = await readSession(req.cookies.get("vcxo_session")?.value);
-    if (!session) return Response.json({ error: "unauthorized" }, { status: 401 });
+    if (!session || !isStaff(session.email)) return Response.json({ error: "unauthorized" }, { status: 401 });
     return Response.json({ bookings: all.sort((a, b) => a.slot_utc.localeCompare(b.slot_utc)) });
   }
   return Response.json({ taken: all.filter((b) => b.status === "confirmed").map((b) => b.slot_utc) });

@@ -53,7 +53,7 @@ export function DecisionPackageView({ pkg, onAdjust }: { pkg: DecisionPackage; o
       {pkg.approved ? (
         <p className="flex flex-wrap items-center gap-2 rounded-xl border border-success/30 bg-success-soft px-4 py-3 text-[13px]" role="status">
           <CircleCheck className="size-4 text-success" aria-hidden /> Approved on {fmtDate(pkg.approved.at, { month: "short", day: "numeric" })}. Its steps are now tracked.
-          <Link href="/app/actions" className="font-medium text-primary underline-offset-2 hover:underline">See actions</Link>
+          <Link href="/app/ledger?tab=in-flight" className="font-medium text-primary underline-offset-2 hover:underline">See actions</Link>
         </p>
       ) : null}
       {pkg.rejected ? (
@@ -109,7 +109,7 @@ export function DecisionPackageView({ pkg, onAdjust }: { pkg: DecisionPackage; o
                   )}
                 </HeroStat>
                 <HeroStat label="Pays for itself in">
-                  <span className="num text-2xl font-semibold">{card.payback_months === 0 ? "Immediately" : card.payback_months == null ? "Beyond 12 mo" : `${card.payback_months} months`}</span>
+                  <span className="num text-2xl font-semibold">{card.incremental_cost <= 0 ? "No new spend" : card.payback_months === 0 ? "Immediately" : card.payback_months == null ? "Beyond 12 mo" : `${card.payback_months} months`}</span>
                   <span className="mt-0.5 block text-[13px] text-muted-foreground">
                     <Num prov={{ kind: "simulation", ref: `${pkg.program_id}.${top.option_id}.p_positive`, label: "Share of simulated futures where this beats today's plan", detail: `${pkg.solver.draws.toLocaleString()} paired draws` }}>{Math.round(top.p_positive * 100)}%</Num> chance it beats doing nothing
                   </span>
@@ -236,6 +236,7 @@ function RejectDialog({ pkg, open, onOpenChange }: { pkg: DecisionPackage; open:
           </Field>
           <div className="flex justify-end gap-2">
             <Button type="button" variant="secondary" onClick={() => onOpenChange(false)}>Cancel</Button>
+            {reject.error ? <p role="alert" className="me-auto self-center text-[13px] text-danger">{(reject.error as Error).message}</p> : null}
             <Button type="submit" disabled={reject.isPending}>{reject.isPending ? <LoaderCircle className="animate-spin" /> : null} Decline</Button>
           </div>
         </form>
@@ -264,7 +265,7 @@ function OptionsCard({ pkg, dim }: { pkg: DecisionPackage; dim: boolean }) {
       <CardHeader>
         <div>
           <CardTitle>{pkg.tier === "recommended" ? "Recommendation and two alternatives" : "Options compared"}</CardTitle>
-          <CardDescription>12-month gross profit uplift on a shared scale. The bar is the 10th to 90th percentile range and the tick is the median.</CardDescription>
+          <CardDescription>12-month operating profit gain, after each option&apos;s own cost, on a shared scale. The bar is the 10th to 90th percentile range and the tick is the median.</CardDescription>
         </div>
       </CardHeader>
       <CardContent className={cn("space-y-3 transition-opacity", dim && "opacity-40")}>
@@ -760,7 +761,7 @@ function CommitForm({ pkg, onClose }: { pkg: DecisionPackage; onClose: () => voi
                 Close
               </Button>
               <Button asChild>
-                <Link href="/app/actions">See your actions</Link>
+                <Link href="/app/ledger?tab=in-flight">See your actions</Link>
               </Button>
             </div>
           </div>
@@ -805,6 +806,11 @@ function CommitForm({ pkg, onClose }: { pkg: DecisionPackage; onClose: () => voi
               <Button type="button" variant="secondary" onClick={() => onOpenChange(false)}>
                 Cancel
               </Button>
+              {commit.error ? (
+                <p role="alert" className="me-auto self-center text-[13px] text-danger">
+                  {(commit.error as Error).message || "Couldn't approve. Try again."}
+                </p>
+              ) : null}
               <Button type="submit" disabled={!ack || commit.isPending}>
                 {commit.isPending ? <LoaderCircle className="animate-spin" /> : <CircleCheck />} Approve and start tracking
               </Button>

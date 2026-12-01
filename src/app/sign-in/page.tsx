@@ -20,7 +20,7 @@ export default function SignInPage() {
     const res = await fetch("/api/auth/sign-in", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(demo ? { email: "ceo@demo-company.com", demo: true } : { email }),
+      body: JSON.stringify(demo ? { demo: true } : { email }),
     });
     if (!res.ok) {
       setError((await res.json().catch(() => null))?.message ?? "Sign-in failed. Try again.");

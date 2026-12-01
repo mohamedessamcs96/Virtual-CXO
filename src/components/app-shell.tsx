@@ -10,7 +10,7 @@ import {
   FlaskConical,
   Gauge,
   HeartPulse,
-  ListChecks,
+  Lightbulb,
   Menu,
   MessagesSquare,
   Moon,
@@ -33,29 +33,30 @@ import { useAsk, useTheme } from "./providers";
 import { LanguageToggle } from "@/lib/i18n";
 import { AskAgentDialog } from "./ask-agent-dialog";
 
+/** Eight items for a customer. Actions live inside the Ledger ("In flight"); demo requests are staff-only. */
 const NAV = [
-  { href: "/app", label: "Cockpit", icon: Gauge, hint: "KPIs, driver tree, decision queue" },
+  { href: "/app", label: "Cockpit", icon: Gauge, hint: "KPIs, driver tree, monthly close" },
+  { href: "/app/recommendations", label: "Recommendations", icon: Lightbulb, hint: "What the board would do now, ranked" },
   { href: "/app/decision-room", label: "Decision Room", icon: MessagesSquare, hint: "Convene the board on a question" },
-  { href: "/app/plan", label: "Plan", icon: Route, hint: "Annual goal, quarterly initiatives, changelog" },
-  { href: "/app/actions", label: "Actions", icon: ListChecks, hint: "Approved steps, owners and dates" },
+  { href: "/app/plan", label: "Plan", icon: Route, hint: "Annual goal, quarters, months, weeks" },
+  { href: "/app/ledger", label: "Decision Ledger", icon: BookOpenCheck, hint: "Decisions in flight and scored" },
   { href: "/app/scenario-lab", label: "Scenario Lab", icon: FlaskConical, hint: "Move levers, see the model respond" },
-  { href: "/app/ledger", label: "Decision Ledger", icon: BookOpenCheck, hint: "Predicted vs realized impact" },
   { href: "/app/data-health", label: "Data Health", icon: HeartPulse, hint: "Quality gates and what to fix" },
-  { href: "/app/demo-requests", label: "Demo requests", icon: CalendarDays, hint: "Meetings booked from the website" },
   { href: "/app/settings", label: "Settings", icon: Settings, hint: "Objective, constraints, roster" },
 ];
+const STAFF_NAV = [{ href: "/app/demo-requests", label: "Demo requests", icon: CalendarDays, hint: "Meetings booked from the website (staff only)" }];
 
 function isActive(pathname: string, href: string) {
   return href === "/app" ? pathname === "/app" : pathname.startsWith(href);
 }
 
-function NavList({ onNavigate }: { onNavigate?: () => void }) {
+function NavList({ onNavigate, staff }: { onNavigate?: () => void; staff?: boolean }) {
   const pathname = usePathname();
   const health = useDataHealth();
   const failing = health.data?.gates.filter((g) => g.status === "fail").length ?? 0;
   return (
     <nav aria-label="Main" className="flex flex-col gap-0.5">
-      {NAV.map((n) => {
+      {[...NAV, ...(staff ? STAFF_NAV : [])].map((n) => {
         const active = isActive(pathname, n.href);
         const Icon = n.icon;
         return (
@@ -142,8 +143,18 @@ function EngineStatus() {
   );
 }
 
-export function AppShell({ children, companyName }: { children: React.ReactNode; companyName: string }) {
-  const firm = useQuery({ queryKey: ["firm-state"], queryFn: async () => (await (await fetch("/api/v1/firm-state")).json()) as { snapshot_version: string; snapshot_at: string } });
+export function AppShell({ children, companyName, staff = false }: { children: React.ReactNode; companyName: string; staff?: boolean }) {
+  const firm = useQuery({
+    queryKey: ["firm-state"],
+    queryFn: async () => {
+      const r = await fetch("/api/v1/firm-state");
+      if (!r.ok) throw new Error(String(r.status));
+      return (await r.json()) as { snapshot_version: string; snapshot_at: string };
+    },
+    retry: 3,
+    retryDelay: 800,
+  });
+  const snapAt = firm.data?.snapshot_at && !Number.isNaN(Date.parse(firm.data.snapshot_at)) ? firm.data.snapshot_at : null;
   const router = useRouter();
   const [mobileOpen, setMobileOpen] = React.useState(false);
   const { openAsk } = useAsk();
@@ -165,7 +176,7 @@ export function AppShell({ children, companyName }: { children: React.ReactNode;
       <aside className="sticky top-0 hidden h-screen w-60 shrink-0 flex-col justify-between border-e bg-card px-3 py-4 lg:flex">
         <div className="space-y-6">
           <Brand companyName={companyName} />
-          <NavList />
+          <NavList staff={staff} />
         </div>
         <SidebarFooter />
       </aside>
@@ -182,7 +193,7 @@ export function AppShell({ children, companyName }: { children: React.ReactNode;
                   <X />
                 </Button>
               </div>
-              <NavList onNavigate={() => setMobileOpen(false)} />
+              <NavList staff={staff} onNavigate={() => setMobileOpen(false)} />
             </div>
             <SidebarFooter />
           </div>
@@ -194,17 +205,19 @@ export function AppShell({ children, companyName }: { children: React.ReactNode;
           <Button variant="ghost" size="icon-sm" className="lg:hidden" aria-label="Open menu" onClick={() => setMobileOpen(true)}>
             <Menu />
           </Button>
+          {snapAt && firm.data ? (
           <Tooltip content="Every number on screen is computed from this KPI snapshot. Sessions store it for replay.">
             <Link
               href="/app/data-health"
               className="hidden items-center gap-2 rounded-full border bg-card px-3 py-1 text-xs text-muted-foreground hover:text-foreground sm:inline-flex"
             >
               <span className="size-1.5 rounded-full bg-success" aria-hidden />
-              <span className="font-mono">{firm.data?.snapshot_version ?? "…"}</span>
+              <span className="font-mono">{firm.data.snapshot_version}</span>
               <span aria-hidden>·</span>
-              <span>updated {firm.data ? fmtDate(firm.data.snapshot_at, { month: "short", day: "numeric" }) : "…"}</span>
+              <span>updated {fmtDate(snapAt, { month: "short", day: "numeric" })}</span>
             </Link>
           </Tooltip>
+          ) : null}
           <EngineStatus />
           <div className="ms-auto flex items-center gap-1.5">
             <Button variant="secondary" size="sm" onClick={() => openAsk()} aria-keyshortcuts="Meta+J">

@@ -40,3 +40,15 @@ export async function readSession(token: string | undefined | null): Promise<Ses
     return null;
   }
 }
+
+/**
+ * Staff (the Mashura team) see internal screens such as demo requests. Customers never do.
+ * Set STAFF_EMAILS (comma-separated addresses) or STAFF_DOMAINS (comma-separated domains).
+ */
+export function isStaff(email: string | undefined | null) {
+  if (!email) return false;
+  const e = email.toLowerCase();
+  const emails = (process.env.STAFF_EMAILS ?? "").split(",").map((s) => s.trim().toLowerCase()).filter(Boolean);
+  const domains = (process.env.STAFF_DOMAINS ?? "").split(",").map((s) => s.trim().toLowerCase().replace(/^@/, "")).filter(Boolean);
+  return emails.includes(e) || domains.some((d) => e.endsWith(`@${d}`));
+}

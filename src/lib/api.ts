@@ -13,9 +13,12 @@ import type {
   RiskFlag,
   TrackedAction,
   StandingPlan,
+  MonthClose,
+  Recommendation,
   AgentId,
 } from "./types";
 import type { simulateScenario as simulate } from "@/server/quant/scenario";
+import type { MonthRow } from "./company";
 
 /** Swap to the FastAPI core-api by setting NEXT_PUBLIC_API_BASE, e.g. https://api.example.com */
 export const API_BASE = process.env.NEXT_PUBLIC_API_BASE ?? "/api";
@@ -145,20 +148,86 @@ export function usePlanAction() {
 
 export const useActions = () => useQuery({ queryKey: ["actions"], queryFn: () => request<{ actions: TrackedAction[] }>("/actions") });
 
-export function useSetActionStatus() {
+export type ActionPatch = { id: string; status?: Exclude<TrackedAction["status"], "cancelled">; owner?: string; due?: string; assignee_name?: string; assignee_email?: string };
+
+/** Edit a step: status, owner, date or the named person doing it. Optimistic, rolled back on error. */
+export function useUpdateAction() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (b: { id: string; status: TrackedAction["status"] }) => post<TrackedAction>(`/actions/${b.id}`, { status: b.status }),
+    mutationFn: ({ id, ...b }: ActionPatch) => post<TrackedAction>(`/actions/${id}`, b),
     onMutate: async (b) => {
       await qc.cancelQueries({ queryKey: ["actions"] });
       const prev = qc.getQueryData<{ actions: TrackedAction[] }>(["actions"]);
-      if (prev) qc.setQueryData(["actions"], { actions: prev.actions.map((a) => (a.id === b.id ? { ...a, status: b.status } : a)) });
+      if (prev) qc.setQueryData(["actions"], { actions: prev.actions.map((a) => (a.id === b.id ? { ...a, ...(b.status ? { status: b.status } : {}), ...(b.owner ? { owner: b.owner } : {}), ...(b.due ? { due: b.due } : {}) } : a)) });
       return { prev };
     },
     onError: (_e, _b, ctx) => ctx?.prev && qc.setQueryData(["actions"], ctx.prev),
-    onSettled: () => qc.invalidateQueries({ queryKey: ["actions"] }),
+    onSettled: () => {
+      qc.invalidateQueries({ queryKey: ["actions"] });
+      qc.invalidateQueries({ queryKey: ["ledger"] });
+    },
   });
 }
+
+export function useReverseDecision() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (b: { id: string; metric_id?: string; note?: string }) => post<LedgerEntry>(`/decisions/${b.id}/reverse`, b),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["ledger"] });
+      qc.invalidateQueries({ queryKey: ["actions"] });
+      qc.invalidateQueries({ queryKey: ["plan"] });
+    },
+  });
+}
+
+export function useScoreFromBooks() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => post<LedgerEntry>(`/decisions/${id}/outcomes`, { use_books: true }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["ledger"] });
+      qc.invalidateQueries({ queryKey: ["plan"] });
+    },
+  });
+}
+
+export type CloseInfo = {
+  due: { period: string; label: string } | null;
+  draft: MonthClose | null;
+  prefill: MonthRow | null;
+  last_close: MonthClose | null;
+  watch: { metric_id: string; label: string; last: number | null }[];
+  derived: string[];
+  judgement: { id: string; question: string; options: string[] };
+  buys: string;
+};
+export const useClose = () => useQuery({ queryKey: ["close"], queryFn: () => request<CloseInfo>("/close") });
+
+export function useSaveClose() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (b: { period: string; figures?: Partial<MonthClose["figures"]>; watch?: Record<string, number | null>; judgement?: MonthClose["judgement"]; skipped?: boolean }) => post<MonthClose>("/close", b),
+    onSuccess: (r) => {
+      qc.invalidateQueries({ queryKey: ["close"] });
+      if (r.complete || r.skipped) qc.invalidateQueries();
+    },
+  });
+}
+
+export const useRecommendations = () =>
+  useQuery({ queryKey: ["recommendations"], queryFn: () => request<{ items: Recommendation[]; dismissed: { key: string; title: string; reason: string; at: string }[] }>("/recommendations") });
+
+export function useDismissRecommendation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (b: { key: string; title: string; reason: string }) => post<{ ok: true }>(`/recommendations/${encodeURIComponent(b.key)}/dismiss`, b),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["recommendations"] }),
+  });
+}
+
+export const usePresets = () =>
+  useQuery({ queryKey: ["presets"], queryFn: () => request<{ presets: { id: string; name: string; description: string; levers: Record<string, number> }[] }>("/scenarios/presets"), staleTime: 300_000 });
 
 export const simulateScenario = (levers: Record<string, number>) => post<SimResult>("/scenarios/simulate", { levers });
 

@@ -235,6 +235,13 @@ export function deriveSnapshot(c: CompanyState) {
     lever("spend.channel.outbound", "Outbound programme", com.spend_outbound ?? 0, `${cur}/mo`, "cmo", "continuous", 21, "free", 5000),
     { ...lever("headcount.sales", "Sales reps", com.sales_reps ?? 0, "reps", "cso", "integer", 45, "costly", 1), lb: Math.max(0, (com.sales_reps ?? 0) - 2), ub: (com.sales_reps ?? 0) + 3 },
     { ...lever("price.list", "List price change", 0, "%", "cfo", "continuous", 30, "costly", 1), lb: -10, ub: 15 },
+    // Levers from the business profile (Scenario Lab). Simple, stated rules until their decision classes ship.
+    { ...lever("collection.days", "Days clients take to pay", COLLECTION_DAYS[c.business?.collection_days ?? ""] ?? 60, "days", "cfo", "integer", 30, "costly", 5), lb: 15, ub: 150 },
+    ...(com.utilization_pct != null ? [{ ...lever("utilization.billable", "Billable utilization", com.utilization_pct, "%", "coo", "continuous", 30, "free", 1), lb: 40, ub: 95 }] : []),
+    { ...lever("opex.change", "Operating expense change", 0, "%", "cfo", "continuous", 30, "costly", 1), lb: -30, ub: 30 },
+    { ...lever("headcount.nonsales", "Non-sales hires", 0, "people", "chro", "integer", 45, "costly", 1), lb: -5, ub: 10 },
+    { ...lever("price.discount", "Average discount given", 0, "%", "cso", "continuous", 14, "free", 1), lb: 0, ub: 30 },
+    ...(com.top_client_share_pct != null ? [{ ...lever("client.top_loss", "Revenue lost from the largest client", 0, "%", "risk", "continuous", 0, "costly", 10), lb: 0, ub: 100 }] : []),
   ];
 
   // ---- data health ---------------------------------------------------------------
@@ -324,5 +331,7 @@ export function deriveSnapshot(c: CompanyState) {
 }
 
 export type Snapshot = ReturnType<typeof deriveSnapshot>;
+
+const COLLECTION_DAYS: Record<string, number> = { "30 days": 30, "60 days": 60, "90 days": 90, "Over 90 days": 120 };
 
 export const fmtMoneyFor = (c: CompanyState) => (n: number) => fmtMoney(n, { currency: c.profile.currency || "EGP" });

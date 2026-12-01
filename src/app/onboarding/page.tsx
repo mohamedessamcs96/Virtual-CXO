@@ -218,11 +218,18 @@ export default function OnboardingPage() {
               variant="ghost"
               size="sm"
               onClick={() => {
+                // Only this step: the confidence meter must reflect what has actually been answered.
                 const s = sampleCompany(c.tenant);
-                set((x) => ({ ...s, status: "draft", step: x.step, confirmed_at: undefined }));
+                set((x) => {
+                  if (x.step === 0) return { ...x, profile: { ...s.profile, name: x.profile.name || s.profile.name } };
+                  if (x.step === 1) return { ...x, business: s.business };
+                  if (x.step === 2) return { ...x, objective: s.objective };
+                  if (x.step === 3) return { ...x, months: s.months };
+                  return { ...x, commercial: s.commercial };
+                });
               }}
             >
-              <Sparkles /> Fill with sample numbers
+              <Sparkles /> Fill this step with sample answers
             </Button>
           ) : null}
         </div>

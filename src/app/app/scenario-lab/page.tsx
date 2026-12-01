@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { Bookmark, LoaderCircle, MessagesSquare, RotateCcw, Trash2, TriangleExclamationPoint } from "lucide-react";
 import { AGENTS } from "@/lib/agents";
-import { simulateScenario, useLevers } from "@/lib/api";
+import { simulateScenario, useLevers, usePresets } from "@/lib/api";
 import type { Lever } from "@/lib/types";
 import { cn, fmtMoney, fmtValue } from "@/lib/utils";
 import { AgentAvatar } from "@/components/agent-avatar";
@@ -19,6 +19,7 @@ import { EmptyState, PageHeader, Skeleton } from "@/components/ui/misc";
 import { Slider } from "@/components/ui/slider";
 
 type Saved = { id: string; name: string; values: Record<string, number>; gp: number };
+const COMPONENT_LABEL: Record<string, string> = { meta: "Meta", google: "Google", outbound: "Outbound", reps: "Sales reps", price: "List price", utilization: "Utilization", opex: "Operating expense", hires: "Non-sales hires", discount: "Discount", client: "Largest client" };
 
 function useDebounced<T>(value: T, ms: number) {
   const [v, setV] = React.useState(value);
@@ -29,8 +30,12 @@ function useDebounced<T>(value: T, ms: number) {
   return v;
 }
 
+/** Levers that are a change from today (signed) rather than a level (unsigned). */
+const DELTA_LEVERS = new Set(["price.list", "opex.change"]);
+
 function fmtLever(l: Lever, v: number) {
-  if (l.unit === "%") return `${v > 0 ? "+" : ""}${v}%`;
+  if (l.unit === "%") return DELTA_LEVERS.has(l.lever_id) ? `${v > 0 ? "+" : ""}${v}%` : `${v}%`;
+  if (l.lever_id === "headcount.nonsales") return `${v > 0 ? "+" : ""}${v} people`;
   if (l.unit.startsWith("EGP")) return `${fmtMoney(v)}/mo`;
   return `${v} ${l.unit}`;
 }
@@ -98,6 +103,8 @@ export default function ScenarioLabPage() {
         }
       />
 
+      <Presets onPick={(levers) => setValues(levers)} />
+
       <div className="grid gap-6 xl:grid-cols-[380px_minmax(0,1fr)]">
         <div className="space-y-6">
           <Card>
@@ -135,6 +142,11 @@ export default function ScenarioLabPage() {
                           />
                           <span className="pointer-events-none absolute top-1/2 h-3 w-0.5 -translate-y-1/2 rounded bg-muted-foreground/50" style={{ left: `${((l.current_value - l.lb) / (l.ub - l.lb)) * 100}%` }} aria-hidden />
                         </div>
+                        {r?.warnings.filter((w) => w.lever_id === l.lever_id).map((w) => (
+                          <p key={w.text} role="alert" className="flex items-start gap-1.5 rounded-md bg-danger-soft/60 px-2 py-1 text-[11px] text-danger">
+                            <TriangleExclamationPoint className="mt-px size-3 shrink-0" aria-hidden /> {w.text}
+                          </p>
+                        ))}
                         <div className="flex justify-between text-[11px] text-muted-foreground">
                           <span>
                             {AGENTS[l.owner_agent].short} · {l.lead_time_days}d lead · {l.reversibility}
@@ -164,7 +176,7 @@ export default function ScenarioLabPage() {
                 onSubmit={(e) => {
                   e.preventDefault();
                   if (!name.trim() || !r) return;
-                  persist([{ id: crypto.randomUUID(), name: name.trim(), values, gp: r.gross_profit.p50 }, ...saved]);
+                  persist([{ id: crypto.randomUUID(), name: name.trim(), values, gp: r.op_profit.p50 }, ...saved]);
                   setName("");
                 }}
               >
@@ -181,7 +193,7 @@ export default function ScenarioLabPage() {
                     <li key={s.id} className="flex items-center justify-between gap-2 px-3 py-2.5">
                       <button className="min-w-0 text-start" onClick={() => setValues(s.values)}>
                         <span className="block truncate text-[13px] font-medium">{s.name}</span>
-                        <span className="num block text-[11px] text-muted-foreground">12m GP {fmtMoney(s.gp)}</span>
+                        <span className="num block text-[11px] text-muted-foreground">12-month operating profit {fmtMoney(s.gp)}</span>
                       </button>
                       <Button variant="ghost" size="icon-sm" aria-label={`Delete ${s.name}`} onClick={() => persist(saved.filter((x) => x.id !== s.id))}>
                         <Trash2 />
@@ -190,16 +202,17 @@ export default function ScenarioLabPage() {
                   ))}
                 </ul>
               )}
+              {saved.length >= 1 ? <Compare saved={saved} current={values} /> : null}
             </CardContent>
           </Card>
         </div>
 
         <div className="min-w-0 space-y-6">
           <section aria-label="Scenario outcome" aria-busy={computing} className="grid gap-4 sm:grid-cols-3">
-            <OutcomeTile label="12-month gross profit" loading={!r}>
+            <OutcomeTile label="12-month operating profit" loading={!r}>
               {r ? (
                 <>
-                  <EstimateText e={r.gross_profit} className="text-2xl font-semibold" rangeClassName="text-[13px]" />
+                  <EstimateText e={r.op_profit} className="text-2xl font-semibold" rangeClassName="text-[13px]" />
                   <span className={cn("num mt-1 block text-xs font-medium", r.delta_vs_today >= 0 ? "text-success" : "text-danger")}>{fmtMoney(r.delta_vs_today, { sign: true })} vs today</span>
                 </>
               ) : null}
@@ -258,7 +271,7 @@ export default function ScenarioLabPage() {
             <CardHeader>
               <div>
                 <CardTitle>What moves the result most</CardTitle>
-                <CardDescription>Change in 12-month gross profit when each parameter is 25% worse or 25% better than estimated. Long bars are where better data pays off.</CardDescription>
+                <CardDescription>Change in 12-month operating profit when each parameter is 25% worse or 25% better than estimated. Long bars are where better data pays off.</CardDescription>
               </div>
             </CardHeader>
             <CardContent className={cn("transition-opacity", computing && "opacity-60")}>
@@ -273,9 +286,9 @@ export default function ScenarioLabPage() {
               </CardHeader>
               <CardContent>
                 <dl className="grid gap-2 sm:grid-cols-3">
-                  {Object.entries(r.components).map(([k, v]) => (
+                  {Object.entries(r.components).filter(([, v]) => Math.abs(v) >= 1).map(([k, v]) => (
                     <div key={k} className="flex items-center justify-between rounded-lg bg-muted/50 px-3 py-2 text-[13px]">
-                      <dt className="capitalize text-muted-foreground">{k}</dt>
+                      <dt className="text-muted-foreground">{COMPONENT_LABEL[k] ?? k}</dt>
                       <dd className={cn("num font-medium", v > 1 ? "text-success" : v < -1 ? "text-danger" : "")}>{fmtValue(Math.round(v), "EGP", { sign: true })}</dd>
                     </div>
                   ))}
@@ -297,5 +310,71 @@ function OutcomeTile({ label, children, loading }: { label: string; children: Re
         {loading ? <Skeleton className="h-12" /> : children}
       </CardContent>
     </Card>
+  );
+}
+
+function Presets({ onPick }: { onPick: (levers: Record<string, number>) => void }) {
+  const { data, isLoading } = usePresets();
+  if (isLoading) return <Skeleton className="h-16 rounded-xl" />;
+  if (!data?.presets.length) return null;
+  return (
+    <section aria-label="Starting points" className="grid gap-3 md:grid-cols-3">
+      {data.presets.map((p) => (
+        <button key={p.id} type="button" onClick={() => onPick(p.levers)} className="rounded-xl border bg-card p-3 text-start transition-colors hover:border-primary/40 hover:bg-primary-soft/30">
+          <span className="block text-[13px] font-semibold">Start from: {p.name}</span>
+          <span className="block text-xs text-muted-foreground">{p.description}</span>
+        </button>
+      ))}
+    </section>
+  );
+}
+
+/** Two scenarios side by side, recomputed on the same model. */
+function Compare({ saved, current }: { saved: Saved[]; current: Record<string, number> }) {
+  const options = [{ id: "current", name: "Current sliders", values: current }, ...saved.map((s) => ({ id: s.id, name: s.name, values: s.values }))];
+  const [a, setA] = React.useState(options[0].id);
+  const [b, setB] = React.useState(options[1]?.id ?? options[0].id);
+  const A = options.find((o) => o.id === a) ?? options[0];
+  const B = options.find((o) => o.id === b) ?? options[1] ?? options[0];
+  const ra = useQuery({ queryKey: ["simulate", A.values], queryFn: () => simulateScenario(A.values) });
+  const rb = useQuery({ queryKey: ["simulate", B.values], queryFn: () => simulateScenario(B.values) });
+  const rows: [string, (r: NonNullable<typeof ra.data>) => string][] = [
+    ["Operating profit, 12 months", (r) => fmtMoney(r.op_profit.p50)],
+    ["vs today", (r) => fmtMoney(r.delta_vs_today, { sign: true })],
+    ["Cash cover, month 12", (r) => `${r.runway.p50.toFixed(1)} mo`],
+    ["Lowest cash", (r) => fmtMoney(r.min_cash)],
+    ["Cash floor", (r) => (r.floor_breach_month ? `at risk by ${r.floor_breach_month}` : "holds")],
+  ];
+  const pick = (v: string, set: (s: string) => void, label: string) => (
+    <select aria-label={label} value={v} onChange={(e) => set(e.target.value)} className="h-8 w-full min-w-24 truncate rounded-md border bg-card px-2 text-xs">
+      {options.map((o) => (
+        <option key={o.id} value={o.id}>
+          {o.name}
+        </option>
+      ))}
+    </select>
+  );
+  return (
+    <div className="space-y-2 rounded-xl border p-3">
+      <p className="text-[13px] font-semibold">Compare side by side</p>
+      <table className="w-full text-xs">
+        <thead>
+          <tr>
+            <th scope="col" className="w-2/5" />
+            <th scope="col" className="px-1 pb-1.5 font-normal">{pick(a, setA, "First scenario")}</th>
+            <th scope="col" className="px-1 pb-1.5 font-normal">{pick(b, setB, "Second scenario")}</th>
+          </tr>
+        </thead>
+        <tbody className="divide-y">
+          {rows.map(([label, f]) => (
+            <tr key={label}>
+              <th scope="row" className="py-1.5 text-start font-normal text-muted-foreground">{label}</th>
+              <td className="num px-1 py-1.5 text-end font-medium">{ra.data ? f(ra.data) : "…"}</td>
+              <td className="num px-1 py-1.5 text-end font-medium">{rb.data ? f(rb.data) : "…"}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
   );
 }

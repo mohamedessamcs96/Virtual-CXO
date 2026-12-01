@@ -35,6 +35,20 @@ function trRaw(s: string): string | null {
   const exact = AR[s];
   if (exact) return exact;
   if (s.startsWith("Evidence: ")) return "الدليل: " + s.slice(10);
+  // Sentences assembled from parts: translate each part.
+  for (const [en, ar] of PREFIXES) if (s.startsWith(en)) return ar + (trRaw(s.slice(en.length)) ?? s.slice(en.length));
+  let m = s.match(/^Raised (\w{3} \d+) by the rule: (.+)$/);
+  if (m) return `أُثير في ${trRaw(m[1]) ?? m[1]} بقاعدة: ${trRaw(m[2]) ?? trRaw(m[2].charAt(0).toUpperCase() + m[2].slice(1)) ?? m[2]}`;
+  m = s.match(/^Quantified (\w{3} \d+) by the board's model from your numbers$/);
+  if (m) return `قيس في ${trRaw(m[1]) ?? m[1]} بنموذج المجلس من أرقامك`;
+  m = s.match(/^This scores "(.+)" against its prediction and tightens next quarter's forecast\.$/);
+  if (m) return `هذا يقيّم «${trRaw(m[1]) ?? m[1]}» مقابل توقعه ويُحكم توقعات الربع القادم.`;
+  if (s.includes(" Not yet: ")) {
+    const [a, b] = s.split(" Not yet: ");
+    const ta = trRaw(a) ?? a;
+    const tb = trRaw(b.charAt(0).toUpperCase() + b.slice(1)) ?? b;
+    if (ta !== a || tb !== b) return `${ta} ليس بعد: ${tb}`;
+  }
   if (s.startsWith("Reviewing ")) {
     const rest = s.slice(10);
     const r = trRaw(rest) ?? trRaw(rest[0].toUpperCase() + rest.slice(1));
@@ -54,6 +68,15 @@ function trRaw(s: string): string | null {
   }
   return null;
 }
+
+const PREFIXES: [string, string][] = [
+  ["Status of: ", "حالة: "],
+  ["Owner of: ", "مسؤول: "],
+  ["Due date of: ", "موعد: "],
+  ["Person doing: ", "المنفّذ: "],
+  ["Attribution method for ", "طريقة القياس لـ "],
+  ["Column for ", "عمود "],
+];
 
 const ATTRS = ["placeholder", "aria-label", "title", "alt"] as const;
 const textOrig = new WeakMap<Node, { en: string; ar: string }>();

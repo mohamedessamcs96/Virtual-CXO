@@ -122,7 +122,7 @@ export const SCRIPTED = {
         }
       : {
           decision_class: "budget_allocation",
-          framing: "The question is how to deploy growth budget across paid channels, outbound and sales headcount. The objective is gross profit over the horizon, within the cash floor.",
+          framing: "The question is how to deploy growth budget across paid channels, outbound and sales headcount. The objective is operating profit over the horizon, after the cost of the plan, within the cash floor.",
           participants_rationale: "Marketing owns channel budgets, sales and people own hiring, finance owns the cash constraint.",
           missing_inputs: [],
         };
@@ -213,7 +213,7 @@ export const SCRIPTED = {
   },
   arbitration(): Arbitration {
     return {
-      rationale: "The recommended plan wins on expected gross profit and keeps cash above the floor in every month. It moves money toward the channels with the most room to grow, and the downside case is covered by a reversal trigger.",
+      rationale: "The recommended plan wins on expected operating profit and keeps cash above the floor in every month. It moves money toward the channels with the most room to grow, and the downside case is covered by a reversal trigger.",
       failure_scenario: "Outbound cannot turn the extra budget into meetings, so the reallocated spend is wasted while paid reach decays.",
       steps: [
         { text: "Rebalance channel budgets to the recommended levels from the next billing cycle", owner_role: "Marketing lead" },

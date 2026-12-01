@@ -161,7 +161,8 @@ export function sampleCompany(tenant: string, now = new Date()): CompanyState {
   const rev = [4.12, 4.05, 4.31, 4.48, 4.39, 4.62, 4.71, 4.55, 4.88, 4.97, 5.04, 4.82];
   const dc = [2.6, 2.55, 2.68, 2.74, 2.73, 2.86, 2.9, 2.84, 3.0, 3.06, 3.1, 2.98];
   const cash = [12.9, 12.4, 12.1, 11.9, 11.5, 11.2, 10.9, 10.6, 10.4, 10.2, 9.95, 9.62];
-  const periods = last12Periods(now);
+  // The sample's books end one month short, so last month's close is waiting on the cockpit in a demo.
+  const periods = last12Periods(new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 15)));
   return {
     ...emptyCompany(tenant, now),
     status: "confirmed",

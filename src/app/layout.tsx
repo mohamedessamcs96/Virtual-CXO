@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from "next";
+import Script from "next/script";
 import { cookies } from "next/headers";
 import { IBM_Plex_Mono, IBM_Plex_Sans, IBM_Plex_Sans_Arabic, Newsreader } from "next/font/google";
 import { BRAND } from "@/lib/brand";
@@ -27,10 +28,11 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
   const lang: Lang = (await cookies()).get("lang")?.value === "ar" ? "ar" : "en";
   return (
     <html lang={lang} dir={lang === "ar" ? "rtl" : "ltr"} suppressHydrationWarning className={`${sans.variable} ${mono.variable} ${display.variable} ${arabic.variable} h-full antialiased`}>
-      <head>
-        <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
-      </head>
       <body className="min-h-full font-sans">
+        {/* Sets the colour theme before first paint, without a script element inside React's tree. */}
+        <Script id="theme" strategy="beforeInteractive">
+          {THEME_SCRIPT}
+        </Script>
         <LangProvider initial={lang}>
           <Providers>{children}</Providers>
         </LangProvider>

@@ -13,7 +13,7 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 import { createHash } from "node:crypto";
 import { Redis } from "@upstash/redis";
-import type { BoardSession, DecisionPackage, LedgerEntry, SessionEvent, StandingPlan, TrackedAction } from "@/lib/types";
+import type { BoardSession, DecisionPackage, LedgerEntry, MonthClose, SessionEvent, StandingPlan, TrackedAction } from "@/lib/types";
 import type { CompanyState } from "@/lib/company";
 import { LEDGER } from "@/lib/mock/data";
 
@@ -249,14 +249,45 @@ export const actions = {
     const ids = new Set(items.map((i) => i.id));
     await db().set(aKey(tenant), [...items, ...all.filter((a) => !ids.has(a.id))]);
   },
-  async setStatus(tenant: string, id: string, status: TrackedAction["status"]) {
+  async update(tenant: string, id: string, patch: Partial<Pick<TrackedAction, "status" | "owner" | "due" | "assignee">>) {
     const all = await actions.list(tenant);
     const a = all.find((x) => x.id === id);
     if (!a) return null;
-    a.status = status;
-    a.updated_at = new Date().toISOString();
+    Object.assign(a, patch, { updated_at: new Date().toISOString() });
     await db().set(aKey(tenant), all);
     return a;
+  },
+  async setMany(tenant: string, ids: string[], status: TrackedAction["status"]) {
+    const all = await actions.list(tenant);
+    const now = new Date().toISOString();
+    for (const a of all) if (ids.includes(a.id)) Object.assign(a, { status, updated_at: now });
+    await db().set(aKey(tenant), all);
+  },
+};
+
+// ---- monthly closes ---------------------------------------------------------------
+const clKey = (tenant: string) => `closes:${tenantKey(tenant)}`;
+export const closes = {
+  async list(tenant: string): Promise<MonthClose[]> {
+    return (await db().get<MonthClose[]>(clKey(tenant))) ?? [];
+  },
+  async save(tenant: string, c: MonthClose) {
+    const all = await closes.list(tenant);
+    await db().set(clKey(tenant), [c, ...all.filter((x) => x.period !== c.period)].sort((a, b) => b.period.localeCompare(a.period)).slice(0, 36));
+    return c;
+  },
+};
+
+// ---- dismissed recommendations ----------------------------------------------------------
+export type Dismissal = { key: string; title: string; reason: string; at: string };
+const dKey = (tenant: string) => `dismissed:${tenantKey(tenant)}`;
+export const dismissals = {
+  async list(tenant: string): Promise<Dismissal[]> {
+    return (await db().get<Dismissal[]>(dKey(tenant))) ?? [];
+  },
+  async add(tenant: string, d: Dismissal) {
+    const all = await dismissals.list(tenant);
+    await db().set(dKey(tenant), [d, ...all.filter((x) => x.key !== d.key)].slice(0, 100));
   },
 };
 

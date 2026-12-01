@@ -80,7 +80,7 @@ function resultsTable(q: QuantResult) {
   return q.options
     .map(
       (o) =>
-        `- [${o.option_id}] ${o.title} | levers: ${o.levers.map((l) => `${l.label} ${l.delta}`).join(", ")} | 12m gross profit uplift: median ${k(o.uplift.p50)} (P10 ${k(o.uplift.p10)}, P90 ${k(o.uplift.p90)}) | chance it beats today's plan: ${Math.round(o.p_positive * 100)}% | ROI: ${o.roi ? `${o.roi.p50.toFixed(2)}×` : "n/a (no net new cost)"} | ${o.feasible ? "feasible" : "INFEASIBLE"}${o.solve.binding.length ? ` | binding: ${o.solve.binding.join(", ")}` : ""}`,
+        `- [${o.option_id}] ${o.title} | levers: ${o.levers.map((l) => `${l.label} ${l.delta}`).join(", ")} | 12m operating profit gain (net of the plan's cost): median ${k(o.uplift.p50)} (P10 ${k(o.uplift.p10)}, P90 ${k(o.uplift.p90)}) | chance it beats today's plan: ${Math.round(o.p_positive * 100)}% | ROI: ${o.roi ? `${o.roi.p50.toFixed(2)}×` : "n/a (no net new cost)"} | ${o.feasible ? "feasible" : "INFEASIBLE"}${o.solve.binding.length ? ` | binding: ${o.solve.binding.join(", ")}` : ""}`,
     )
     .join("\n");
 }
@@ -177,7 +177,7 @@ export function buildPackage(rec: SessionRecord, q: QuantResult, inputs: QuantIn
 
   const recommendation =
     tier === "recommended"
-      ? `${lead.title}: ${lead.levers.map((l) => `${l.label} ${l.delta}`).join(", ")}. Expected 12-month gross profit uplift of ${fmtMoney(lead.uplift.p50, { sign: true })}, with a ${Math.round(lead.p_positive * 100)}% chance of beating today's plan.`
+      ? `${lead.title}: ${lead.levers.map((l) => `${l.label} ${l.delta}`).join(", ")}. Expected 12-month operating profit gain of ${fmtMoney(lead.uplift.p50, { sign: true })}, with a ${Math.round(lead.p_positive * 100)}% chance of beating today's plan.`
       : `No single ranked recommendation. ${lead.title} leads on expected profit, but the evidence is not strong enough to rank it.`;
 
   const base = Date.now();
@@ -225,12 +225,12 @@ export function buildPackage(rec: SessionRecord, q: QuantResult, inputs: QuantIn
     steps: inputs.arbitration.steps.slice(0, 4).map((st, i) => ({ text: groundedToString(checkGroundedness(st.text, facts)) || st.text.replace(/\d/g, ""), owner: st.owner_role, due: due[i] })),
     watch: [
       leads && leadsTarget
-        ? { metric: "Qualified leads / month", current: leads.display, trigger: `< ${leadsTarget} within 60 days → revert outbound budget`, prov: { kind: "metric", ref: "leads.month", label: leads.label, snapshot: snap } }
-        : { metric: "Revenue / month", current: metric("revenue.month.latest")!.display, trigger: "Below trend two months running → reconvene the board", prov: { kind: "metric", ref: "revenue.month.latest", label: metric("revenue.month.latest")!.label, snapshot: snap } },
+        ? { metric: "Qualified leads / month", current: leads.display, trigger: `< ${leadsTarget} within 60 days → revert outbound budget`, prov: { kind: "metric", ref: "leads.month", label: leads.label, snapshot: snap }, metric_id: "leads.month", value: leads.value, threshold: leadsTarget, direction: "below" as const, action: "revert" as const, kind: "count" as const }
+        : { metric: "Revenue / month", current: metric("revenue.month.latest")!.display, trigger: "Below trend two months running → reconvene the board", prov: { kind: "metric", ref: "revenue.month.latest", label: metric("revenue.month.latest")!.label, snapshot: snap }, metric_id: "revenue.month.latest", value: metric("revenue.month.latest")!.value, threshold: metric("revenue.month.latest")!.value * 0.95, direction: "below" as const, action: "reconvene" as const, kind: "money" as const },
       metric("cost_per_lead")
-        ? { metric: "Cost per qualified lead", current: metric("cost_per_lead")!.display, trigger: "Up more than 25% over two months → reconvene the board", prov: { kind: "metric", ref: "cost_per_lead", label: metric("cost_per_lead")!.label, snapshot: snap } }
-        : { metric: "Gross margin", current: metric("gross_margin_pct.latest")!.display, trigger: "Down more than 2 points → reconvene the board", prov: { kind: "metric", ref: "gross_margin_pct.latest", label: metric("gross_margin_pct.latest")!.label, snapshot: snap } },
-      { metric: "Cash balance", current: metric("cash_balance.latest")!.display, trigger: company.objective.cash_floor ? `Within ${fmtMoney(company.objective.cash_floor * 0.2, { currency: cur })} of the floor → freeze new hires` : "Falls two months running → freeze new hires", prov: { kind: "metric", ref: "cash_balance.latest", label: metric("cash_balance.latest")!.label, snapshot: snap } },
+        ? { metric: "Cost per qualified lead", current: metric("cost_per_lead")!.display, trigger: "Up more than 25% over two months → reconvene the board", prov: { kind: "metric", ref: "cost_per_lead", label: metric("cost_per_lead")!.label, snapshot: snap }, metric_id: "cost_per_lead", value: metric("cost_per_lead")!.value, threshold: metric("cost_per_lead")!.value * 1.25, direction: "above" as const, action: "reconvene" as const, kind: "money" as const }
+        : { metric: "Gross margin", current: metric("gross_margin_pct.latest")!.display, trigger: "Down more than 2 points → reconvene the board", prov: { kind: "metric", ref: "gross_margin_pct.latest", label: metric("gross_margin_pct.latest")!.label, snapshot: snap }, metric_id: "gross_margin_pct.latest", value: metric("gross_margin_pct.latest")!.value, threshold: metric("gross_margin_pct.latest")!.value - 2, direction: "below" as const, action: "reconvene" as const, kind: "pct" as const },
+      { metric: "Cash balance", current: metric("cash_balance.latest")!.display, trigger: company.objective.cash_floor ? `Within ${fmtMoney(company.objective.cash_floor * 0.2, { currency: cur })} of the floor → freeze new hires` : "Falls two months running → freeze new hires", prov: { kind: "metric", ref: "cash_balance.latest", label: metric("cash_balance.latest")!.label, snapshot: snap }, metric_id: "cash_balance.latest", value: metric("cash_balance.latest")!.value, threshold: company.objective.cash_floor ? company.objective.cash_floor * 1.2 : metric("cash_balance.latest")!.value * 0.85, direction: "below" as const, action: "freeze" as const, kind: "money" as const },
     ],
     omissions: inputs.omissions,
     card: buildCard(lead, assumptions, company, recommendation, tier === "recommended"),

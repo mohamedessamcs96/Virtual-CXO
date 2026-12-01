@@ -155,7 +155,7 @@ function evaluate(p: ModelParams, plan: Plan, draws: Draw[], baseRuns: ReturnTyp
     label,
     detail: `${DRAWS.toLocaleString()} Monte Carlo draws over response-curve, ramp and capacity priors · seed ${SEED}`,
   });
-  const upliftEst = est(uplift, "EGP", prov("uplift", "12-month gross profit uplift vs today"));
+  const upliftEst = est(uplift, "EGP", prov("uplift", "12-month operating profit gain vs today, after the plan's own cost"));
   return {
     uplift: upliftEst,
     runway_delta: est(runway, "months", prov("runway_delta", "Change in cash runway at month 12")),
