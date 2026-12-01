@@ -7,6 +7,7 @@ import { LanguageToggle } from "@/lib/i18n";
 import { Logo } from "@/components/marketing/site-chrome";
 import { Button } from "@/components/ui/button";
 import { Field, Input } from "@/components/ui/input";
+import { SignInBackdrop, SignInCards } from "@/components/sign-in-art";
 
 export default function SignInPage() {
   const [email, setEmail] = React.useState("");
@@ -76,10 +77,14 @@ export default function SignInPage() {
           <p className="mt-8 rounded-lg bg-muted/60 p-3 text-xs text-muted-foreground">Demo environment: sign in with any email address. No password needed.</p>
         </div>
       </div>
-      <div className="relative hidden overflow-hidden bg-primary lg:block">
-        <div className="relative flex h-full flex-col justify-end p-12 text-primary-foreground">
-          <span className="mb-8 block h-px w-12 bg-brass" aria-hidden />
-          <p className="max-w-md font-display text-3xl leading-snug">“Every figure we show you is traceable to your own data or a stated assumption.”</p>
+      <div className="relative hidden overflow-hidden lg:block" style={{ background: "linear-gradient(160deg, #1d5446 0%, #17463A 45%, #0f3128 100%)" }}>
+        <SignInBackdrop />
+        <div className="relative flex h-full flex-col gap-10 p-12 text-[#F6F4EE] [@media(max-height:820px)]:gap-6 [@media(max-height:820px)]:py-8">
+          <div className="flex min-h-0 flex-1 items-center [@media(max-height:820px)]:[zoom:0.78]">
+            <SignInCards />
+          </div>
+          <span className="block h-px w-12 bg-brass" aria-hidden />
+          <p className="-mt-4 max-w-md font-display text-3xl leading-snug [@media(max-height:820px)]:text-2xl">“Every figure we show you is traceable to your own data or a stated assumption.”</p>
           <p className="mt-4 max-w-md opacity-80">That&apos;s the standard every decision package is held to before you see it.</p>
         </div>
       </div>
