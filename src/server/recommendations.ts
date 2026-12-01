@@ -17,6 +17,15 @@ import type { Dismissal } from "./store";
 const TIER: Record<Tier, string> = { recommended: "Recommended", directional: "Directional", needs_input: "Needs input", abstain: "Abstain" };
 const DISMISS_DAYS = 90;
 
+/** What each rule saw, and what the board would do about it, in plain words. */
+const RULE_WHY: Record<string, string> = {
+  "q-budget": "Revenue came in below plan last month. The growth budget is the fastest lever you control, so the board would start there: where to move spend, and whether to hire.",
+  "q-margin": "Gross margin has slid for three months. The board would check pricing and delivery cost before it eats into cash.",
+  "q-util": "Billable utilization is below 65%, so you are paying for capacity you don't bill. The board would look at staffing, bench time and pricing.",
+  "q-concentration": "One client is close to 30% of revenue. Losing them would hit both profit and cash, so the board would look at how to spread the risk.",
+  "q-interval": "Last month's revenue fell outside the range its own trend predicted. Something changed, and the board would find out what before the forecast is trusted again.",
+};
+
 export async function buildRecommendations(company: CompanyState, dismissed: Dismissal[], inPlan: Set<string>) {
   const snap = deriveSnapshot(company);
   const now = new Date().toISOString();
@@ -46,6 +55,7 @@ export async function buildRecommendations(company: CompanyState, dismissed: Dis
       outcome: { net_gain: c.benefit, cost: c.cost, payback_months: c.cost > 0 ? c.payback : null, objective: "Operating profit, next 12 months" },
       question: `Should we ${c.title.charAt(0).toLowerCase()}${c.title.slice(1)}?`,
       can_add_to_plan: c.eligible && !inPlan.has(c.key) && !(c.exclusive && groupsInPlan.has(c.exclusive)),
+      if_ignored: c.eligible && c.benefit.p50 > 0 ? `Doing nothing leaves about ${fmtMoney(c.benefit.p50)} of operating profit on the table over 12 months.` : undefined,
     });
   }
 
@@ -57,7 +67,7 @@ export async function buildRecommendations(company: CompanyState, dismissed: Dis
       key,
       kind: "rule",
       title: a.title,
-      why: a.source === "system" ? "A monitoring rule fired on your latest numbers. The board can quantify the response." : "A standing question for this quarter.",
+      why: RULE_WHY[a.id] ?? (a.source === "system" ? "A monitoring rule fired on your latest numbers. The board can quantify the response." : "A standing question for this quarter."),
       horizon,
       value_at_stake: a.value_at_stake,
       tier: a.tier,
@@ -66,6 +76,7 @@ export async function buildRecommendations(company: CompanyState, dismissed: Dis
       source: a.trigger ? `Raised ${fmtDate(a.opened_at, { month: "short", day: "numeric" })} by the rule: ${a.trigger.replace(/^Rule: /, "").toLowerCase()}` : `Opened ${fmtDate(a.opened_at, { month: "short", day: "numeric" })}`,
       raised_at: a.opened_at,
       question: a.title,
+      if_ignored: `If nothing changes, about ${fmtMoney(a.value_at_stake.p50)} is at stake over the next 12 months (${fmtMoney(a.value_at_stake.p10)} to ${fmtMoney(a.value_at_stake.p90)}).`,
     });
   }
 

@@ -41,8 +41,10 @@ function ChartTooltip({ active, payload, label, unit }: { active?: boolean; payl
 /** Small KPI sparkline: actuals solid, forecast dashed with an interval band. */
 export function Sparkline({ data, unit, height = 56 }: { data: { period: string; actual: number | null; forecast?: number; p10?: number; p90?: number }[]; unit: string; height?: number }) {
   const rows = data.map((d) => ({ ...d, band: d.p10 != null && d.p90 != null ? [d.p10, d.p90] : undefined }));
+  const lastActual = [...rows].reverse().find((d) => d.actual != null)?.period;
   return (
-    <div style={{ height }} className="-mx-1">
+    <div className="-mx-1">
+      <div style={{ height }}>
       <ResponsiveContainer width="100%" height="100%">
         <ComposedChart data={rows} margin={{ top: 4, right: 4, bottom: 0, left: 4 }}>
           <YAxis hide domain={["dataMin", "dataMax"]} />
@@ -51,8 +53,15 @@ export function Sparkline({ data, unit, height = 56 }: { data: { period: string;
           <Area dataKey="band" name="Forecast range (P10 to P90)" stroke="none" fill="var(--chart-band)" isAnimationActive={false} />
           <Line dataKey="actual" name="Actual" stroke="var(--chart-1)" strokeWidth={1.75} dot={false} isAnimationActive={false} />
           <Line dataKey="forecast" name="Forecast" stroke="var(--chart-1)" strokeWidth={1.5} strokeDasharray="3 3" dot={false} isAnimationActive={false} />
+          {lastActual && lastActual !== rows.at(-1)?.period ? <ReferenceLine x={lastActual} stroke="var(--muted-foreground)" strokeOpacity={0.45} strokeDasharray="2 2" /> : null}
         </ComposedChart>
       </ResponsiveContainer>
+      </div>
+      <div className="mt-0.5 flex justify-between px-1 text-[10px] text-muted-foreground" aria-hidden>
+        <span>{rows[0]?.period}</span>
+        {lastActual && lastActual !== rows.at(-1)?.period ? <span>forecast from {lastActual}</span> : null}
+        <span>{rows.at(-1)?.period}</span>
+      </div>
     </div>
   );
 }

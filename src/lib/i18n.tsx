@@ -76,6 +76,7 @@ const PREFIXES: [string, string][] = [
   ["Person doing: ", "المنفّذ: "],
   ["Attribution method for ", "طريقة القياس لـ "],
   ["Column for ", "عمود "],
+  ["How ", "كيف يُحسب: "],
 ];
 
 const ATTRS = ["placeholder", "aria-label", "title", "alt"] as const;

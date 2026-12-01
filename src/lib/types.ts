@@ -59,6 +59,10 @@ export type RiskFlag = {
   detail: string;
   severity: "low" | "medium" | "high";
   prov: Provenance;
+  /** where the metric is now against where it should be, in plain figures */
+  gap?: { now: string; target: string; difference: string };
+  /** the next step the board suggests for this risk */
+  action?: { label: string; question?: string; href?: string };
 };
 
 export type DriverNode = {
@@ -391,6 +395,8 @@ export type Recommendation = {
   question?: string;
   fix?: { title: string; href: string };
   can_add_to_plan?: boolean;
+  /** what doing nothing costs, in one line */
+  if_ignored?: string;
 };
 
 export type GateStatus = "pass" | "warn" | "fail";

@@ -3,7 +3,7 @@
 import * as React from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Bell, Calculator, HeartPulse, LoaderCircle, MessagesSquare, Route, ShieldQuestion, X } from "lucide-react";
+import { Bell, Calculator, HeartPulse, Hourglass, LoaderCircle, MessagesSquare, Route, ShieldQuestion, X } from "lucide-react";
 import { useCreateSession, useDismissRecommendation, usePlanAction } from "@/lib/api";
 import type { Recommendation } from "@/lib/types";
 import { cn, fmtMoney } from "@/lib/utils";
@@ -31,7 +31,7 @@ export function RecommendationCard({ r, compact = false }: { r: Recommendation; 
     create.mutate({ question: r.question ?? r.title, horizon_months: 12, depth: "standard", participants: ["cfo", "cmo", "cso", "chro"] }, { onSuccess: (s) => router.push(`/app/decision-room/${s.id}`) });
 
   return (
-    <article className={cn("rounded-xl border bg-card p-4", r.kind === "abstention" && "border-dashed")}>
+    <article className={cn("flex flex-col rounded-xl border bg-card p-4", r.kind === "abstention" && "border-dashed")}>
       <div className="flex flex-wrap items-start justify-between gap-2">
         <p className="flex items-center gap-1.5 text-[11px] font-medium text-muted-foreground">
           <Icon className="size-3.5" aria-hidden /> {r.source}
@@ -40,6 +40,11 @@ export function RecommendationCard({ r, compact = false }: { r: Recommendation; 
       </div>
       <h3 className="mt-1.5 text-sm font-semibold leading-snug">{r.title}</h3>
       {!compact ? <p className="mt-1 text-[13px] text-muted-foreground">{r.why}</p> : null}
+      {!compact && r.if_ignored ? (
+        <p className="mt-2 flex items-start gap-1.5 text-xs text-muted-foreground">
+          <Hourglass className="mt-px size-3.5 shrink-0 text-warning" aria-hidden /> {r.if_ignored}
+        </p>
+      ) : null}
 
       {r.outcome ? (
         <dl className="mt-3 grid grid-cols-3 gap-2 text-xs">
@@ -71,7 +76,7 @@ export function RecommendationCard({ r, compact = false }: { r: Recommendation; 
           {err.message}
         </p>
       ) : null}
-      <div className="mt-3 flex flex-wrap gap-2">
+      <div className="mt-auto flex flex-wrap gap-2 pt-3">
         {r.kind === "abstention" && r.fix ? (
           <Button size="sm" asChild>
             <Link href={r.fix.href}>
