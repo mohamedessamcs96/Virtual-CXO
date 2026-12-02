@@ -1,7 +1,7 @@
 """
 Metric layer and monitoring rules, computed from the company's own state.
-Forecasts are a linear trend with residual-based intervals (model ladder rung 1/2), labelled as
-such. Every value carries provenance back to the entered data.
+Forecasts come from a model ladder (linear trend, damped Holt, seasonal Holt-Winters) chosen by
+rolling-origin backtest, with residual-based intervals (lib/forecast.py). Every value carries provenance back to the entered data.
 """
 
 from __future__ import annotations
@@ -10,6 +10,7 @@ import math
 
 from .lib.company import complete
 from .lib.fmt import add_months, fixed, fmt_money, now_iso, period_label, period_of, utc_now
+from .lib.forecast import forecast
 from .lib.metrics import cash_cover_months, cover_target as cover_target_for, runway_months
 
 COLLECTION_DAYS = {"30 days": 30, "60 days": 60, "90 days": 90, "Over 90 days": 120}
@@ -25,23 +26,8 @@ def snapshot_version(c: dict) -> str:
 
 
 def trend(values: list[float], h: int = 3) -> dict:
-    """Least-squares trend + residual sd; forecast h steps with a widening interval."""
-    n = len(values)
-    xs = list(range(n))
-    mx = sum(xs) / n
-    my = sum(values) / n
-    sxx = sum((x - mx) ** 2 for x in xs) or 1
-    slope = sum((x - mx) * (values[i] - my) for i, x in enumerate(xs)) / sxx
-    icpt = my - slope * mx
-    fitted = [icpt + slope * x for x in xs]
-    sd = math.sqrt(sum((v - fitted[i]) ** 2 for i, v in enumerate(values)) / max(1, n - 2))
-    ahead = []
-    for k in range(h):
-        x = n + k
-        p50 = icpt + slope * x
-        w = 1.28 * sd * math.sqrt(1 + 1 / n + ((x - mx) ** 2) / sxx)
-        ahead.append({"p50": p50, "p10": p50 - w, "p90": p50 + w})
-    return {"fitted": fitted, "ahead": ahead, "sd": sd, "slope": slope}
+    """Forecast from the model ladder (linear, damped Holt, Holt-Winters), chosen by backtest."""
+    return forecast(values, h)
 
 
 def _next_periods(last: str, h: int) -> list[str]:
@@ -208,12 +194,14 @@ def derive_snapshot(c: dict) -> dict:
         alerts.append(q)
     if margin_drop > 1.5:
         alerts.append({"id": "q-margin", "title": f"Gross margin down {fixed(margin_drop, 1)} pts in 3 months", "source": "system", "trigger": "Rule: margin down more than 1.5 points over 3 months", "decision_class": "pricing", "tier": "directional", "value_at_stake": stake((margin_drop / 100) * sum(rev[-12:]), "alert.margin", "Gross profit lost if the slide continues"), "opened_at": at})
-    # Rule: the latest actual falls outside the 90% interval implied by its own trend.
-    t = trend(rev)
-    lo = t["fitted"][last] - 1.645 * t["sd"]
-    hi = t["fitted"][last] + 1.645 * t["sd"]
-    if n >= 6 and (rev[last] < lo or rev[last] > hi):
-        alerts.append({"id": "q-interval", "title": f"{last_label} revenue landed outside its expected range", "source": "system", "trigger": "Rule: actual outside its 90% predicted interval", "decision_class": "budget_allocation", "tier": "directional", "value_at_stake": stake(abs(rev[last] - t["fitted"][last]) * 12, "alert.interval", "Revenue deviation annualised"), "opened_at": at})
+    # Rule: the latest actual falls outside the 90% interval forecast from the months before it
+    # (out of sample: the month being judged is not used to draw its own expected range).
+    if n >= 6:
+        prior = trend(rev[:-1], 1)["ahead"][0]
+        half90 = (prior["p90"] - prior["p50"]) * (1.645 / 1.2816)
+        lo, hi = prior["p50"] - half90, prior["p50"] + half90
+        if rev[last] < lo or rev[last] > hi:
+            alerts.append({"id": "q-interval", "title": f"{last_label} revenue landed outside its expected range", "source": "system", "trigger": "Rule: actual outside the 90% interval forecast from the prior months", "decision_class": "budget_allocation", "tier": "directional", "value_at_stake": stake(abs(rev[last] - prior["p50"]) * 12, "alert.interval", "Revenue deviation annualised"), "opened_at": at})
     if util is not None and util < 65:
         alerts.append({"id": "q-util", "title": f"Billable utilization at {_num(util)}%", "source": "system", "trigger": "Rule: utilization under 65%", "decision_class": "capacity", "tier": "directional", "value_at_stake": stake(costs3 * 0.04 * 12, "alert.utilization", "Idle delivery capacity"), "opened_at": at})
     if top is not None and top >= 25:

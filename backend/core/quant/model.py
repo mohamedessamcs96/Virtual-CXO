@@ -16,6 +16,7 @@ import numpy as np
 from ..lib.company import complete
 from ..lib.fmt import jround
 from ..lib.metrics import cash_cover_months
+from .calibration import NEUTRAL
 
 CHANNELS = ("meta", "google", "outbound")
 
@@ -101,6 +102,17 @@ class Draws:
         return d
 
 
+def prior_sigma(p: "ModelParams", what: str) -> float:
+    """Lognormal sigma of a parameter's prior, for sensitivity ranges that reflect real uncertainty."""
+    if what in CHANNELS:
+        return p.channel(what).sigmaM
+    if what == "repGp":
+        return p.rep.sigma
+    if what == "absorb":
+        return p.absorbSigma
+    return 0.2
+
+
 def _round_to(v: float, step: float) -> float:
     return max(step, jround(v / step) * step)
 
@@ -163,17 +175,23 @@ def build_params(assumptions: list[dict], c: dict) -> ModelParams:
     ob = _channel("outbound", "spend.channel.outbound", "Outbound", outbound, 0.4, max(40, outbound * 1.8), 0.15 + (1 - conf["a-winrate"]) * 0.35)
     ob.M *= win_scale
     rep_k = v["a-repcost"] / 1000
+    # Learning loop: scored decisions shift response levels and rescale prior widths (see calibration.py).
+    cal = c.get("calibration") or NEUTRAL
+    channels = [
+        _channel("meta", "spend.channel.meta", "Meta ads", meta, 0.3, v["a-halfsat"] / 1000, 0.15 + (1 - conf["a-halfsat"]) * 0.25),
+        _channel("google", "spend.channel.google", "Google ads", google, 0.25, max(30, google * 1.05), 0.2),
+        ob,
+    ]
+    for ch in channels:
+        ch.M *= cal["channel_mult"]
+        ch.sigmaM *= cal["sigma_scale"]
     return ModelParams(
         horizon=12,
-        channels=[
-            _channel("meta", "spend.channel.meta", "Meta ads", meta, 0.3, v["a-halfsat"] / 1000, 0.15 + (1 - conf["a-halfsat"]) * 0.25),
-            _channel("google", "spend.channel.google", "Google ads", google, 0.25, max(30, google * 1.05), 0.2),
-            ob,
-        ],
-        rep=Rep(gpPerMonth=rep_k * 1.85 * win_scale, decay=0.8, cost=rep_k, hireCost=jround(rep_k * 0.8), rampMonths=v["a-ramp"], startDelay=1, maxHires=3, sigma=0.25),
+        channels=channels,
+        rep=Rep(gpPerMonth=rep_k * 1.85 * win_scale * cal["rep_mult"], decay=0.8, cost=rep_k, hireCost=jround(rep_k * 0.8), rampMonths=v["a-ramp"], startDelay=1, maxHires=3, sigma=0.25 * cal["sigma_scale"]),
         outboundAbsorb=v["a-absorb"] / 1000,
         absorbPerRep=max(15, rep_k * 0.65),
-        absorbSigma=0.15 + (1 - conf["a-absorb"]) * 0.6,
+        absorbSigma=(0.15 + (1 - conf["a-absorb"]) * 0.6) * cal["sigma_scale"],
         cash0=(months[-1]["cash"] if months else 0) / 1000,
         baseNet=avg(lambda m: m["revenue"] - m["direct_cost"] - m["opex"]) / 1000,
         committedOutflow=max(1, avg(lambda m: m["direct_cost"] + m["opex"]) / 1000),

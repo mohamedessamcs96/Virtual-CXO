@@ -82,14 +82,16 @@ def quant_facts(q: dict) -> list[dict]:
         for ch, x in o["plan"]["spend"].items():
             e(x * 1000, "money", {"kind": "solver", "ref": f"{pid}.{o['option_id']}.spend.{ch}", "label": f"{ch} spend per month in this plan"})
         for lv in o["levers"]:
-            m = re.search(r"([\d.]+)([KM])", lv["delta"])
+            # signed, so the checker can tell a cut from an increase ("−EGP 50K/mo")
+            m = re.search(r"([+−-])?EGP ([\d.,]+)([KM])?", lv["delta"])
             if m:
-                e(float(m.group(1)) * (1e6 if m.group(2) == "M" else 1e3), "money", {"kind": "solver", "ref": f"{pid}.{o['option_id']}.{lv['lever_id']}", "label": f"{lv['label']} change"})
+                v = float(m.group(2).replace(",", "")) * {"M": 1e6, "K": 1e3}.get(m.group(3) or "", 1)
+                e(-v if m.group(1) in ("−", "-") else v, "money", {"kind": "solver", "ref": f"{pid}.{o['option_id']}.{lv['lever_id']}", "label": f"{lv['label']} change"})
         e(o["plan"]["hires"], "count", {"kind": "solver", "ref": f"{pid}.{o['option_id']}.hires", "label": "New sales hires in this plan"})
     for f in q["frontier"]:
         facts.append({"value": f["profit"], "kind": "money", "prov": {"kind": "solver", "ref": f"{pid}.frontier.{f['name']}", "label": f"{f['name']}: 12-month profit"}})
         facts.append({"value": jround(f["growth_pct"]), "kind": "pct", "prov": {"kind": "solver", "ref": f"{pid}.frontier.{f['name']}.growth", "label": f"{f['name']}: revenue growth"}})
-        facts.append({"value": f["runway_months"], "kind": "months", "prov": {"kind": "solver", "ref": f"{pid}.frontier.{f['name']}.runway", "label": f"{f['name']}: runway at month 12"}})
+        facts.append({"value": f["runway_months"], "kind": "months", "prov": {"kind": "solver", "ref": f"{pid}.frontier.{f['name']}.runway", "label": f"{f['name']}: cash cover at month 12"}})
     facts.append({"value": q["solver"]["draws"], "kind": "count", "prov": {"kind": "derived", "ref": f"{pid}.draws", "label": "Monte Carlo draws"}})
     return facts
 
@@ -264,6 +266,8 @@ def build_package(rec: dict, q: dict, inputs: dict, assumptions: list[dict], rat
         "card": build_card(lead, assumptions, company, recommendation, tier == "recommended"),
         "computed_at": now_iso(),
         "solver": q["solver"],
+        "chance_constraint": q.get("chance_constraint"),
+        "calibration": {k: v for k, v in (q.get("calibration") or {}).items() if k in ("n_scored", "inside", "sigma_scale", "channel_mult", "rep_mult", "capacity_mult")} or None,
         "rationale": rationale,
         "groundedness": {"numerals": rationale["numerals"] + failure["numerals"], "resolved": rationale["resolved"] + failure["resolved"], "stripped": rationale["stripped"] + failure["stripped"]},
         "llm": llm_stats,

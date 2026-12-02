@@ -15,8 +15,11 @@ from datetime import datetime, timedelta, timezone
 
 from ..lib.fmt import add_months, jround, now_iso
 from ..quant.milp import SOLVER_NAME, run_lp
-from ..quant.model import ModelParams, Plan, build_params, current_plan, point_draw, resolve_assumptions, simulate_point
-from ..quant.quantify import describe_levers, quantify
+import numpy as np
+
+from ..quant.calibration import Z80
+from ..quant.model import ModelParams, Plan, build_params, current_plan, point_draw, resolve_assumptions, simulate_plan, simulate_point
+from ..quant.quantify import DRAWS, SEED, describe_levers, make_draws, quantify, quantile_sorted, rng_for
 
 
 class PlanError(Exception):
@@ -83,7 +86,8 @@ def evaluate(company: dict, cands: list[dict]) -> dict:
     for x in cands:
         if x["kind"] == "soft":
             util = company["commercial"].get("utilization_pct") or 70
-            share = ((x.get("assumption") or {}).get("value", 40)) / 100
+            # capacity decisions scored so far recalibrate how much freed capacity really gets billed
+            share = ((x.get("assumption") or {}).get("value", 40)) / 100 * (company.get("calibration") or {}).get("capacity_mult", 1.0)
             p50 = rev12 * (5 / max(10, util)) * margin * share
             out[x["key"]] = {"benefit": {"p50": p50, "p10": p50 * 0.3, "p90": p50 * 1.7, "unit": "EGP", "prov": prov(x["key"], x["title"])}, "cost": 0, "p_pos": 0.7, "payback": 2, "levers": [{"lever_id": "utilization", "label": "Billable utilization", "delta": "+5 pts"}], "feasible": True}
         elif x["kind"] == "test":
@@ -92,7 +96,7 @@ def evaluate(company: dict, cands: list[dict]) -> dict:
             o = by_key.get(x["key"])
             if not o:
                 continue
-            out[x["key"]] = {"benefit": o["uplift"], "cost": o["incremental_cost"], "p_pos": o["p_positive"], "payback": _payback_months(o["_plan"], p), "levers": describe_levers(p, o["_plan"]), "feasible": o["feasible"]}
+            out[x["key"]] = {"benefit": o["uplift"], "cost": o["incremental_cost"], "p_pos": o["p_positive"], "payback": _payback_months(o["_plan"], p), "levers": describe_levers(p, o["_plan"]), "feasible": o["feasible"], "_plan": o["_plan"]}
     # The test's value is information: a share of what the cut it unlocks is worth.
     cut, test = out.get("meta-cut"), out.get("meta-test")
     if cut and test:
@@ -251,15 +255,74 @@ def _build(company: dict, cands: list[dict], ev: dict, picked: dict[str, int], b
     return sorted(fixed + made, key=lambda a: (a["quarter"], -a["benefit"]["p50"]))
 
 
-def _goal_of(company: dict, all_inis: list[dict]) -> dict:
+def joint_outcome(company: dict, inis: list[dict], ev: dict) -> dict:
+    """
+    The plan as one portfolio, simulated jointly instead of adding standalone estimates:
+     - every hire/spend initiative is run on the same 10,000 draws, so their uncertainties are
+       correlated the way they really are (one bad response year hurts them all);
+     - the interaction term (all moves together minus the sum of each alone) captures overlaps,
+       e.g. new reps raising how much outbound budget the team can absorb;
+     - soft initiatives and tests add their own independent spread.
+    The P10 of the sum is reported, which is not the sum of P10s.
+    """
+    p = ev["p"]
+    live = [i for i in inis if i["status"] not in ("dropped", "reversed")]
+    g = rng_for(SEED + 1)
+    draws = make_draws(p, DRAWS, set(), rng=g)
+    base = simulate_plan(current_plan(p), p, draws).gp
+    total = np.zeros(DRAWS)
+    standalone_sum = np.zeros(DRAWS)
+    combined = current_plan(p)
+    scales = []
+    hard = 0
+    for i in live:
+        e = ev["out"].get(i["key"])
+        s = _scale(i["quarter"], i["lead_days"])
+        if e and e.get("_plan") is not None and i["kind"] in ("hire", "spend"):
+            alone = (simulate_plan(e["_plan"], p, draws).gp - base) * 1000
+            standalone_sum += alone
+            total += alone * s
+            scales.append(s)
+            hard += 1
+            for c in p.channels:
+                combined.spend[c.id] += e["_plan"].spend[c.id] - c.current
+            combined.hires += e["_plan"].hires
+        else:
+            b = i["benefit"]
+            sd = max(0.0, (b["p90"] - b["p10"]) / (2 * Z80))
+            total += b["p50"] + sd * g.standard_normal(DRAWS)
+    interaction = np.zeros(DRAWS)
+    if hard > 1:
+        for c in p.channels:
+            combined.spend[c.id] = min(c.ub, max(c.lb, combined.spend[c.id]))
+        combined.hires = min(p.rep.maxHires, combined.hires)
+        interaction = (simulate_plan(combined, p, draws).gp - base) * 1000 - standalone_sum
+        total += interaction * (sum(scales) / len(scales))
+    s_total = np.sort(total)
+    return {
+        "p10": quantile_sorted(s_total, 0.1),
+        "p50": quantile_sorted(s_total, 0.5),
+        "p90": quantile_sorted(s_total, 0.9),
+        "p_positive": float(np.mean(total > 0)),
+        "interaction_p50": float(np.median(interaction)),
+        "naive_p10": sum(i["benefit"]["p10"] for i in live),
+    }
+
+
+def _goal_of(company: dict, all_inis: list[dict], ev: dict) -> dict:
     inis = [i for i in all_inis if i["status"] not in ("dropped", "reversed")]
     baseline = sum(x["revenue"] - x["direct_cost"] - x["opex"] for x in _trailing(company))
     weak = any(i["tier"] != "recommended" for i in inis)
+    joint = joint_outcome(company, inis, ev) if inis else None
     return {
         "metric": "Operating profit, next 12 months",
         "baseline": baseline,
-        "target": baseline + sum(i["benefit"]["p50"] for i in inis),
-        "target_low": baseline + sum(i["benefit"]["p10"] for i in inis),
+        "target": baseline + (joint["p50"] if joint else 0),
+        "target_low": baseline + (joint["p10"] if joint else 0),
+        "target_high": baseline + (joint["p90"] if joint else 0),
+        "p_positive": joint["p_positive"] if joint else None,
+        "interaction": joint["interaction_p50"] if joint else 0,
+        "method": "Joint Monte Carlo of the whole plan on shared draws, including interactions between initiatives",
         "tier": "needs_input" if not inis else ("directional" if weak else "recommended"),
         "tier_reason": "No initiative cleared the bar, so there is nothing to commit to." if not inis else ("Some initiatives rest on assumptions you can edit or on a test, so the target is a range, not a promise." if weak else "Every initiative beat today's plan in at least 80% of simulations."),
         "owner": "Chair",
@@ -283,7 +346,7 @@ def generate_plan(company: dict) -> dict:
         "id": f"plan-{at[:10]}",
         "created_at": at,
         "updated_at": at,
-        "goal": _goal_of(company, inis),
+        "goal": _goal_of(company, inis, ev),
         "quarters": [{"q": q, "label": f"Q{q}", "start": _iso(_quarter_start(start, q)), "status": "proposed", "spend_cap": jround(sel["cap_q"] * 1000), "initiative_ids": [i["id"] for i in inis if i["quarter"] == q]} for q in (1, 2, 3, 4)],
         "initiatives": inis,
         "considered": sel["considered"],
@@ -343,7 +406,7 @@ def replan(company: dict, plan: dict) -> dict:
         log.append({"at": at, "kind": "replan", "text": f"Formal re-plan of Q{first_open} onward: no changes. The same initiatives still win on the latest numbers."})
     return {
         **plan,
-        "goal": _goal_of(company, inis),
+        "goal": _goal_of(company, inis, ev),
         "initiatives": inis,
         "quarters": [{**q, "initiative_ids": [i["id"] for i in inis if i["quarter"] == q["q"]]} for q in plan["quarters"]],
         "considered": sel["considered"],
@@ -436,7 +499,7 @@ def add_initiative(company: dict, plan: dict, key: str) -> dict:
     at = now_iso()
     return {
         **plan,
-        "goal": _goal_of(company, inis),
+        "goal": _goal_of(company, inis, ev),
         "initiatives": inis,
         "quarters": [{**q, "initiative_ids": [i["id"] for i in inis if i["quarter"] == q["q"]]} for q in plan["quarters"]],
         "considered": [c for c in plan["considered"] if c["key"] not in picked],

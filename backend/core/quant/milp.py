@@ -36,13 +36,30 @@ class HighsResult:
     rows: list[dict]  # {name, primal, dual}
 
 
+def _quiet_highs() -> "highspy.Highs":
+    """A Highs instance without its startup banner (printed to fd 1 before options can be set)."""
+    import sys
+
+    sys.stdout.flush()
+    saved = os.dup(1)
+    devnull = os.open(os.devnull, os.O_WRONLY)
+    try:
+        os.dup2(devnull, 1)
+        h = highspy.Highs()
+    finally:
+        os.dup2(saved, 1)
+        os.close(devnull)
+        os.close(saved)
+    h.setOptionValue("output_flag", False)
+    return h
+
+
 def run_lp(lp: str, options: dict | None = None) -> HighsResult:
     """Solve a model written in CPLEX LP format (the same text the TypeScript version produced)."""
     # One solver per thread, reused: HiGHS prints a banner each time an instance is created.
     h = getattr(_local, "highs", None)
     if h is None:
-        h = _local.highs = highspy.Highs()
-        h.setOptionValue("output_flag", False)
+        h = _local.highs = _quiet_highs()
     h.clearModel()
     h.clearSolver()
     opts = {"mip_rel_gap": 1e-4, "time_limit": 1e9, **(options or {})}
@@ -73,7 +90,7 @@ def run_lp(lp: str, options: dict | None = None) -> HighsResult:
 class Extra:
     """An added hard constraint. Money values are kEGP per month."""
 
-    kind: str  # cap_total_spend_increase | max_new_hires | min_meta_spend | protect_cash_end | objective_floor
+    kind: str  # cap_total_spend_increase | max_new_hires | min_meta_spend | protect_cash_end | objective_floor | stress (z, robust cash floor)
     value: float
 
     def as_dict(self):
@@ -166,22 +183,25 @@ def solve_program(p: ModelParams, mode: dict, extra: list[Extra] | None = None) 
             obj_terms.append((disc(t) * h_coef(t, i), h))
             growth_terms.append((p.rep.gpPerMonth * p.rep.decay**i * float(rep_phi(t, p.rep)), h))
 
-    def cash_const(t):
+    # m (per channel) and mr scale the responses: 1 for the expected case, below 1 for the stress case
+    ones = {c.id: 1.0 for c in p.channels}
+
+    def cash_const(t, m=ones):
         k = 0.0
         for _ in range(1, t + 1):
             for c in p.channels:
-                k += -y_base[c.id] + c.current
+                k += -m[c.id] * y_base[c.id] + c.current
             k += p.baseNet
         return k
 
-    def cash_terms(t):
+    def cash_terms(t, m=ones, mr=1.0):
         terms = []
         for tau in range(1, t + 1):
             for c in p.channels:
                 for i, (_, slope) in enumerate(segs[c.id]):
-                    terms.append((slope, W(c.id, tau, i)))
+                    terms.append((m[c.id] * slope, W(c.id, tau, i)))
             for i, h in enumerate(HIRES):
-                terms.append((h_coef(tau, i), h))
+                terms.append((h_coef(tau, i) - (1 - mr) * p.rep.gpPerMonth * p.rep.decay**i * float(rep_phi(tau, p.rep)), h))
         for c in p.channels:
             terms.append((-t, X(c.id)))
         return terms
@@ -196,6 +216,27 @@ def solve_program(p: ModelParams, mode: dict, extra: list[Extra] | None = None) 
             rows.append(f" sg_{c.id}_{t}: {_expr([(1, W(c.id, t, i)) for i in range(len(segs[c.id]))] + [(-1, A(c.id, t))])} = 0")
     for t in range(1, T + 1):
         rows.append(f" cash_{t}: {_expr(cash_terms(t))} >= {_fmt(p.floor - p.cash0 - cash_const(t))}")
+    # Robust counterpart: the floor must also hold when every response comes in z prior standard deviations
+    # low. A change that adds a risky response pays for its own uncertainty; doing nothing carries none.
+    # Robust counterpart: the floor must also hold in a stress case. A change in a channel's response is
+    # at risk both ways: added response comes in low (factor m = e^(−zσ)), and response given up by a cut
+    # turns out bigger than thought (factor e^(+zσ)). u ≥ added, v ≥ given up (both ≥ 0) carry it, so
+    # every change pays for its own uncertainty and doing nothing carries none.
+    z = max([e.value for e in extra if e.kind == "stress"], default=0.0)
+    U = lambda cid, t: f"u_{cid}_{t}"  # noqa: E731
+    V = lambda cid, t: f"v_{cid}_{t}"  # noqa: E731
+    if z > 0:
+        lo_f = {c.id: 1 - math.exp(-z * c.sigmaM) for c in p.channels}
+        hi_f = {c.id: math.exp(z * c.sigmaM) - 1 for c in p.channels}
+        mr = math.exp(-z * p.rep.sigma)
+        for c in p.channels:
+            for t in range(1, T + 1):
+                resp = [(slope, W(c.id, t, i)) for i, (_, slope) in enumerate(segs[c.id])]
+                rows.append(f" ud_{c.id}_{t}: {_expr([(1, U(c.id, t))] + [(-k, v) for k, v in resp])} >= {_fmt(-y_base[c.id])}")
+                rows.append(f" vd_{c.id}_{t}: {_expr([(1, V(c.id, t))] + resp)} >= {_fmt(y_base[c.id])}")
+        for t in range(1, T + 1):
+            downside = [(-lo_f[c.id], U(c.id, tau)) for tau in range(1, t + 1) for c in p.channels] + [(-hi_f[c.id], V(c.id, tau)) for tau in range(1, t + 1) for c in p.channels]
+            rows.append(f" stress_{t}: {_expr(cash_terms(t, ones, mr) + downside)} >= {_fmt(p.floor - p.cash0 - cash_const(t))}")
     ob = p.channel("outbound")
     rows.append(f" absorb: {_expr([(1, 'X_outbound')] + [(-p.absorbPerRep, h) for h in HIRES])} <= {_fmt(ob.current + p.outboundAbsorb)}")
     for i in range(1, len(HIRES)):
@@ -220,6 +261,9 @@ def solve_program(p: ModelParams, mode: dict, extra: list[Extra] | None = None) 
             bounds.append(f" {_fmt(c.lb)} <= {X(c.id)} <= {_fmt(c.ub)}")
         for t in range(1, T + 1):
             bounds.append(f" {A(c.id, t)} >= 0")
+            if z > 0:
+                bounds.append(f" {U(c.id, t)} >= 0")
+                bounds.append(f" {V(c.id, t)} >= 0")
             for i, (width, _) in enumerate(segs[c.id]):
                 bounds.append(f" 0 <= {W(c.id, t, i)} <= {_fmt(width)}")
 
@@ -253,7 +297,7 @@ def solve_program(p: ModelParams, mode: dict, extra: list[Extra] | None = None) 
         lp_fixed = re.sub(r" (\S+) <= (X_\w+) <= \S+", lambda m: f" {m.group(2)} = {_fmt(plan.spend[m.group(2)[2:]])}", lp_fixed)
     rl = run_lp(lp_fixed)
     rows_out = rl.rows
-    cash_rows = [x for x in rows_out if x["name"].startswith("cash_")]
+    cash_rows = [x for x in rows_out if x["name"].startswith("cash_") or x["name"].startswith("stress_")]
     absorb_row = next((x for x in rows_out if x["name"] == "absorb"), None)
     binding = []
     if any(abs(x["dual"]) > 1e-7 for x in cash_rows):
@@ -264,7 +308,7 @@ def solve_program(p: ModelParams, mode: dict, extra: list[Extra] | None = None) 
         binding.append("cap_total_spend_increase")
 
     by_name = {x["name"]: x for x in rows_out}
-    cash_path = [(by_name.get(f"cash_{t}", {}).get("primal", 0.0)) + p.cash0 + cash_const(t) for t in range(1, T + 1)]
+    cash_path = [(by_name.get(f"cash_{t}", {}).get("primal", 0.0)) + p.cash0 + cash_const(t) for t in range(1, T + 1)]  # expected case
 
     return SolveResult(
         status=r.status,

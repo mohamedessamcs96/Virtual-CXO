@@ -9,6 +9,7 @@ import {
   LoaderCircle,
   ChevronDown,
   ChevronRight,
+  FileDown,
   FlaskConical,
   MessagesSquare,
   TriangleExclamationPoint,
@@ -40,11 +41,14 @@ export default function DashboardPage() {
         title="Dashboard"
         description="Where the company stands against plan, and what the board thinks needs a decision."
         actions={
-          <Button variant="secondary" asChild>
-            <Link href="/app/scenario-lab">
-              <FlaskConical /> Open Scenario Lab
-            </Link>
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            <ReportButton />
+            <Button variant="secondary" asChild>
+              <Link href="/app/scenario-lab">
+                <FlaskConical /> Open Scenario Lab
+              </Link>
+            </Button>
+          </div>
         }
       />
       <MonthlyCloseCard />
@@ -53,6 +57,37 @@ export default function DashboardPage() {
       <TopRecommendations />
       <DriverTreeCard selectedId={nodeId} onSelect={setNodeId} />
     </div>
+  );
+}
+
+/** Downloads the board report PDF the backend builds with ReportLab (takes a few seconds). */
+function ReportButton() {
+  const [busy, setBusy] = React.useState(false);
+  const [failed, setFailed] = React.useState(false);
+  const download = async () => {
+    setBusy(true);
+    setFailed(false);
+    try {
+      const res = await fetch("/api/v1/report", { cache: "no-store" });
+      if (!res.ok) throw new Error(String(res.status));
+      const name = /filename="([^"]+)"/.exec(res.headers.get("content-disposition") ?? "")?.[1] ?? "mashura-board-report.pdf";
+      const url = URL.createObjectURL(await res.blob());
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = name;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 10_000);
+    } catch {
+      setFailed(true);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Button variant="secondary" onClick={download} disabled={busy} title={failed ? "Couldn't create the report. Try again." : undefined}>
+      {busy ? <LoaderCircle className="animate-spin" /> : <FileDown />}
+      {busy ? "Preparing report…" : failed ? "Try the report again" : "Board report (PDF)"}
+    </Button>
   );
 }
 

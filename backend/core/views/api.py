@@ -29,6 +29,7 @@ from ..quant.milp import SOLVER_NAME
 from ..quant.quantify import DRAWS, SEED
 from ..quant.scenario import scenario_presets, simulate_scenario
 from ..recommendations import build_recommendations
+from ..report import build_report
 from ..tracking import close_questions, derive_ledger, due_close
 from .common import body_json, guarded, issues, json_response
 
@@ -258,6 +259,15 @@ def _get(request, parts):
         payload = {"exported_at": now_iso(), "company": company, "ledger": store.ledger_list(tenant), "actions": store.actions_list(tenant), "decision_packages": packages, "audit_log": store.audit_list(tenant)}
         resp = HttpResponse(json.dumps(payload, indent=2, ensure_ascii=False), content_type="application/json")
         resp["Content-Disposition"] = f'attachment; filename="mashura-export-{now_iso()[:10]}.json"'
+        return resp
+
+    if res == "report":
+        store.audit_log(tenant, "report", "Board report (PDF)")
+        pdf = build_report(tenant, company)
+        resp = HttpResponse(pdf, content_type="application/pdf")
+        slug = re.sub(r"[^A-Za-z0-9]+", "-", company["profile"].get("name") or "company").strip("-").lower() or "company"
+        resp["Content-Disposition"] = f'attachment; filename="mashura-board-report-{slug}-{now_iso()[:10]}.pdf"'
+        resp["Cache-Control"] = "no-store"
         return resp
 
     snap = derive_snapshot(company)

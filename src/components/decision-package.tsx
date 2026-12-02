@@ -619,6 +619,18 @@ function AuditCard({ pkg }: { pkg: DecisionPackage }) {
     ["Cash floor", shadow(pkg, "cash_floor")],
     ["Outbound capacity", shadow(pkg, "outbound_capacity")],
   ];
+  const cc = pkg.chance_constraint;
+  if (cc && cc.breach != null) {
+    const pct = (x: number) => `${Math.round(x * 100)}%`;
+    rows.push([
+      "Cash-floor safety",
+      cc.stress_z > 0
+        ? `breach risk ${pct(cc.breach_unprotected ?? cc.breach)} → ${pct(cc.breach)} (target ≤ ${pct(1 - cc.target)})${cc.met ? "" : " · target not reachable"}`
+        : `breach risk ${pct(cc.breach)} (target ≤ ${pct(1 - cc.target)})${cc.met ? "" : " · target not reachable"}`,
+    ]);
+  }
+  const cal = pkg.calibration;
+  if (cal && cal.n_scored > 0) rows.push(["Learned from results", `${cal.inside}/${cal.n_scored} inside range · ranges ×${cal.sigma_scale.toFixed(2)}`]);
   return (
     <Card>
       <CardHeader className="pb-2">
