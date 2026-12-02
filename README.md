@@ -56,7 +56,7 @@ Without a database the app shows a setup message instead of failing silently. Lo
 
 ## Still to do before real customers
 
-- **Auth** is a signed-cookie placeholder: any email opens the demo tenant, with no password. Replace it with Clerk or Auth0 (spec §14).
+- **Auth**: email and password accounts stored in Redis (scrypt hashes, 5 failed attempts lock the account for 15 minutes) and an HMAC-signed session cookie. `AUTH_SECRET` is required in production; without it nobody can sign in. "Explore with a sample company" needs no account and gives each visitor a private copy of the sample data. Not yet built: password reset by email.
 - **Data intake** is the onboarding interview and manual monthly totals. Ledger file upload and connectors are not built yet.
 - **Booking emails** are not sent. Bookings are stored and appear in `/app/demo-requests`. Hook up an email provider and a video-link generator.
 - Only the **budget allocation** decision class (channel spend and sales hiring) is modelled. Other questions abstain, as the spec intends.

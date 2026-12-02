@@ -11,7 +11,7 @@ import type { AgentId, BoardSession, LedgerEntry, MonthClose, PlanChange as Stan
 
 import { DOMAIN_AGENTS } from "@/lib/agents";
 import { actions, audit, closes, companies, dismissals, ledger, plans, sessions, redisEnvNames, storageMode, StorageUnavailableError } from "@/server/store";
-import { readSession, SESSION_COOKIE } from "@/server/auth";
+import { hasAuthSecret, readSession, SESSION_COOKIE } from "@/server/auth";
 import { deriveSnapshot } from "@/server/analytics";
 import { rerunWithOverrides, runSession } from "@/server/board/orchestrator";
 import { simulateScenario } from "@/server/quant/scenario";
@@ -44,7 +44,7 @@ async function confirmedCompany(tenant: string) {
 async function getImpl(req: NextRequest, ctx: Ctx) {
   const { path } = await ctx.params;
   const [res, id] = path;
-  if (res === "status") return json({ llm: llmEnabled() ? "live" : "scripted", model: llmEnabled() ? MODEL : null, scripted_reason: scriptedReason(), solver: "HiGHS (WASM)", storage: storageMode(), redis_env: redisEnvNames() });
+  if (res === "status") return json({ llm: llmEnabled() ? "live" : "scripted", model: llmEnabled() ? MODEL : null, scripted_reason: scriptedReason(), auth_secret: hasAuthSecret(), solver: "HiGHS (WASM)", storage: storageMode(), redis_env: redisEnvNames() });
 
   const tenant = await tenantOf(req);
   if (!tenant) return unauthorized();

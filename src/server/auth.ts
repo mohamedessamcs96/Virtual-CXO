@@ -1,14 +1,33 @@
 /**
- * Minimal signed-cookie session. Placeholder until Clerk/Auth0 is wired in (spec §14: "do not
- * build auth"). Uses Web Crypto so it runs in route handlers and in the proxy.
+ * Signed-cookie session (HMAC-SHA256). Accounts and password checks live in the sign-in and
+ * sign-up routes; this file only issues and verifies the cookie. Uses Web Crypto so it runs in
+ * route handlers and in the proxy.
  */
 export type Session = { email: string; name: string; role: "owner" | "executive" | "analyst" | "read_only"; exp: number };
 
-const COOKIE = "vcxo_session";
+// v2: issued only after a password check. Older passwordless cookies are no longer accepted.
+const COOKIE = "vcxo_session_v2";
 export const SESSION_COOKIE = COOKIE;
 
+export class MissingSecretError extends Error {
+  constructor() {
+    super("The server is missing AUTH_SECRET, so it can't sign people in. Add it in the hosting settings.");
+  }
+}
+
+/** No built-in fallback in production: without AUTH_SECRET nobody can sign in. */
 function secret() {
-  return process.env.AUTH_SECRET ?? "dev-only-secret-change-me-in-production";
+  const s = process.env.AUTH_SECRET?.trim();
+  if (s) return s;
+  if (process.env.NODE_ENV !== "production") return "local-development-only-secret";
+  throw new MissingSecretError();
+}
+
+export const hasAuthSecret = () => Boolean(process.env.AUTH_SECRET?.trim());
+
+export function sessionCookie(token: string, maxAgeDays = 7) {
+  const secure = process.env.NODE_ENV === "production" ? "; Secure" : "";
+  return `${COOKIE}=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAgeDays * 86400}${secure}`;
 }
 
 const enc = new TextEncoder();
@@ -31,6 +50,7 @@ export async function readSession(token: string | undefined | null): Promise<Ses
   if (!token) return null;
   const [body, sig] = token.split(".");
   if (!body || !sig) return null;
+  if (process.env.NODE_ENV === "production" && !hasAuthSecret()) return null;
   try {
     const ok = await crypto.subtle.verify("HMAC", await key(), fromB64url(sig), enc.encode(body));
     if (!ok) return null;

@@ -354,3 +354,42 @@ export const bookings = {
     return b;
   },
 };
+
+// ---- user accounts ---------------------------------------------------------------
+export type UserRecord = {
+  email: string;
+  name: string;
+  /** scrypt$N$r$p$salt$hash (base64url). The password itself is never stored. */
+  password_hash: string;
+  created_at: string;
+  last_login_at?: string;
+};
+type LoginFailures = { count: number; locked_until?: number };
+
+const uKey = (email: string) => `users:${tenantKey(email)}`;
+const fKey = (email: string) => `login-failures:${tenantKey(email)}`;
+
+export const users = {
+  get: (email: string) => db().get<UserRecord>(uKey(email)),
+  /** Creates the account; false if the email is already registered (race-safe across instances). */
+  async create(u: UserRecord): Promise<boolean> {
+    const lock = `user-create:${tenantKey(u.email)}`;
+    if (!(await db().claim(lock, 30))) return false;
+    try {
+      if (await db().get<UserRecord>(uKey(u.email))) return false;
+      await db().set(uKey(u.email), u);
+      return true;
+    } finally {
+      await db().release(lock);
+    }
+  },
+  async update(email: string, patch: Partial<UserRecord>) {
+    const cur = await users.get(email);
+    if (cur) await db().set(uKey(email), { ...cur, ...patch });
+  },
+  failures: {
+    get: async (email: string) => (await db().get<LoginFailures>(fKey(email))) ?? { count: 0 },
+    set: (email: string, f: LoginFailures) => db().set(fKey(email), f),
+    clear: (email: string) => db().set(fKey(email), { count: 0 }),
+  },
+};
