@@ -1,10 +1,9 @@
-import { cookies } from "next/headers";
 import { notFound } from "next/navigation";
-import { isStaff, readSession, SESSION_COOKIE } from "@/server/auth";
+import { getMe } from "@/lib/backend";
 
 /** Demo requests are internal: only the Mashura team sees them, never a customer account. */
 export default async function StaffOnly({ children }: { children: React.ReactNode }) {
-  const s = await readSession((await cookies()).get(SESSION_COOKIE)?.value);
-  if (!isStaff(s?.email)) notFound();
+  const me = await getMe();
+  if (!me?.staff) notFound();
   return children;
 }

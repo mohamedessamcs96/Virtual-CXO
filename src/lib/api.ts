@@ -16,8 +16,8 @@ import type {
   MonthClose,
   Recommendation,
   AgentId,
+  Estimate,
 } from "./types";
-import type { simulateScenario as simulate } from "@/server/quant/scenario";
 import type { MonthRow } from "./company";
 
 /** Swap to the FastAPI core-api by setting NEXT_PUBLIC_API_BASE, e.g. https://api.example.com */
@@ -43,7 +43,22 @@ async function request<T>(path: string, init?: RequestInit & { idempotencyKey?: 
 const post = <T,>(path: string, body: unknown, idempotencyKey?: string) =>
   request<T>(path, { method: "POST", body: JSON.stringify(body), idempotencyKey });
 
-export type SimResult = ReturnType<typeof simulate>;
+/** The Scenario Lab's result, as the Django backend returns it (backend/core/quant/scenario.py). */
+export type SimResult = {
+  op_profit: Estimate;
+  delta_vs_today: number;
+  runway: Estimate;
+  cover_today: number;
+  min_cash: number;
+  cash_floor: number;
+  floor_breach_month: string | null;
+  cash_path: { period: string; p50: number; p10: number; p90: number; band: [number, number] }[];
+  tornado: { param: string; low: number; high: number; swing: number }[];
+  components: Record<"meta" | "google" | "outbound" | "reps" | "price" | "utilization" | "opex" | "hires" | "discount" | "client", number>;
+  collection_cash: number;
+  warnings: { lever_id: string; text: string }[];
+  computed_ms: number;
+};
 
 // ---- queries ---------------------------------------------------------------
 

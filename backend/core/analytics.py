@@ -1,0 +1,413 @@
+"""
+Metric layer and monitoring rules, computed from the company's own state.
+Forecasts are a linear trend with residual-based intervals (model ladder rung 1/2), labelled as
+such. Every value carries provenance back to the entered data.
+"""
+
+from __future__ import annotations
+
+import math
+
+from .lib.company import complete
+from .lib.fmt import add_months, fixed, fmt_money, now_iso, period_label, period_of, utc_now
+from .lib.metrics import cash_cover_months, cover_target as cover_target_for, runway_months
+
+COLLECTION_DAYS = {"30 days": 30, "60 days": 60, "90 days": 90, "Over 90 days": 120}
+
+
+def snapshot_version(c: dict) -> str:
+    months = [m for m in c["months"] if complete(m)]
+    last = months[-1]["period"].replace("-", ".", 1) if months else "none"
+    h = 0
+    for ch in c.get("updated_at", ""):
+        h = (h * 31 + ord(ch)) & 0xFFFFFFFF
+    return f"kpi-{last}-{(h % 9000) + 1000}"
+
+
+def trend(values: list[float], h: int = 3) -> dict:
+    """Least-squares trend + residual sd; forecast h steps with a widening interval."""
+    n = len(values)
+    xs = list(range(n))
+    mx = sum(xs) / n
+    my = sum(values) / n
+    sxx = sum((x - mx) ** 2 for x in xs) or 1
+    slope = sum((x - mx) * (values[i] - my) for i, x in enumerate(xs)) / sxx
+    icpt = my - slope * mx
+    fitted = [icpt + slope * x for x in xs]
+    sd = math.sqrt(sum((v - fitted[i]) ** 2 for i, v in enumerate(values)) / max(1, n - 2))
+    ahead = []
+    for k in range(h):
+        x = n + k
+        p50 = icpt + slope * x
+        w = 1.28 * sd * math.sqrt(1 + 1 / n + ((x - mx) ** 2) / sxx)
+        ahead.append({"p50": p50, "p10": p50 - w, "p90": p50 + w})
+    return {"fitted": fitted, "ahead": ahead, "sd": sd, "slope": slope}
+
+
+def _next_periods(last: str, h: int) -> list[str]:
+    y, m = (int(x) for x in last.split("-"))
+    return [period_of(*add_months(y, m, k + 1)) for k in range(h)]
+
+
+def _series(months: list[dict], values: list[float], h: int = 3) -> list[dict]:
+    t = trend(values, h)
+    rows = [{"period": period_label(m["period"]), "actual": values[i]} for i, m in enumerate(months)]
+    last = values[-1]
+    rows[-1] = {**rows[-1], "forecast": last, "p10": last, "p90": last}
+    for k, per in enumerate(_next_periods(months[-1]["period"], h)):
+        a = t["ahead"][k]
+        rows.append({"period": period_label(per), "actual": None, "forecast": a["p50"], "p10": a["p10"], "p90": a["p90"]})
+    return rows
+
+
+def _num(v) -> str:
+    """String(number) as the frontend shows entered values (e.g. 21.5, 4)."""
+    return str(int(v)) if float(v).is_integer() else str(v)
+
+
+def derive_snapshot(c: dict) -> dict:
+    snap = snapshot_version(c)
+    months = [m for m in c["months"] if complete(m)]
+    rev = [m["revenue"] for m in months]
+    dc = [m["direct_cost"] for m in months]
+    opex = [m["opex"] for m in months]
+    cash = [m["cash"] for m in months]
+    gp = [r - dc[i] for i, r in enumerate(rev)]
+    margin = [((r - dc[i]) / r) * 100 if r else 0 for i, r in enumerate(rev)]
+    op = [g - opex[i] for i, g in enumerate(gp)]
+    n = len(months)
+    last = n - 1
+    last_label = period_label(months[last]["period"])
+
+    def avg3(arr):
+        return sum(arr[-3:]) / min(3, len(arr))
+
+    costs3 = avg3([dc[i] + opex[i] for i in range(n)])
+    cover = cash_cover_months(cash[last], costs3)
+    cover_series = [cash_cover_months(cv, max(1, dc[i] + opex[i])) for i, cv in enumerate(cash)]
+
+    def prov(ref, label, detail=None, kind="metric"):
+        p = {"kind": kind, "ref": ref, "label": label, "snapshot": snap}
+        if detail is not None:
+            p["detail"] = detail
+        return p
+
+    com = c["commercial"]
+    cur = c["profile"].get("currency") or "EGP"
+    money = lambda v: fmt_money(v, currency=cur)  # noqa: E731
+
+    # ---- KPIs ------------------------------------------------------------------
+    rev_trend = trend(rev)
+    plan = c["objective"].get("revenue_plan_monthly")
+    rev_ref = plan if plan is not None else rev_trend["fitted"][last]
+    margin_trend = trend(margin)
+    cover_trend = trend(cover_series)
+    burn3 = -avg3([rev[i] - dc[i] - opex[i] for i in range(n)])
+    runway = runway_months(cash[last], burn3)
+    cover_target = cover_target_for(c["objective"].get("cash_floor"), costs3)
+
+    def est(p50, unit, p, w=0.0):
+        return {"p50": p50, "p10": p50 - w, "p90": p50 + w, "unit": unit, "prov": p}
+
+    kpis = [
+        {
+            "id": "cash_runway_months",
+            "label": "Cash cover (months of cost)",
+            "value": est(cover, "months", prov("cash_cover_months", "Months of total cost your cash covers", f"Cash at {last_label} ÷ average monthly direct cost + opex (last 3 months)", "derived"), max(0.1, cover_trend["sd"] * 1.28)),
+            "target": cover_target,
+            "delta_pct": ((cover_series[last] - cover_series[last - 1]) / max(0.01, cover_series[last - 1])) * 100 if n > 1 else 0,
+            "direction": "higher_is_better",
+            "series": _series(months, cover_series),
+            "owner_agent": "cfo",
+        },
+        {
+            "id": "revenue_vs_plan",
+            "label": f"Revenue · {last_label}",
+            "value": est(rev[last], "EGP", prov("revenue.month.latest", f"Revenue, {last_label}", "As entered at onboarding")),
+            "target": rev_ref,
+            "target_label": "Plan" if plan else "Trend",
+            "delta_pct": ((rev[last] - rev_ref) / max(1, rev_ref)) * 100,
+            "direction": "higher_is_better",
+            "series": _series(months, rev),
+            "owner_agent": "cso",
+        },
+        {
+            "id": "gross_margin_pct",
+            "label": "Gross margin",
+            "value": est(margin[last], "%", prov("gross_margin_pct.latest", f"Gross margin, {last_label}", "(revenue − direct cost) ÷ revenue"), max(0.2, margin_trend["sd"] * 1.28)),
+            "delta_pct": margin[last] - margin[last - 1] if n > 1 else 0,
+            "direction": "higher_is_better",
+            "series": _series(months, margin),
+            "owner_agent": "cfo",
+        },
+    ]
+    # Fourth tile: true runway when burning cash, otherwise monthly operating profit.
+    if runway:
+        prev_rw = cash[last - 1] / -op[last - 1] if n > 1 and op[last - 1] < 0 else None
+        kpis.append(
+            {
+                "id": "runway_months",
+                "label": "Cash runway at current burn",
+                "value": est(runway, "months", prov("runway_months", "Months until cash runs out at the current burn", f"Cash at {last_label} ÷ average monthly operating loss (last 3 months)", "derived")),
+                "delta_pct": ((runway - prev_rw) / max(0.1, prev_rw)) * 100 if prev_rw is not None else 0,
+                "direction": "higher_is_better",
+                "series": _series(months, [cash[i] / -o if o < 0 else 0 for i, o in enumerate(op)]),
+                "owner_agent": "cfo",
+            }
+        )
+    else:
+        kpis.append(
+            {
+                "id": "op_profit_month",
+                "label": f"Operating profit · {last_label}",
+                "value": est(op[last], "EGP", prov("op_profit.month.latest", f"Operating profit, {last_label}", "Revenue − direct cost − operating expense")),
+                "delta_pct": ((op[last] - op[last - 1]) / max(1, abs(op[last - 1]))) * 100 if n > 1 else 0,
+                "direction": "higher_is_better",
+                "series": _series(months, op),
+                "owner_agent": "cfo",
+            }
+        )
+
+    # ---- monitoring rules → risk flags + system-raised decisions --------------------
+    flags = []
+    alerts = []
+    at = now_iso()
+    margin_drop = margin[last - 3] - margin[last] if n >= 4 else 0
+    rev_gap = (rev[last] - rev_ref) / max(1, rev_ref)
+    floor = c["objective"].get("cash_floor")
+    floor_months = (cash[last] - floor) / max(1, -avg3(op)) if floor is not None else math.inf
+    total_spend = (com.get("spend_meta") or 0) + (com.get("spend_google") or 0) + (com.get("spend_outbound") or 0)
+    top = com.get("top_client_share_pct")
+    util = com.get("utilization_pct")
+
+    def stake(p50, ref, label):
+        return {"p50": p50, "p10": p50 * 0.5, "p90": p50 * 1.6, "unit": "EGP", "prov": prov(ref, label, "Rough exposure over 12 months from the monitoring rule; the board quantifies it properly", "derived")}
+
+    if cover < cover_target:
+        flags.append({"id": "cover", "title": f"Cash cover under {fixed(cover_target, 1)} months", "detail": f"Cash covers {fixed(cover, 1)} months of total cost{f'; at the current burn it lasts {fixed(runway, 0)} months' if runway else '; the business is not burning cash'}.", "severity": "high" if cover < cover_target * 0.6 else "medium", "prov": prov("cash_cover_months", "Cash cover"), "gap": {"now": f"{fixed(cover, 1)} months", "target": f"{fixed(cover_target, 1)} months", "difference": f"{fixed(cover_target - cover, 1)} months short"}, "action": {"label": "Ask the board how to protect cash", "question": "How do we get cash cover back above target without stalling growth?"}})
+    if avg3(op) < 0 and floor_months < 9:
+        flags.append({"id": "floor", "title": "Cash floor within reach", "detail": f"At the recent burn, cash reaches your floor in about {fixed(max(0, floor_months), 1)} months.", "severity": "high" if floor_months < 4 else "medium", "prov": prov("cash_balance.latest", "Cash balance"), "gap": {"now": money(cash[last]), "target": f"above {money(floor or 0)}", "difference": f"{fixed(max(0, floor_months), 1)} months of headroom"}, "action": {"label": "Test a cash plan in the Scenario Lab", "href": "/app/scenario-lab"}})
+    if margin_drop > 1.5:
+        flags.append({"id": "margin", "title": "Gross margin slipping", "detail": f"Down {fixed(margin_drop, 1)} points over 3 months.", "severity": "high" if margin_drop > 3 else "medium", "prov": prov("gross_margin_change_3m", "Gross margin change, 3 months"), "gap": {"now": f"{fixed(margin[last], 1)}%", "target": f"{fixed(margin[last - 3], 1)}% three months ago", "difference": f"{fixed(margin_drop, 1)} points down"}, "action": {"label": "Ask the board why margin is falling", "question": "Gross margin fell over the last three months. What is driving it and what should we change?"}})
+    if top is not None and top >= 25:
+        flags.append({"id": "concentration", "title": "Client concentration nearing limit", "detail": f"Largest client is {_num(top)}% of revenue. The rule fires at 30%.", "severity": "high" if top >= 30 else "medium", "prov": prov("concentration.top1", "Top client share"), "gap": {"now": f"{_num(top)}% of revenue", "target": "under 30%", "difference": f"{fixed(top - 30, 1)} points over" if top >= 30 else f"{fixed(30 - top, 1)} points of room"}, "action": {"label": "See what losing them would cost", "href": "/app/scenario-lab"}})
+
+    if total_spend > 0:
+        below = rev_gap < -0.03
+        q = {
+            "id": "q-budget",
+            "title": f"Revenue {fixed(abs(rev_gap * 100), 1)}% below {'plan' if plan else 'trend'}. Where should growth budget go?" if below else "Where should next quarter's growth budget go?",
+            "source": "system" if below else "ceo",
+            "decision_class": "budget_allocation",
+            "tier": "recommended" if com.get("leads_per_month") is not None else "directional",
+            "value_at_stake": stake(total_spend * 12 * 0.35, "alert.budget", "Growth budget at stake"),
+            "opened_at": at,
+        }
+        if below:
+            q["trigger"] = f"Rule: revenue more than 3% below {'plan' if plan else 'trend'}"
+        alerts.append(q)
+    if margin_drop > 1.5:
+        alerts.append({"id": "q-margin", "title": f"Gross margin down {fixed(margin_drop, 1)} pts in 3 months", "source": "system", "trigger": "Rule: margin down more than 1.5 points over 3 months", "decision_class": "pricing", "tier": "directional", "value_at_stake": stake((margin_drop / 100) * sum(rev[-12:]), "alert.margin", "Gross profit lost if the slide continues"), "opened_at": at})
+    # Rule: the latest actual falls outside the 90% interval implied by its own trend.
+    t = trend(rev)
+    lo = t["fitted"][last] - 1.645 * t["sd"]
+    hi = t["fitted"][last] + 1.645 * t["sd"]
+    if n >= 6 and (rev[last] < lo or rev[last] > hi):
+        alerts.append({"id": "q-interval", "title": f"{last_label} revenue landed outside its expected range", "source": "system", "trigger": "Rule: actual outside its 90% predicted interval", "decision_class": "budget_allocation", "tier": "directional", "value_at_stake": stake(abs(rev[last] - t["fitted"][last]) * 12, "alert.interval", "Revenue deviation annualised"), "opened_at": at})
+    if util is not None and util < 65:
+        alerts.append({"id": "q-util", "title": f"Billable utilization at {_num(util)}%", "source": "system", "trigger": "Rule: utilization under 65%", "decision_class": "capacity", "tier": "directional", "value_at_stake": stake(costs3 * 0.04 * 12, "alert.utilization", "Idle delivery capacity"), "opened_at": at})
+    if top is not None and top >= 25:
+        alerts.append({"id": "q-concentration", "title": "Largest client approaching 30% of revenue", "source": "system", "trigger": f"Rule: single customer above 30% (now {_num(top)}%)", "decision_class": "portfolio", "tier": "needs_input", "value_at_stake": stake((top / 100) * rev[last] * 6, "alert.concentration", "Revenue at risk in a stress case"), "opened_at": at})
+
+    # ---- driver tree ---------------------------------------------------------------
+    def hist(vals):
+        tt = trend(vals)
+        return [{"period": period_label(m["period"]), "actual": vals[i], "forecast": tt["fitted"][i], "p10": tt["fitted"][i] - 1.28 * tt["sd"], "p90": tt["fitted"][i] + 1.28 * tt["sd"]} for i, m in enumerate(months)]
+
+    def node(nid, label, owner, unit, vals, levers=None, children=None):
+        tt = trend(vals)
+        f = tt["fitted"][len(vals) - 1]
+        d = {"id": nid, "label": label, "owner_agent": owner, "unit": unit, "value": vals[-1], "forecast": f, "p10": f - 1.28 * tt["sd"], "p90": f + 1.28 * tt["sd"], "variance": (vals[-1] - f) / abs(f) if f else 0, "levers": levers or [], "history": hist(vals)}
+        if children is not None:
+            d["children"] = children
+        return d
+
+    def flat(nid, label, owner, unit, v, levers=None):
+        return node(nid, label, owner, unit, [v for _ in months], levers)
+
+    marketing = []
+    if com.get("spend_meta") is not None:
+        marketing.append(flat("spend_meta", "Meta ads spend / month", "cmo", "EGP", com["spend_meta"], ["spend.channel.meta"]))
+    if com.get("spend_google") is not None:
+        marketing.append(flat("spend_google", "Google ads spend / month", "cmo", "EGP", com["spend_google"], ["spend.channel.google"]))
+    if com.get("spend_outbound") is not None:
+        marketing.append(flat("spend_outbound", "Outbound programme / month", "cmo", "EGP", com["spend_outbound"], ["spend.channel.outbound"]))
+    sales = []
+    if com.get("sales_reps") is not None:
+        sales.append(flat("reps", "Sales reps", "cso", "count", com["sales_reps"], ["headcount.sales"]))
+    if com.get("win_rate_pct") is not None:
+        sales.append(flat("win_rate", "Win rate", "cso", "%", com["win_rate_pct"]))
+    if com.get("leads_per_month") is not None:
+        sales.append(flat("leads", "Qualified leads / month", "cmo", "count", com["leads_per_month"]))
+    revenue_children = []
+    if marketing:
+        revenue_children.append({**flat("marketing", "Marketing spend / month", "cmo", "EGP", total_spend), "children": marketing})
+    if sales:
+        revenue_children.append({**flat("sales", "Sales capacity (reps)", "cso", "count", com.get("sales_reps") or 0), "children": sales})
+    driver_tree = node(
+        "operating_profit",
+        "Operating profit · month",
+        "chair",
+        "EGP",
+        op,
+        [],
+        [
+            node("gross_profit", "Gross profit", "cfo", "EGP", gp, [], [node("revenue", "Revenue", "cso", "EGP", rev, [], revenue_children), node("direct_cost", "Direct cost of delivery", "coo", "EGP", dc)]),
+            node("opex", "Operating expense", "cfo", "EGP", opex),
+        ],
+    )
+
+    # ---- levers --------------------------------------------------------------------
+    def lever(lid, label, v, unit, owner, typ, lead, revers, step, ub=None, lb=0):
+        return {"lever_id": lid, "label": label, "type": typ, "lb": lb, "ub": ub if ub is not None else max(step * 10, round_js((v * 2) / step) * step), "step": step, "current_value": v, "unit": unit, "owner_agent": owner, "lead_time_days": lead, "reversibility": revers}
+
+    reps = com.get("sales_reps") or 0
+    levers = [
+        lever("spend.channel.meta", "Meta ads spend", com.get("spend_meta") or 0, f"{cur}/mo", "cmo", "continuous", 7, "free", 5000),
+        lever("spend.channel.google", "Google ads spend", com.get("spend_google") or 0, f"{cur}/mo", "cmo", "continuous", 7, "free", 5000),
+        lever("spend.channel.outbound", "Outbound programme", com.get("spend_outbound") or 0, f"{cur}/mo", "cmo", "continuous", 21, "free", 5000),
+        lever("headcount.sales", "Sales reps", reps, "reps", "cso", "integer", 45, "costly", 1, ub=reps + 3, lb=max(0, reps - 2)),
+        lever("price.list", "List price change", 0, "%", "cfo", "continuous", 30, "costly", 1, ub=15, lb=-10),
+        # Levers from the business profile (Scenario Lab): simple, stated rules until their decision classes ship.
+        lever("collection.days", "Days clients take to pay", COLLECTION_DAYS.get((c.get("business") or {}).get("collection_days") or "", 60), "days", "cfo", "integer", 30, "costly", 5, ub=150, lb=15),
+    ]
+    if util is not None:
+        levers.append(lever("utilization.billable", "Billable utilization", util, "%", "coo", "continuous", 30, "free", 1, ub=95, lb=40))
+    levers += [
+        lever("opex.change", "Operating expense change", 0, "%", "cfo", "continuous", 30, "costly", 1, ub=30, lb=-30),
+        lever("headcount.nonsales", "Non-sales hires", 0, "people", "chro", "integer", 45, "costly", 1, ub=10, lb=-5),
+        lever("price.discount", "Average discount given", 0, "%", "cso", "continuous", 14, "free", 1, ub=30, lb=0),
+    ]
+    if top is not None:
+        levers.append(lever("client.top_loss", "Revenue lost from the largest client", 0, "%", "risk", "continuous", 0, "costly", 10, ub=100, lb=0))
+
+    # ---- data health ---------------------------------------------------------------
+    optional_keys = ["leads_per_month", "win_rate_pct", "pipeline_coverage", "utilization_pct", "top_client_share_pct", "headcount", "rep_cost"]
+    optional_share = sum(1 for k in optional_keys if com.get(k) is not None) / len(optional_keys)
+    cash_gaps = [abs(months[i + 1]["cash"] - months[i]["cash"] - op[i + 1]) / max(1, rev[i + 1]) for i in range(n - 1)]
+    worst_gap = max(cash_gaps) if cash_gaps else 0
+    med = sorted(rev)[n // 2]
+    mad = sorted(abs(r - med) for r in rev)[n // 2] or 1
+    outliers = [period_label(m["period"]) for i, m in enumerate(months) if abs(rev[i] - med) / mad > 4]
+    latest = months[last]["period"]
+    ly, lm = (int(x) for x in latest.split("-"))
+    now = utc_now()
+    months_old = (now.year - ly) * 12 + (now.month - lm)
+
+    def gate(gid, label, test, threshold, observed, status, fix=None):
+        g = {"id": gid, "label": label, "test": test, "threshold": threshold, "observed": observed, "status": status}
+        if fix:
+            g["fix"] = fix
+        return g
+
+    gates = [
+        gate("history", "History depth", "Months of continuous history", "12 months (6 with a visible warning)", f"{n} months", "pass" if n >= 12 else ("warn" if n >= 6 else "fail"), f"Add the remaining {12 - n} months of financials so forecasts can use seasonality and narrower intervals." if n < 12 else None),
+        gate("completeness", "Completeness", "Required fields present; optional fields improve confidence", "100% required · 60% optional", f"100% required · {round_js(optional_share * 100)}% optional", "pass" if optional_share >= 0.6 else "warn", "Add leads, win rate and utilization in Settings to firm up sales and capacity decisions." if optional_share < 0.6 else None),
+        gate("freshness", "Freshness", "Newest month entered vs today", "within 2 months", f"latest is {period_label(latest)}", "pass" if months_old <= 2 else "fail", "Enter the most recent monthly close so the board isn't advising on stale numbers." if months_old > 2 else None),
+        gate("consistency", "Internal consistency", "Month-to-month cash change matches operating profit", "within 0.5% of revenue", f"largest gap {fixed(worst_gap * 100, 2)}% of revenue", "pass" if worst_gap <= 0.005 else "warn", "Cash moved differently from the P&L in some months. Financing, capex or collections timing usually explain it; note it so forecasts don't misread it." if worst_gap > 0.005 else None),
+        gate("outliers", "Outlier review", "Months beyond 4 median absolute deviations", "confirmed by you, never auto-dropped", ", ".join(outliers) if outliers else "none", "warn" if outliers else "pass", f"Confirm the revenue in {', '.join(outliers)} is real or mark it one-off." if outliers else None),
+    ]
+
+    def class_tier(ok, strong):
+        return "needs_input" if not ok else ("recommended" if strong else "directional")
+
+    remediation = []
+    if com.get("leads_per_month") is None:
+        remediation.append({"id": "r-leads", "title": "Add qualified leads per month", "why": "Lets the board relate spend to pipeline instead of relying on industry priors.", "confidence_gain": 0.15, "effort": "5 min", "unlocks": "Budget allocation → Recommended"})
+    if n < 12:
+        remediation.append({"id": "r-history", "title": f"Add {12 - n} more months of financials", "why": "Twelve months lets forecasts use the full trend.", "confidence_gain": 0.12, "effort": "15 min"})
+    if com.get("win_rate_pct") is None:
+        remediation.append({"id": "r-win", "title": "Add your win rate", "why": "Sales hiring decisions use it to size what a new rep can close.", "confidence_gain": 0.1, "effort": "5 min", "unlocks": "Headcount → Recommended"})
+    if util is None:
+        remediation.append({"id": "r-util", "title": "Add billable utilization", "why": "Unlocks capacity and contractor decisions.", "confidence_gain": 0.08, "effort": "5 min"})
+    remediation.append({"id": "r-upload", "title": "Upload ledger exports for exact reconciliation", "why": "Manual totals work; ledger detail lets the board reconcile to the account level.", "confidence_gain": 0.06, "effort": "1 hour"})
+
+    data_health = {
+        "overall": "directional" if any(g["status"] == "fail" for g in gates) else "recommended",
+        "classes": [
+            {"decision_class": "budget_allocation", "label": "Budget allocation", "tier": class_tier(total_spend > 0, n >= 12 and com.get("leads_per_month") is not None)},
+            {"decision_class": "headcount", "label": "Headcount & workforce", "tier": class_tier(com.get("sales_reps") is not None, com.get("rep_cost") is not None and com.get("win_rate_pct") is not None)},
+            {"decision_class": "cash", "label": "Cash & working capital", "tier": class_tier(True, False)},
+            {"decision_class": "pricing", "label": "Pricing", "tier": "directional"},
+            {"decision_class": "capacity", "label": "Capacity & operations", "tier": class_tier(util is not None, False)},
+            {"decision_class": "portfolio", "label": "Customer & product portfolio", "tier": class_tier(top is not None, False)},
+        ],
+        "gates": gates,
+        "sources": [{"name": "Onboarding interview & monthly close", "kind": "manual", "last_ingested": c.get("confirmed_at") or c["updated_at"], "freshness": "pass" if months_old <= 2 else "fail", "rows": n * 4 + sum(1 for v in com.values() if v is not None)}],
+        "remediation": remediation,
+    }
+
+    # ---- metrics for the board's briefing and the groundedness checker -------------------
+    def t12(arr):
+        return sum(arr[-12:])
+
+    def metric(mid, label, value, kind, display, owner):
+        return {"id": mid, "label": label, "value": value, "kind": kind, "display": display, "owner": owner}
+
+    metrics = [
+        metric("revenue.month.latest", f"Revenue, {last_label}", rev[last], "money", money(rev[last]), "cso"),
+        metric("revenue.t12m", "Revenue, trailing 12 months", t12(rev), "money", money(t12(rev)), "cfo"),
+        metric("revenue_vs_plan", "Revenue vs monthly plan", rev_gap * 100, "pct", f"{fixed(rev_gap * 100, 1)}%", "cso") if plan else metric("revenue_vs_trend", "Revenue vs its trend", rev_gap * 100, "pct", f"{fixed(rev_gap * 100, 1)}%", "cso"),
+        metric("gross_margin_pct.latest", f"Gross margin, {last_label}", margin[last], "pct", f"{fixed(margin[last], 1)}%", "cfo"),
+        metric("gross_margin_change_3m", "Gross margin change over 3 months (points)", -margin_drop, "pct", f"{fixed(-margin_drop, 1)} pts", "cfo"),
+        metric("gross_profit.t12m", "Gross profit, trailing 12 months", t12(gp), "money", money(t12(gp)), "cfo"),
+        metric("opex.month.latest", f"Operating expense, {last_label}", opex[last], "money", money(opex[last]), "cfo"),
+        metric("cash_balance.latest", f"Cash balance, {last_label}", cash[last], "money", money(cash[last]), "cfo"),
+        metric("cash_cover_months", "Cash cover: months of total cost covered by cash", cover, "months", f"{fixed(cover, 1)} months", "cfo"),
+    ]
+    if runway:
+        metrics.append(metric("runway_months", "Cash runway at the current burn", runway, "months", f"{fixed(runway, 0)} months", "cfo"))
+    metrics.append(metric("net_cash_flow.avg3m", "Average monthly operating profit, last 3 months", avg3(op), "money", money(avg3(op)), "cfo"))
+    if floor is not None:
+        metrics.append(metric("cash_floor", "Cash floor", floor, "money", money(floor), "cfo"))
+    for key, mid, label in (("spend_meta", "spend.channel.meta", "Meta spend per month"), ("spend_google", "spend.channel.google", "Google spend per month"), ("spend_outbound", "spend.channel.outbound", "Outbound programme spend per month")):
+        if com.get(key) is not None:
+            metrics.append(metric(mid, label, com[key], "money", money(com[key]), "cmo"))
+    metrics.append(metric("spend.marketing.total", "Total marketing spend per month", total_spend, "money", money(total_spend), "cmo"))
+    leads = com.get("leads_per_month")
+    if leads is not None:
+        metrics.append(metric("leads.month", "Qualified leads per month", leads, "count", _num(leads), "cmo"))
+    if leads:
+        metrics.append(metric("cost_per_lead", "Marketing cost per qualified lead", total_spend / leads, "money", fmt_money(total_spend / leads, currency=cur, precise=True), "cmo"))
+    if com.get("sales_reps") is not None:
+        metrics.append(metric("headcount.sales", "Sales reps", com["sales_reps"], "count", _num(com["sales_reps"]), "cso"))
+    if com.get("rep_cost") is not None:
+        metrics.append(metric("rep_cost", "Fully loaded cost per rep per month", com["rep_cost"], "money", money(com["rep_cost"]), "chro"))
+    if com.get("win_rate_pct") is not None:
+        metrics.append(metric("win_rate", "Win rate", com["win_rate_pct"], "pct", f"{_num(com['win_rate_pct'])}%", "cso"))
+    if com.get("pipeline_coverage") is not None:
+        metrics.append(metric("coverage.pipeline", "Pipeline coverage", com["pipeline_coverage"], "ratio", f"{_num(com['pipeline_coverage'])}×", "cso"))
+    if com.get("headcount") is not None:
+        metrics.append(metric("headcount.total", "Total headcount", com["headcount"], "count", _num(com["headcount"]), "chro"))
+    if util is not None:
+        metrics.append(metric("utilization", "Billable utilization", util, "pct", f"{_num(util)}%", "coo"))
+    if top is not None:
+        metrics.append(metric("concentration.top1", "Largest client share of revenue", top, "pct", f"{_num(top)}%", "risk"))
+
+    return {
+        "snapshot_version": snap,
+        "snapshot_at": c.get("confirmed_at") or c["updated_at"],
+        "tenant": {"name": c["profile"]["name"], "industry": c["profile"]["industry"], "headcount": com.get("headcount"), "currency": cur},
+        "kpis": kpis,
+        "risk_flags": flags,
+        "driver_tree": driver_tree,
+        "levers": levers,
+        "alerts": alerts,
+        "data_health": data_health,
+        "metrics": metrics,
+        "finance": {"rev": rev, "dc": dc, "opex": opex, "cash": cash, "gp": gp, "op": op, "margin": margin, "cover": cover, "costs3": costs3, "totalSpend": total_spend, "runway": runway},
+    }
+
+
+def round_js(x: float) -> int:
+    return int(math.floor(x + 0.5))

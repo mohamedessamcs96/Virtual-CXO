@@ -2,7 +2,16 @@
 
 A B2B web app that gives an SME CEO a standing board of AI executives, backed by a real optimization engine. It follows the *Virtual CXO Board Technical Solution Document*.
 
+Two processes: a **Django** backend (all `/api/*` endpoints, the engine, storage, auth) and the **Next.js** frontend, which forwards `/api/*` to Django.
+
 ```bash
+# backend (Python 3.12)
+cd backend
+python3.12 -m venv .venv && .venv/bin/pip install -r requirements.txt
+.venv/bin/python manage.py migrate
+.venv/bin/python manage.py runserver 8000
+
+# frontend, in another terminal
 npm install
 cp .env.example .env.local     # add GEMINI_API_KEY for live advisors
 npm run dev                    # http://localhost:3000
@@ -18,7 +27,7 @@ npm run dev                    # http://localhost:3000
 
 ## Company state first
 
-New accounts land on `/onboarding` and can't open `/app` until they confirm their state. They enter their profile, objective and cash floor, 12 months of revenue, direct cost, operating expense and cash (paste straight from Excel), and their sales and marketing setup. Everything after that is computed from the company's own numbers in `src/server/analytics.ts`:
+New accounts land on `/onboarding` and can't open `/app` until they confirm their state. They enter their profile, objective and cash floor, 12 months of revenue, direct cost, operating expense and cash (paste straight from Excel), and their sales and marketing setup. Everything after that is computed from the company's own numbers in `backend/core/analytics.py`:
 
 - KPIs with trend forecasts and residual-based intervals
 - monitoring rules that raise risk flags and decisions
@@ -29,34 +38,32 @@ The quant model is calibrated from the same state. Response curves use benchmark
 
 The Decision Room shows the board at a round table. Each advisor visibly works through the metrics in its briefing, proposals travel to the solver at the centre, and statements type out. In demo mode (no API key) steps are paced so you can watch.
 
-## The decision engine (`src/server`)
+## The decision engine (`backend/`, Django)
 
 The spec's central rule holds: **agents never produce numbers.**
 
-- **Board agents** (`board/agents.ts`, `board/llm.ts`). Claude (`claude-opus-5-5`) is called through `@anthropic-ai/sdk`, with structured outputs (zod schemas from spec §7.3), prompt caching on role prompts, and server-side refusal fallback. A failed call is retried once, then the agent is dropped and the omission is recorded. Agents can only propose levers they own.
-- **Orchestrator** (`board/orchestrator.ts`). The 8-phase state machine from spec §8. Proposals run in parallel and in isolation. Objections must be one of four machine-readable forms: a constraint is added and the program re-solved, a parameter dispute widens the Monte Carlo prior, a missing option is added and quantified, and anything else becomes a note. The Challenger runs, and the tier is computed by code.
-- **Quant core** (`quant/`)
-  - `milp.ts`: compiles a multi-period budget-allocation MILP (spec Appendix A.1). It has concave Hill response curves linearized into segments, adstock carryover, binary hiring steps with ramp and diminishing returns, a cash floor in every month, and outbound absorption capacity. It solves with **HiGHS (WASM)** and gets shadow prices from an LP re-solve.
-  - `quantify.ts`: 10,000-draw paired Monte Carlo on the nonlinear model (seeded, reproducible), P10/P50/P90, chance of beating today's plan, tornado sensitivity, and an epsilon-constraint frontier (Protect Cash / Balanced / Push Growth).
-  - `scenario.ts`: the same model for the Scenario Lab.
-- **Groundedness checker** (`board/groundedness.ts`). Deterministic. Every numeral in agent prose must resolve to a KPI, a solver output, a simulation percentile or an assumption. Otherwise the sentence is removed. Resolved numerals carry provenance into the UI.
-- **Storage** (`store.ts`). JSON files under `.data/` for sessions (events, program object, package, overrides), the ledger and bookings. Swap for Postgres in production.
+- **Board agents** (`core/board/agents.py`, `core/board/llm.py`). Google Gemini through its REST API with structured outputs (JSON schemas generated from pydantic models, spec §7.3). A failed call is retried once, then the agent is dropped and the omission is recorded. Agents can only propose levers they own.
+- **Orchestrator** (`core/board/orchestrator.py`). The 8-phase state machine from spec §8, run in a background thread; the browser follows it over server-sent events. Proposals run in parallel and in isolation. Objections must be one of four machine-readable forms, and the tier is computed by code.
+- **Quant core** (`core/quant/`)
+  - `milp.py`: the multi-period budget-allocation MILP (spec Appendix A.1): Hill response curves linearised into segments, adstock carryover, binary hiring steps with ramp, a cash floor in every month, outbound absorption capacity. Solved with **HiGHS** (`highspy`), with shadow prices from an LP re-solve.
+  - `quantify.py`: 10,000-draw paired Monte Carlo in NumPy (seeded, reproducible), P10/P50/P90, chance of beating today's plan, tornado sensitivity, and the Protect Cash / Balanced / Push Growth frontier.
+  - `scenario.py`: the same model for the Scenario Lab.
+- **Groundedness checker** (`core/board/groundedness.py`). Deterministic. Every numeral in agent prose must resolve to a KPI, a solver output, a simulation percentile or an assumption, or the sentence is removed.
+- **Storage** (`core/models.py`, `core/store.py`). Django ORM: SQLite locally, Postgres when `DATABASE_URL` is set.
+- **Auth** (`core/auth.py`, `core/views/auth.py`). Django users (scrypt hashes, 5 failed attempts lock for 15 minutes) and a signed `mashura_session` cookie (HttpOnly, SameSite=Lax) signed with `AUTH_SECRET`.
 
-Without `GEMINI_API_KEY` (or `ANTHROPIC_API_KEY` as a fallback) the app runs **scripted agents** and says so in the UI. The solver, simulation and checker still run for real.
+Without `GEMINI_API_KEY` the app runs **scripted agents** and says so in the UI. The solver, simulation and checker still run for real.
 
-## Deploying to Vercel
+## Deploying
 
-Vercel's filesystem is read-only and requests run on different instances, so the app needs a database there:
+The frontend and backend deploy separately:
 
-1. In the Vercel project, open **Storage**, choose **Upstash for Redis** from the Marketplace, create a database and connect it to the project. That adds `KV_REST_API_URL` and `KV_REST_API_TOKEN`; `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` work too.
-2. Add `AUTH_SECRET` (a long random string) and, for live advisors, `GEMINI_API_KEY` and `GEMINI_MODEL`.
-3. Redeploy.
-
-Without a database the app shows a setup message instead of failing silently. Locally it stores data in `.data/`.
+1. **Backend (Django)**: any Python host (Render, Railway, PythonAnywhere, Fly, or a second Vercel project with root directory `backend`). Set `AUTH_SECRET`, `DATABASE_URL` (Postgres, e.g. Neon), `GEMINI_API_KEY`, `GEMINI_MODEL`, `DJANGO_ALLOWED_HOSTS`, then run `python manage.py migrate`. Serve `mashura.wsgi:application` with gunicorn. Board sessions run in a background thread, so a long-running server is best.
+2. **Frontend (Vercel)**: set `BACKEND_URL` to the backend's public URL and redeploy.
 
 ## Still to do before real customers
 
-- **Auth**: email and password accounts stored in Redis (scrypt hashes, 5 failed attempts lock the account for 15 minutes) and an HMAC-signed session cookie. `AUTH_SECRET` is required in production; without it nobody can sign in. "Explore with a sample company" needs no account and gives each visitor a private copy of the sample data. Not yet built: password reset by email.
+- **Auth**: email and password accounts in the Django database. `AUTH_SECRET` is required in production; without it nobody can sign in. "Explore with a sample company" needs no account and gives each visitor a private copy of the sample data. Not yet built: password reset by email.
 - **Data intake** is the onboarding interview and manual monthly totals. Ledger file upload and connectors are not built yet.
 - **Booking emails** are not sent. Bookings are stored and appear in `/app/demo-requests`. Hook up an email provider and a video-link generator.
 - Only the **budget allocation** decision class (channel spend and sales hiring) is modelled. Other questions abstain, as the spec intends.
@@ -70,7 +77,7 @@ The UI source stays English. `src/lib/i18n.tsx` swaps text, placeholders and ari
 
 ## The standing plan
 
-`/app/plan` turns the board's recommendations into a plan it owns and revises (`src/server/plan/engine.ts`).
+`/app/plan` turns the board's recommendations into a plan it owns and revises (`backend/core/plan/engine.py`).
 
 - **Candidates** are quantified with the same response model and Monte Carlo as board sessions (hire one or two reps, raise outbound or Google, cut Meta after a geo-holdout test, raise utilization). Soft initiatives show the causal assumption behind them, and you can edit it.
 - **Selection** is a HiGHS binary program: which initiative starts in which quarter, subject to a spend cap, the cash floor (cumulative), two starts per quarter, lead times, mutual exclusion (one or two reps) and precedence (test before the Meta cut).
@@ -85,7 +92,7 @@ Decisions that shaped this (first vertical, market order, name) are in `docs/dec
 
 ## The tracking loop
 
-Approve → steps → close → score, with nothing typed that the system can derive (`src/server/tracking.ts`).
+Approve → steps → close → score, with nothing typed that the system can derive (`backend/core/tracking.py`).
 
 - **Approve** a decision (Decision Room) or a plan quarter (Plan). The decision gets a ledger entry with machine-readable watch metrics; the quarter commits, writes a changelog entry and generates monthly actions and weekly steps.
 - **Lifecycle** of every ledger entry is derived, never stored: Approved → In progress → Live → Ready to score → Scored, or Reversed. Steps (owner, named person, date, status) are edited in the Ledger's "In flight" tab or the Plan's week view.
@@ -95,4 +102,4 @@ Approve → steps → close → score, with nothing typed that the system can de
 
 ## Recommendations
 
-`/app/recommendations` (`src/server/recommendations.ts`) ranks what the board would do now: the plan's quantified candidates, monitoring rules that fired, and abstentions, the decision classes the board refuses to answer yet with the fix. Grouped as act now, this quarter and watch, and sorted by value at stake. Each card can convene the board, be added to the plan, or be dismissed with a reason. Dismissals hide the card for 90 days and are added to the company's "already ruled out" list.
+`/app/recommendations` (`backend/core/recommendations.py`) ranks what the board would do now: the plan's quantified candidates, monitoring rules that fired, and abstentions, the decision classes the board refuses to answer yet with the fix. Grouped as act now, this quarter and watch, and sorted by value at stake. Each card can convene the board, be added to the plan, or be dismissed with a reason. Dismissals hide the card for 90 days and are added to the company's "already ruled out" list.

@@ -3,15 +3,15 @@ import Link from "next/link";
 import { ArrowDown, ArrowRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import { llmEnabled, MODEL, scriptedReason } from "@/server/board/llm";
-import { DRAWS, SEED } from "@/server/quant/quantify";
+import { getStatus } from "@/lib/backend";
+import { DRAWS, SEED } from "@/lib/engine";
 
 export const metadata: Metadata = {
   title: "The model",
   description: "How Mashura works: language models write the argument, optimisation and simulation produce every number.",
 };
 
-// Reads the live provider switch, so render per request.
+// Reads the live provider switch from the backend, so render per request.
 export const dynamic = "force-dynamic";
 
 type Kind = "llm" | "math" | "data";
@@ -256,9 +256,10 @@ function Legend() {
   );
 }
 
-export default function ModelPage() {
-  const live = llmEnabled();
-  const reason = scriptedReason();
+export default async function ModelPage() {
+  const status = await getStatus();
+  const live = status?.llm === "live";
+  const reason = status ? status.scripted_reason : "the backend is not reachable";
 
   return (
     <>
@@ -274,7 +275,7 @@ export default function ModelPage() {
             <span className={cn("size-2 rounded-full", live ? "bg-primary" : "bg-muted-foreground")} />
             {live ? (
               <span>
-                Right now: advisors run live on <span className="font-medium">{MODEL}</span>.
+                Right now: advisors run live on <span className="font-medium">{status?.model}</span>.
               </span>
             ) : (
               <span>{`Right now: advisor text is pre-written because ${reason}. The solver and simulation run for real.`}</span>
@@ -414,7 +415,7 @@ export default function ModelPage() {
             <p className="text-muted-foreground">Each advisor is the same runtime with a different role prompt, set of levers and output schema. They are fenced in on purpose.</p>
             <ul className="space-y-3 text-sm">
               {[
-                ["Provider", "Google Gemini (gemini-3.6-flash), with Anthropic Claude as an optional fallback. Set by environment variables."],
+                ["Provider", "Google Gemini (gemini-3.6-flash), called from the Django backend. Set by environment variables."],
                 ["Structured output", "Every call must return JSON that matches the advisor's schema. Anything else is rejected."],
                 ["One call per phase", "Advisors in the same phase run in parallel. Thinking effort is low for proposals and debate, medium for challenge and arbitration."],
                 ["Failure handling", "A failed call is retried once with back-off. If it fails again the advisor is dropped, the session continues, and the omission is recorded on the package."],

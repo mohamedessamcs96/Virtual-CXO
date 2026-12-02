@@ -12,6 +12,8 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // The Django backend (its virtualenv ships third-party JS).
+    "backend/**",
   ]),
 ]);
 

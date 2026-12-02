@@ -1471,6 +1471,8 @@ export const AR: Record<string, string> = {
  "(Revenue − direct cost) ÷ revenue for the month.": "(الإيرادات − التكلفة المباشرة) ÷ إيرادات الشهر.",
  "How do we get cash cover back above target without stalling growth?": "كيف نعيد تغطية النقد فوق المستهدف دون أن يتوقف النمو؟",
  "Dashboard": "لوحة التحكم",
+ "Google Gemini (gemini-3.6-flash), called from the Django backend. Set by environment variables.": "Google Gemini ‏(gemini-3.6-flash)، يُستدعى من الخادم الخلفي Django. يُضبط عبر متغيرات البيئة.",
+ "Right now: advisor text is pre-written because the backend is not reachable. The solver and simulation run for real.": "حاليًا: نصوص المستشارين مكتوبة مسبقًا لأن الخادم الخلفي غير متاح. المحلّل والمحاكاة يعملان فعليًا.",
  "Across the app": "عبر التطبيق",
  "Which technique powers each screen": "أي تقنية تشغّل كل شاشة",
  "The language model is used in two places only. Everything numeric is optimisation, simulation, statistics or plain rules.": "يُستخدم النموذج اللغوي في موضعين فقط. وكل ما هو رقمي يأتي من التحسين أو المحاكاة أو الإحصاء أو القواعد.",

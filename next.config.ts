@@ -1,11 +1,11 @@
 import type { NextConfig } from "next";
+import { BACKEND_URL } from "./src/lib/backend-url";
 
 const nextConfig: NextConfig = {
-  // HiGHS ships a WASM binary loaded from node_modules at runtime.
-  serverExternalPackages: ["highs"],
-  // The solver loads highs.wasm by path at runtime; make sure it ships with the API functions.
-  outputFileTracingIncludes: {
-    "/api/**/*": ["./node_modules/highs/build/**/*"],
+  // The backend is Django (backend/). Every /api/* request is proxied to it, so the browser,
+  // cookies and pages see one origin.
+  async rewrites() {
+    return [{ source: "/api/:path*", destination: `${BACKEND_URL}/api/:path*` }];
   },
   turbopack: {
     rules: {

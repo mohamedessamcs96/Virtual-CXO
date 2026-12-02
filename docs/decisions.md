@@ -8,7 +8,7 @@ Three decisions the review document said block design work. Each was applied wit
 
 **Why.** Retainer billing, 30 to 90 day collection and a small set of levers (reps, ad channels, utilization) match what the quant core models today. The driver tree and the plan's candidate initiatives are built for this shape of business.
 
-**Change it:** `INDUSTRIES` and `INDUSTRY_TEMPLATES` in `src/lib/company.ts`; candidate initiatives in `src/server/plan/engine.ts`.
+**Change it:** `INDUSTRIES` and `INDUSTRY_TEMPLATES` in `src/lib/company.ts`; candidate initiatives in `backend/core/plan/engine.py`.
 
 ## 2. Market order: Egypt first, Gulf next
 
