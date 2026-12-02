@@ -104,6 +104,141 @@ const ALGORITHMS: { name: string; where: string; what: string; math?: string }[]
   },
 ];
 
+/* ---------------------------------------------------------------- App map */
+
+type Tech = "llm" | "opt" | "sim" | "stats" | "rules";
+
+const TECH: Record<Tech, { label: string; chip: string; dot: string }> = {
+  llm: { label: "Language model", chip: "bg-brass/15 text-foreground ring-brass/40", dot: "bg-brass" },
+  opt: { label: "Optimisation", chip: "bg-primary-soft text-primary ring-primary/30", dot: "bg-primary" },
+  sim: { label: "Simulation", chip: "bg-info-soft text-info ring-info/30", dot: "bg-info" },
+  stats: { label: "Statistics", chip: "bg-warning-soft text-warning ring-warning/30", dot: "bg-warning" },
+  rules: { label: "Rules and checks", chip: "bg-muted text-muted-foreground ring-border", dot: "bg-muted-foreground" },
+};
+const TECH_ORDER: Tech[] = ["llm", "opt", "sim", "stats", "rules"];
+
+/** Every screen in the order a CEO meets it, and what powers each one. */
+const SCREENS: { n: string; name: string; route: string; does: string; tech: Tech[]; how: [Tech, string][] }[] = [
+  {
+    n: "01",
+    name: "Account",
+    route: "/sign-in",
+    does: "Create an account or sign in.",
+    tech: ["rules"],
+    how: [["rules", "Passwords hashed with scrypt and a per-user salt; 5 wrong attempts lock the account for 15 minutes; signed session cookie."]],
+  },
+  {
+    n: "02",
+    name: "Onboarding",
+    route: "/onboarding",
+    does: "Your company's numbers, team, channels and goals, in a few steps.",
+    tech: ["rules"],
+    how: [["rules", "Industry templates pre-fill sensible fields. An intake-confidence score shows which analyses your answers unlock and what is still missing."]],
+  },
+  {
+    n: "03",
+    name: "Dashboard",
+    route: "/app",
+    does: "Your KPIs, what moved them, the risks, and what to decide next.",
+    tech: ["stats", "rules"],
+    how: [
+      ["stats", "Each KPI has a linear-trend forecast with a residual-based interval, so you see whether a month landed inside its expected range."],
+      ["rules", "Monitoring rules raise alerts: a month outside its interval, revenue behind plan, one client too large, utilisation too low. The driver tree splits the change into its parts arithmetically."],
+    ],
+  },
+  {
+    n: "04",
+    name: "Monthly close",
+    route: "/app (card at the top)",
+    does: "Confirm the month's actual numbers.",
+    tech: ["stats", "rules"],
+    how: [
+      ["rules", "Asks only the questions that are due, then updates the snapshot, the forecasts and the alerts."],
+      ["stats", "Each close feeds the before-and-after scoring of decisions already in flight."],
+    ],
+  },
+  {
+    n: "05",
+    name: "Recommendations",
+    route: "/app/recommendations",
+    does: "What the board would do now, without being asked, ranked by value at stake.",
+    tech: ["opt", "sim", "rules"],
+    how: [
+      ["sim", "Every candidate initiative is run through the response model and Monte Carlo to estimate its operating-profit gain and range."],
+      ["opt", "Candidates are checked against the plan's constraints (budget, mutually exclusive choices, prerequisites) before they can be added."],
+      ["rules", "Alerts and \"not yet\" items explain why something isn't worth acting on yet."],
+    ],
+  },
+  {
+    n: "06",
+    name: "Decision Room",
+    route: "/app/decision-room",
+    does: "Ask the board a question and get a decision package.",
+    tech: ["llm", "opt", "sim", "rules"],
+    how: [
+      ["llm", "The Chair frames the question; advisors propose, object and explain; the Challenger attacks the leader. Words only."],
+      ["opt", "Options become a mixed-integer program solved with HiGHS; the solver's ranking is final."],
+      ["sim", `${DRAWS.toLocaleString()} paired Monte Carlo draws give each option its range and its chance of beating today's plan.`],
+      ["rules", "The groundedness checker deletes any sentence whose number can't be traced to your data or the solver."],
+    ],
+  },
+  {
+    n: "07",
+    name: "Plan",
+    route: "/app/plan",
+    does: "One annual goal and the initiatives that reach it, a quarter at a time.",
+    tech: ["opt", "sim", "rules"],
+    how: [
+      ["opt", "A portfolio optimiser (HiGHS, binary start decisions) picks which initiatives start in which quarter under a spend cap, a cash floor, lead times, prerequisites and exclusive choices."],
+      ["sim", "Each initiative's gain and range come from the same response model and Monte Carlo."],
+      ["rules", "Rolling horizon: monthly re-forecast, re-plan at quarter boundaries, the current quarter locked, every change written to a changelog."],
+    ],
+  },
+  {
+    n: "08",
+    name: "Decision Ledger",
+    route: "/app/ledger",
+    does: "Every approved decision: its steps while in flight, then predicted against actual.",
+    tech: ["stats", "rules"],
+    how: [
+      ["rules", "Lifecycle is derived, never typed in: approved, in progress, live, measurable, scored, reversed. Watch metrics fire only on closes saved after approval."],
+      ["stats", "Before-and-after from your monthly closes, annualised and split across decisions that overlap. The gap recalibrates the model's assumptions."],
+    ],
+  },
+  {
+    n: "09",
+    name: "Scenario Lab",
+    route: "/app/scenario-lab",
+    does: "Move levers and see the effect on profit and cash instantly.",
+    tech: ["sim", "opt", "rules"],
+    how: [
+      ["sim", "The same response model on 2,000 Monte Carlo draws, fast enough for sliders, with a sensitivity breakdown per lever."],
+      ["opt", "Presets (protect cash, balanced, push growth) are solved by HiGHS, not hand-picked."],
+      ["rules", "Warnings when a lever goes past what your data supports."],
+    ],
+  },
+  {
+    n: "10",
+    name: "Data Health",
+    route: "/app/data-health",
+    does: "How complete and consistent your numbers are.",
+    tech: ["rules"],
+    how: [["rules", "Quality gates on coverage and consistency. When a gate fails, the board abstains instead of guessing."]],
+  },
+  {
+    n: "11",
+    name: "Ask an advisor",
+    route: "Any screen",
+    does: "A follow-up question to one advisor.",
+    tech: ["llm"],
+    how: [["llm", "One advisor answers in its role, with your current numbers as context. It explains; it doesn't calculate new figures."]],
+  },
+];
+
+function Chip({ t }: { t: Tech }) {
+  return <span className={cn("inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-xs font-medium ring-1 ring-inset", TECH[t].chip)}>{TECH[t].label}</span>;
+}
+
 function Eyebrow({ children }: { children: React.ReactNode }) {
   return <p className="text-xs font-semibold uppercase tracking-[0.14em] text-muted-foreground">{children}</p>;
 }
@@ -148,12 +283,101 @@ export default function ModelPage() {
         </div>
       </section>
 
+      {/* App map: every screen and what powers it */}
+      <section className="border-b">
+        <div className="mx-auto max-w-6xl space-y-10 px-4 py-16 sm:px-6">
+          <div className="flex flex-col justify-between gap-4 md:flex-row md:items-end">
+            <div className="max-w-2xl space-y-3">
+              <Eyebrow>Across the app</Eyebrow>
+              <h2 className="font-display text-3xl tracking-[-0.01em]">Which technique powers each screen</h2>
+              <p className="text-muted-foreground">The language model is used in two places only. Everything numeric is optimisation, simulation, statistics or plain rules.</p>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {TECH_ORDER.map((t) => (
+                <Chip key={t} t={t} />
+              ))}
+            </div>
+          </div>
+
+          {/* At a glance */}
+          <div className="overflow-x-auto rounded-md border">
+            <table className="w-full text-sm">
+              <thead className="bg-muted/50 text-xs uppercase tracking-[0.08em] text-muted-foreground">
+                <tr>
+                  <th className="px-3 py-3 text-start font-semibold sm:px-4">Screen</th>
+                  {TECH_ORDER.map((t) => (
+                    <th key={t} className="px-1.5 py-3 text-center font-semibold sm:px-3" title={TECH[t].label}>
+                      <span className="inline-flex items-center gap-1.5">
+                        <span className={cn("size-2.5 rounded-full sm:size-2", TECH[t].dot)} aria-label={TECH[t].label} />
+                        <span className="hidden md:inline">{TECH[t].label}</span>
+                      </span>
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody className="divide-y">
+                {SCREENS.map((sc) => (
+                  <tr key={sc.n}>
+                    <td className="px-3 py-2.5 sm:px-4">
+                      <a href={`#screen-${sc.n}`} className="font-medium hover:underline">
+                        {sc.name}
+                      </a>
+                    </td>
+                    {TECH_ORDER.map((t) => (
+                      <td key={t} className="px-1.5 py-2.5 text-center sm:px-3">
+                        {sc.tech.includes(t) ? <span className={cn("inline-block size-3 rounded-full", TECH[t].dot)} aria-label={TECH[t].label} /> : <span className="text-muted-foreground/40" aria-hidden>·</span>}
+                      </td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+
+          {/* Screen by screen, in the order a CEO meets them */}
+          <ol className="relative space-y-4 border-s ps-6 sm:ps-8">
+            {SCREENS.map((sc) => (
+              <li key={sc.n} id={`screen-${sc.n}`} className="relative scroll-mt-24">
+                <span className="absolute -start-[calc(1.5rem+5px)] top-5 size-2.5 rounded-full bg-foreground sm:-start-[calc(2rem+5px)]" aria-hidden />
+                <div className="rounded-md border bg-card p-5">
+                  <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-2">
+                    <div>
+                      <p className="text-xs font-semibold uppercase tracking-[0.12em] text-muted-foreground">
+                        <span dir="ltr">{sc.n}</span> · <span dir="ltr">{sc.route}</span>
+                      </p>
+                      <p className="mt-1 font-display text-xl">{sc.name}</p>
+                      <p className="mt-1 text-sm text-muted-foreground">{sc.does}</p>
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {sc.tech.map((t) => (
+                        <Chip key={t} t={t} />
+                      ))}
+                    </div>
+                  </div>
+                  <ul className="mt-4 space-y-2.5 border-t pt-4">
+                    {sc.how.map(([t, text], i) => (
+                      <li key={i} className="grid gap-1 text-sm sm:grid-cols-[9.5rem_1fr] sm:gap-4">
+                        <span className="inline-flex items-center gap-2 font-medium">
+                          <span className={cn("size-2 shrink-0 rounded-full", TECH[t].dot)} />
+                          {TECH[t].label}
+                        </span>
+                        <span className="text-muted-foreground">{text}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              </li>
+            ))}
+          </ol>
+        </div>
+      </section>
+
       {/* Flow */}
       <section className="border-b bg-card">
         <div className="mx-auto max-w-6xl space-y-8 px-4 py-16 sm:px-6">
           <div className="flex flex-col justify-between gap-4 md:flex-row md:items-end">
             <div className="space-y-3">
-              <Eyebrow>Architecture</Eyebrow>
+              <Eyebrow>Inside the Decision Room</Eyebrow>
               <h2 className="font-display text-3xl tracking-[-0.01em]">One board session, step by step</h2>
             </div>
             <Legend />
