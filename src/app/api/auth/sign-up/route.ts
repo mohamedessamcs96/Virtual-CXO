@@ -21,10 +21,11 @@ export async function POST(req: NextRequest) {
   if (problem) return Response.json({ error: "weak_password", message: problem }, { status: 400 });
 
   try {
+    // Sign the session first: if the server can't issue one, no account is left half-created.
+    const token = await createSessionToken({ email, name, role: "owner" });
     const created = await users.create({ email, name, password_hash: await hashPassword(password), created_at: new Date().toISOString(), last_login_at: new Date().toISOString() });
     if (!created) return Response.json({ error: "exists", message: "An account with this email already exists. Sign in instead." }, { status: 409 });
     const company = await companies.get(email);
-    const token = await createSessionToken({ email, name, role: "owner" });
     const res = Response.json({ ok: true, next: company?.status === "confirmed" ? "/app" : "/onboarding" });
     res.headers.append("Set-Cookie", sessionCookie(token));
     return res;
