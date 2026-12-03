@@ -15,7 +15,9 @@ import {
   TriangleExclamationPoint,
 } from "lucide-react";
 import { AGENTS } from "@/lib/agents";
-import { useCreateSession, useDriverTree, useKpis, useLevers, useRecommendations } from "@/lib/api";
+import { useCompany, useCreateSession, useDriverTree, useKpis, useLevers, useRecommendations } from "@/lib/api";
+import { isGuided } from "@/lib/company";
+import { StartHere } from "@/components/start-here";
 import { MonthlyCloseCard } from "@/components/monthly-close";
 import { RecommendationCard } from "@/components/recommendation-card";
 import type { DriverNode, KpiTile, RiskFlag } from "@/lib/types";
@@ -34,6 +36,8 @@ import { Tooltip } from "@/components/ui/tooltip";
 export default function DashboardPage() {
   // A KPI card can open its node in the driver tree, so the number leads to its explanation.
   const [nodeId, setNodeId] = React.useState<string | null>(null);
+  // Guided mode (small firms): a start-here checklist, and the driver tree and Scenario Lab stay out of the way.
+  const guided = isGuided(useCompany().data);
   return (
     <div className="space-y-8">
       <PageHeader
@@ -43,19 +47,28 @@ export default function DashboardPage() {
         actions={
           <div className="flex flex-wrap gap-2">
             <ReportButton />
-            <Button variant="secondary" asChild>
-              <Link href="/app/scenario-lab">
-                <FlaskConical /> Open Scenario Lab
-              </Link>
-            </Button>
+            {guided ? (
+              <Button asChild>
+                <Link href="/app/decision-room">
+                  <MessagesSquare /> Ask the board
+                </Link>
+              </Button>
+            ) : (
+              <Button variant="secondary" asChild>
+                <Link href="/app/scenario-lab">
+                  <FlaskConical /> Open Scenario Lab
+                </Link>
+              </Button>
+            )}
           </div>
         }
       />
+      {guided ? <StartHere /> : null}
       <MonthlyCloseCard />
       <KpiBand onOpenNode={setNodeId} />
       <RiskAlerts />
       <TopRecommendations />
-      <DriverTreeCard selectedId={nodeId} onSelect={setNodeId} />
+      {guided && !nodeId ? null : <DriverTreeCard selectedId={nodeId} onSelect={setNodeId} />}
     </div>
   );
 }

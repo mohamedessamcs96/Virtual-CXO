@@ -118,7 +118,7 @@ def derive_ledger(entries: list[dict], all_actions: list[dict], closes: list[dic
 # ---- value created vs subscription paid -----------------------------------------------------
 
 # Monthly price by the company's annual revenue band (same tiers as the pricing page).
-PRICE_BY_BAND = {"Under 10M": 7_500, "10–50M": 7_500, "50–150M": 14_500, "150–500M": 24_500, "Over 500M": 24_500}
+PRICE_BY_BAND = {"Under 3M": 2_900, "3–10M": 2_900, "Under 10M": 2_900, "10–50M": 7_500, "50–150M": 14_500, "150–500M": 24_500, "Over 500M": 24_500}
 
 
 def value_vs_cost(entries: list[dict], company: dict) -> dict:

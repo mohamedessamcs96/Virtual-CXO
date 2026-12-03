@@ -124,6 +124,10 @@ def compute_tier(q: dict, challenge: dict) -> tuple[str, str]:
     if any(f["material"] and not f["covered_by_reversal_trigger"] for f in challenge["findings"]):
         return "needs_input", "The Challenger raised a material objection that no reversal trigger covers."
     second = feasible[1] if len(feasible) > 1 else None
+    if lead.get("untested_channels"):
+        names = lead["untested_channels"]
+        listed = names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
+        return "directional", f"The leading option starts spending on {listed}, which you haven't used yet, so its return is an estimate sized to your company, not evidence. Start with a small test and the next session will know more."
     if lead["p_positive"] < 0.8:
         return "directional", f"The leading option beats today's plan in {jround(lead['p_positive'] * 100)}% of simulations (Recommended requires 80%). Options are compared, not ranked."
     if second and (lead["uplift"]["p50"] - second["uplift"]["p50"]) / lead["uplift"]["p50"] < 0.04:

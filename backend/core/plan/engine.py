@@ -35,9 +35,12 @@ def _round5k(v: float) -> int:
 def candidates(c: dict) -> list[dict]:
     com = c["commercial"]
     out = []
+    # A first salesperson, or a first ad, rests on benchmarks, not the company's own history: such
+    # initiatives are marked untested and can be Directional at most.
+    first_rep = com.get("sales_reps") == 0
     if com.get("sales_reps") is not None:
-        out.append({"key": "rep-1", "title": "Hire one sales rep", "summary": "Add selling capacity to work the leads the current team can't reach.", "owner": "cso", "role": "Sales lead", "kind": "hire", "levers": [{"lever_id": "headcount.sales", "delta": 1}], "lead_days": 45, "reversibility": "costly", "exclusive": "reps", "attribution": {"method": "before_after", "note": "Compared with the same period's pipeline closed per rep before the hire, adjusted for lead volume."}})
-        out.append({"key": "rep-2", "title": "Hire two sales reps", "summary": "Add two reps at once; ramp takes months, so the gain arrives late.", "owner": "cso", "role": "Sales lead", "kind": "hire", "levers": [{"lever_id": "headcount.sales", "delta": 2}], "lead_days": 45, "reversibility": "costly", "exclusive": "reps", "attribution": {"method": "before_after", "note": "Compared with closed deals per rep before the hires, adjusted for lead volume."}})
+        out.append({"key": "rep-1", "title": "Hire a first salesperson" if first_rep else "Hire one sales rep", "summary": "Someone whose job is winning bigger orders and repeat customers. Their return is a benchmark until they are in post." if first_rep else "Add selling capacity to work the leads the current team can't reach.", "untested": first_rep, "owner": "cso", "role": "Sales lead", "kind": "hire", "levers": [{"lever_id": "headcount.sales", "delta": 1}], "lead_days": 45, "reversibility": "costly", "exclusive": "reps", "attribution": {"method": "before_after", "note": "Compared with the same period's pipeline closed per rep before the hire, adjusted for lead volume."}})
+        out.append({"key": "rep-2", "title": "Hire two sales reps", "untested": first_rep, "summary": "Add two reps at once; ramp takes months, so the gain arrives late.", "owner": "cso", "role": "Sales lead", "kind": "hire", "levers": [{"lever_id": "headcount.sales", "delta": 2}], "lead_days": 45, "reversibility": "costly", "exclusive": "reps", "attribution": {"method": "before_after", "note": "Compared with closed deals per rep before the hires, adjusted for lead volume."}})
     if (com.get("spend_outbound") or 0) > 0:
         out.append({"key": "outbound-up", "title": "Raise the outbound programme by 25%", "summary": "Fund more outreach where the team can still absorb it.", "owner": "cmo", "role": "Marketing lead", "kind": "spend", "levers": [{"lever_id": "spend.channel.outbound", "delta": _round5k(com["spend_outbound"] * 0.25)}], "lead_days": 21, "reversibility": "free", "attribution": {"method": "before_after", "note": "Meetings booked per week against the eight weeks before the change."}})
     if (com.get("spend_google") or 0) > 0:
@@ -45,6 +48,10 @@ def candidates(c: dict) -> list[dict]:
     if (com.get("spend_meta") or 0) > 0:
         out.append({"key": "meta-cut", "title": "Cut Meta spend by 30%", "summary": "Move money out of the channel closest to saturation.", "owner": "cmo", "role": "Marketing lead", "kind": "spend", "levers": [{"lever_id": "spend.channel.meta", "delta": -_round5k(com["spend_meta"] * 0.3)}], "lead_days": 7, "reversibility": "free", "depends_on": "meta-test", "attribution": {"method": "geo_holdout", "note": "The geo-holdout from the earlier test gives the control: regions kept at old spend versus regions cut."}})
         out.append({"key": "meta-test", "title": "Run a Meta geo-holdout test", "summary": "Pause Meta in a few regions to measure what it really adds before moving real money.", "owner": "cmo", "role": "Marketing lead", "kind": "test", "levers": [], "lead_days": 14, "reversibility": "free", "attribution": {"method": "geo_holdout", "note": "Matched regions with and without Meta; the gap is the channel's true contribution."}})
+    if com.get("spend_meta") == 0:
+        trail = _trailing(c)[-3:]
+        rev_m = sum(m["revenue"] for m in trail) / max(1, len(trail))
+        out.append({"key": "meta-start", "title": "Start a small Facebook & Instagram ads test", "summary": "A modest monthly budget for three months to learn what ads really bring in, before spending more.", "owner": "cmo", "role": "Marketing lead", "kind": "spend", "untested": True, "levers": [{"lever_id": "spend.channel.meta", "delta": max(5000, _round5k(rev_m * 0.01))}], "lead_days": 7, "reversibility": "free", "attribution": {"method": "before_after", "note": "Orders and enquiries in the test months against the months before, adjusted for season."}})
     if com.get("utilization_pct") is not None and com["utilization_pct"] < 80:
         out.append({"key": "utilization", "title": "Raise billable utilization by 5 points", "summary": "Re-plan staffing and bench time so more paid hours are billed.", "owner": "coo", "role": "Operations lead", "kind": "soft", "levers": [], "lead_days": 30, "reversibility": "free", "attribution": {"method": "none", "note": "No clean control exists; the effect is judged against the trend and this assumption."}, "assumption": {"text": "Share of the freed capacity that actually gets billed", "value": 40, "unit": "%", "min": 10, "max": 80, "step": 5}})
     return out
@@ -225,7 +232,7 @@ def _build(company: dict, cands: list[dict], ev: dict, picked: dict[str, int], b
         e = ev["out"][x["key"]]
         q = picked[x["key"]]
         s = _scale(q, x["lead_days"])
-        tier = "directional" if x["kind"] in ("soft", "test") else ("recommended" if e["p_pos"] >= 0.8 else "directional")
+        tier = "directional" if x["kind"] in ("soft", "test") or x.get("untested") else ("recommended" if e["p_pos"] >= 0.8 else "directional")
         ini = {
             "id": f"ini-{x['key']}",
             "key": x["key"],
@@ -466,7 +473,7 @@ def rank_candidates(company: dict) -> list[dict]:
             reason = "Would breach the cash floor or outbound capacity."
         else:
             reason = ""
-        tier = "directional" if x["kind"] in ("soft", "test") else ("recommended" if e["p_pos"] >= 0.8 else "directional")
+        tier = "directional" if x["kind"] in ("soft", "test") or x.get("untested") else ("recommended" if e["p_pos"] >= 0.8 else "directional")
         out.append({"key": x["key"], "title": x["title"], "summary": x["summary"], "kind": x["kind"], "owner": x["owner"], "lead_days": x["lead_days"], "reversibility": x["reversibility"], "depends_on": x.get("depends_on"), "exclusive": x.get("exclusive"), "benefit": e["benefit"], "cost": e["cost"], "payback": e["payback"], "p_pos": e["p_pos"], "tier": tier, "eligible": eligible, "reason": reason})
     return out
 

@@ -58,6 +58,6 @@ export function isBookableSlot(iso: string, now = new Date()) {
   return generateSlots(now).some((d) => d.slots.includes(iso));
 }
 
-export const COMPANY_SIZES = ["20–49", "50–99", "100–200", "Over 200"] as const;
-export const REVENUE_BANDS = ["Under EGP 10M", "EGP 10M–50M", "EGP 50M–150M", "EGP 150M–500M", "Over EGP 500M"] as const;
+export const COMPANY_SIZES = ["1–9", "10–19", "20–49", "50–99", "100–200", "Over 200"] as const;
+export const REVENUE_BANDS = ["Under EGP 3M", "EGP 3M–10M", "EGP 10M–50M", "EGP 50M–150M", "EGP 150M–500M", "Over EGP 500M"] as const;
 export const ROLES = ["Owner / CEO", "Managing director", "Finance lead", "Commercial lead", "Operations lead", "Other"] as const;

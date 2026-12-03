@@ -9,6 +9,7 @@ Ranked by value at stake inside three horizons. Dismissed items stay hidden for 
 from __future__ import annotations
 
 from .analytics import derive_snapshot
+from .lib.company import is_consumer
 from .lib.fmt import fmt_date_short, fmt_money, now_iso, now_ms, parse_ms
 from .plan.engine import rank_candidates
 
@@ -89,7 +90,9 @@ def build_recommendations(company: dict, dismissed: list[dict], in_plan: set[str
             }
         )
 
-    for cls in [c for c in snap["data_health"]["classes"] if c["tier"] == "needs_input"]:
+    # Consumer businesses have no billable utilization or key-client concentration to ask about.
+    na = {"capacity", "portfolio"} if is_consumer(company) else set()
+    for cls in [c for c in snap["data_health"]["classes"] if c["tier"] == "needs_input" and c["decision_class"] not in na]:
         key = f"abstain:{cls['decision_class']}"
         if key in hidden:
             continue

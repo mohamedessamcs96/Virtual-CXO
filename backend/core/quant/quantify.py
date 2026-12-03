@@ -107,6 +107,7 @@ def _evaluate(p: ModelParams, plan: Plan, draws: Draws, base_runs, program_id: s
 
 
 MAX_BREACH = 0.10  # the optimum may breach the cash floor in at most 10% of simulations
+Z_MAX, Z_STEPS = 3.0, 24  # safety-margin grid for the chance constraint: z = 0.125, 0.25, ..., 3
 
 
 def solve_robust(p: ModelParams, extra: list[Extra], draws: Draws, kind: str = "optimize"):
@@ -116,10 +117,11 @@ def solve_robust(p: ModelParams, extra: list[Extra], draws: Draws, kind: str = "
 
     Method: robust counterpart tuned by simulation. HiGHS gets a second set of cash-floor rows
     evaluated in a stress case where every response is z prior standard deviations low, so each
-    risky change pays for its own uncertainty (doing nothing carries none). The smallest z whose
-    plan meets the 90% target in the Monte Carlo is found by bisection, which keeps as much profit
-    as the target allows. If no z meets it, the plan with the lowest breach rate is returned and
-    the result says the target was missed.
+    risky change pays for its own uncertainty (doing nothing carries none). z is scanned over a grid
+    from 0 to 3; among the plans that meet the 90% target in the Monte Carlo, the one with the
+    highest objective wins. A grid, not bisection: hires are whole numbers, so the breach rate is not
+    monotone in z and bisection can stop at a needlessly cautious plan. If no z meets the target,
+    the plan with the lowest breach rate is returned and the result says the target was missed.
     """
 
     def breach_of(r):
@@ -137,25 +139,20 @@ def solve_robust(p: ModelParams, extra: list[Extra], draws: Draws, kind: str = "
     if b0 <= MAX_BREACH:
         info["met"] = True
         return r, info
-    best = (b0, r, 0.0)
-    lo, hi = 0.0, 3.0
-    found = None
-    for _ in range(7):
+    lowest = (b0, r, 0.0)
+    best = None
+    for i in range(1, Z_STEPS + 1):
+        z = round(Z_MAX * i / Z_STEPS, 4)
         info["rounds"] += 1
-        mid = (lo + hi) / 2
-        cand = solve_at(mid)
+        cand = solve_at(z)
         if not cand.feasible:
-            hi = mid
             continue
         b = breach_of(cand)
-        if b < best[0] or (b == best[0] and cand.objective > best[1].objective):
-            best = (b, cand, mid)
-        if b <= MAX_BREACH:
-            found = (b, cand, mid)
-            hi = mid  # safe enough: try a smaller z to keep more profit
-        else:
-            lo = mid
-    b, r, z = found or best
+        if b < lowest[0]:
+            lowest = (b, cand, z)
+        if b <= MAX_BREACH and (best is None or cand.objective > best[1].objective + 1e-9):
+            best = (b, cand, z)
+    b, r, z = best or lowest
     info.update(stress_z=z, breach=b, met=b <= MAX_BREACH)
     return r, info
 
@@ -225,6 +222,8 @@ def quantify(*, session_id: str, assumptions: list[dict], options: list[dict], c
                 "infeasible_reason": None if fixed.feasible else "Violates a hard constraint (cash floor, outbound capacity or an added constraint).",
                 "solve": {"status": fixed.status, "objective": fixed.objective, "runtime_ms": fixed.runtime_ms, "shadow": shadow, "binding": binding},
                 "levers": describe_levers(p, plan),
+                # Channels this option starts from zero: their curves are priors, not evidence.
+                "untested_channels": [c.label for c in p.channels if c.current <= 0 and plan.spend[c.id] > 0],
                 **ev,
             }
         )

@@ -126,14 +126,24 @@ def assumptions_for(c: dict) -> list[dict]:
     rep_cost = com.get("rep_cost")
     win = com.get("win_rate_pct")
     floor = c["objective"].get("cash_floor") or 0
+    rev_m = _monthly_revenue(c)
+    # Channels the company has never used get defaults sized to the company, not to a mid-size firm.
+    absorb0 = _round_to(max(20_000, outbound * 0.75), 5_000) if outbound else _round_to(max(5_000, rev_m * 0.01), 5_000)
+    halfsat0 = _round_to(max(30_000, meta * 0.95), 5_000) if meta else _round_to(max(5_000, rev_m * UNTRIED_HALF_SAT), 5_000)
     return [
-        {"id": "a-absorb", "text": "Outbound team can absorb extra budget each month without new hires", "value": _round_to(max(20_000, outbound * 0.75), 5_000), "unit": f"{cur}/mo", "min": 0, "max": _round_to(max(90_000, outbound * 2), 5_000), "step": 5_000, "source": "agent_judgment", "confidence": 0.6, "owner_agent": "cso", "expires": "2027-02-28", "editable": True},
+        {"id": "a-absorb", "text": "Outbound team can absorb extra budget each month without new hires", "value": absorb0, "unit": f"{cur}/mo", "min": 0, "max": _round_to(max(90_000, outbound * 2), 5_000), "step": 5_000, "source": "agent_judgment", "confidence": 0.6, "owner_agent": "cso", "expires": "2027-02-28", "editable": True},
         {"id": "a-winrate", "text": "Win rate on new deals", "value": win if win is not None else 20, "unit": "%", "min": 5, "max": 50, "step": 1, "source": "ceo_stated" if win is not None else "benchmark", "confidence": 0.8 if win is not None else 0.5, "owner_agent": "cso", "expires": "2027-01-31", "editable": True},
         {"id": "a-ramp", "text": "Months for a new sales rep to reach full productivity", "value": 4, "unit": "months", "min": 2, "max": 8, "step": 1, "source": "benchmark", "confidence": 0.7, "owner_agent": "chro", "expires": "2027-05-31", "editable": True},
         {"id": "a-repcost", "text": "Fully loaded monthly cost per sales rep", "value": rep_cost if rep_cost is not None else 35_000, "unit": f"{cur}/mo", "min": 5_000, "max": _round_to(max(120_000, (rep_cost if rep_cost is not None else 35_000) * 2), 1_000), "step": 1_000, "source": "ceo_stated" if rep_cost is not None else "benchmark", "confidence": 0.95 if rep_cost is not None else 0.5, "owner_agent": "chro", "expires": "2027-06-30", "editable": True},
-        {"id": "a-halfsat", "text": "Meta spend at which returns halve (half-saturation)", "value": _round_to(max(30_000, meta * 0.95), 5_000), "unit": f"{cur}/mo", "min": 10_000, "max": _round_to(max(250_000, meta * 3), 5_000), "step": 5_000, "source": "benchmark", "confidence": 0.55, "owner_agent": "cmo", "expires": "2027-01-31", "editable": True},
+        {"id": "a-halfsat", "text": "Meta spend at which returns halve (half-saturation)", "value": halfsat0, "unit": f"{cur}/mo", "min": 10_000, "max": _round_to(max(250_000, meta * 3), 5_000), "step": 5_000, "source": "benchmark", "confidence": 0.55, "owner_agent": "cmo", "expires": "2027-01-31", "editable": True},
         {"id": "a-floor", "text": "Cash floor (hard constraint, change in Settings)", "value": floor, "unit": cur, "min": 0, "max": max(10_000_000, floor * 3), "step": 100_000, "source": "ceo_stated", "confidence": 1, "owner_agent": "cfo", "expires": "2027-12-31", "editable": False},
     ]
+
+
+def _monthly_revenue(c: dict) -> float:
+    """Average monthly revenue over the last 3 complete months (currency units)."""
+    last3 = [m for m in c["months"] if complete(m)][-3:]
+    return sum(m["revenue"] for m in last3) / max(1, len(last3))
 
 
 def resolve_assumptions(c: dict, overrides: dict | None = None) -> list[dict]:
@@ -145,9 +155,19 @@ def resolve_assumptions(c: dict, overrides: dict | None = None) -> list[dict]:
 # the marginal return there matches a typical value for the channel type.
 MARGINAL_PRIOR = {"meta": 0.85, "google": 1.05, "outbound": 1.6}
 
+# A channel the company has never used has no spend to anchor its curve. Size it to the company:
+# half-saturation at 2.5% of monthly revenue and a ceiling of 12% of monthly gross profit (channels in
+# use on the sample company sit at 2-3% and 20-30%), with a wide prior until a small test shows more.
+UNTRIED_HALF_SAT = 0.025
+UNTRIED_CEILING = 0.12
+UNTRIED_SIGMA = 0.6
 
-def _channel(cid: str, lever_id: str, label: str, current_k: float, lam: float, half_sat_k: float, sigma_m: float) -> Channel:
+
+def _channel(cid: str, lever_id: str, label: str, current_k: float, lam: float, half_sat_k: float, sigma_m: float, untried_M: float | None = None) -> Channel:
     alpha = 0.9
+    if current_k <= 0 and untried_M is not None:
+        k = max(5, half_sat_k / (1 - lam))
+        return Channel(cid, lever_id, label, max(1.0, untried_M), k, alpha, lam, 0, 0, max(10, half_sat_k * 2), max(sigma_m, UNTRIED_SIGMA))
     k = max(15, half_sat_k / (1 - lam))
     a0 = max(1, current_k / (1 - lam))
     # marginal dy/dx at steady state = M·h'(a0)/(1-λ); solve for M from the prior
@@ -172,14 +192,17 @@ def build_params(assumptions: list[dict], c: dict) -> ModelParams:
     meta = (com.get("spend_meta") or 0) / 1000
     google = (com.get("spend_google") or 0) / 1000
     outbound = (com.get("spend_outbound") or 0) / 1000
-    ob = _channel("outbound", "spend.channel.outbound", "Outbound", outbound, 0.4, max(40, outbound * 1.8), 0.15 + (1 - conf["a-winrate"]) * 0.35)
+    rev_m = avg(lambda m: m["revenue"]) / 1000
+    new_half = max(5, rev_m * UNTRIED_HALF_SAT)
+    new_M = UNTRIED_CEILING * max(0, avg(lambda m: m["revenue"] - m["direct_cost"])) / 1000
+    ob = _channel("outbound", "spend.channel.outbound", "Outbound", outbound, 0.4, max(40, outbound * 1.8) if outbound > 0 else new_half, 0.15 + (1 - conf["a-winrate"]) * 0.35, new_M)
     ob.M *= win_scale
     rep_k = v["a-repcost"] / 1000
     # Learning loop: scored decisions shift response levels and rescale prior widths (see calibration.py).
     cal = c.get("calibration") or NEUTRAL
     channels = [
-        _channel("meta", "spend.channel.meta", "Meta ads", meta, 0.3, v["a-halfsat"] / 1000, 0.15 + (1 - conf["a-halfsat"]) * 0.25),
-        _channel("google", "spend.channel.google", "Google ads", google, 0.25, max(30, google * 1.05), 0.2),
+        _channel("meta", "spend.channel.meta", "Meta ads", meta, 0.3, v["a-halfsat"] / 1000, 0.15 + (1 - conf["a-halfsat"]) * 0.25, new_M),
+        _channel("google", "spend.channel.google", "Google ads", google, 0.25, max(30, google * 1.05) if google > 0 else new_half, 0.2, new_M),
         ob,
     ]
     for ch in channels:

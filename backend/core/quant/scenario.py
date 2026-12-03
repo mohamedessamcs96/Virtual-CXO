@@ -20,7 +20,7 @@ from .quantify import SEED, make_draws, quantile_sorted, rng_for
 
 N = 2000
 MONTHS = ["Dec", "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov"]
-COLLECTION_DAYS = {"30 days": 30, "60 days": 60, "90 days": 90, "Over 90 days": 120}
+COLLECTION_DAYS = {"Paid on the spot": 0, "30 days": 30, "60 days": 60, "90 days": 90, "Over 90 days": 120}
 
 
 def _fmt_k(egp: float) -> str:

@@ -8,12 +8,12 @@ from __future__ import annotations
 
 import math
 
-from .lib.company import complete
+from .lib.company import complete, is_consumer
 from .lib.fmt import add_months, fixed, fmt_money, now_iso, period_label, period_of, utc_now
 from .lib.forecast import forecast
 from .lib.metrics import cash_cover_months, cover_target as cover_target_for, runway_months
 
-COLLECTION_DAYS = {"30 days": 30, "60 days": 60, "90 days": 90, "Over 90 days": 120}
+COLLECTION_DAYS = {"Paid on the spot": 0, "30 days": 30, "60 days": 60, "90 days": 90, "Over 90 days": 120}
 
 
 def snapshot_version(c: dict) -> str:
@@ -260,6 +260,7 @@ def derive_snapshot(c: dict) -> dict:
         return {"lever_id": lid, "label": label, "type": typ, "lb": lb, "ub": ub if ub is not None else max(step * 10, round_js((v * 2) / step) * step), "step": step, "current_value": v, "unit": unit, "owner_agent": owner, "lead_time_days": lead, "reversibility": revers}
 
     reps = com.get("sales_reps") or 0
+    days0 = COLLECTION_DAYS.get((c.get("business") or {}).get("collection_days") or "", 60)
     levers = [
         lever("spend.channel.meta", "Meta ads spend", com.get("spend_meta") or 0, f"{cur}/mo", "cmo", "continuous", 7, "free", 5000),
         lever("spend.channel.google", "Google ads spend", com.get("spend_google") or 0, f"{cur}/mo", "cmo", "continuous", 7, "free", 5000),
@@ -267,7 +268,7 @@ def derive_snapshot(c: dict) -> dict:
         lever("headcount.sales", "Sales reps", reps, "reps", "cso", "integer", 45, "costly", 1, ub=reps + 3, lb=max(0, reps - 2)),
         lever("price.list", "List price change", 0, "%", "cfo", "continuous", 30, "costly", 1, ub=15, lb=-10),
         # Levers from the business profile (Scenario Lab): simple, stated rules until their decision classes ship.
-        lever("collection.days", "Days clients take to pay", COLLECTION_DAYS.get((c.get("business") or {}).get("collection_days") or "", 60), "days", "cfo", "integer", 30, "costly", 5, ub=150, lb=15),
+        lever("collection.days", "Days clients take to pay", days0, "days", "cfo", "integer", 30, "costly", 5, ub=150, lb=min(15, days0)),
     ]
     if util is not None:
         levers.append(lever("utilization.billable", "Billable utilization", util, "%", "coo", "continuous", 30, "free", 1, ub=95, lb=40))
@@ -306,6 +307,9 @@ def derive_snapshot(c: dict) -> dict:
         gate("outliers", "Outlier review", "Months beyond 4 median absolute deviations", "confirmed by you, never auto-dropped", ", ".join(outliers) if outliers else "none", "warn" if outliers else "pass", f"Confirm the revenue in {', '.join(outliers)} is real or mark it one-off." if outliers else None),
     ]
 
+    # Zero spend is an answer (many small firms run no ads): the board can still weigh starting.
+    spend_answered = any(com.get(k) is not None for k in ("spend_meta", "spend_google", "spend_outbound"))
+
     def class_tier(ok, strong):
         return "needs_input" if not ok else ("recommended" if strong else "directional")
 
@@ -316,14 +320,14 @@ def derive_snapshot(c: dict) -> dict:
         remediation.append({"id": "r-history", "title": f"Add {12 - n} more months of financials", "why": "Twelve months lets forecasts use the full trend.", "confidence_gain": 0.12, "effort": "15 min"})
     if com.get("win_rate_pct") is None:
         remediation.append({"id": "r-win", "title": "Add your win rate", "why": "Sales hiring decisions use it to size what a new rep can close.", "confidence_gain": 0.1, "effort": "5 min", "unlocks": "Headcount → Recommended"})
-    if util is None:
+    if util is None and not is_consumer(c):
         remediation.append({"id": "r-util", "title": "Add billable utilization", "why": "Unlocks capacity and contractor decisions.", "confidence_gain": 0.08, "effort": "5 min"})
     remediation.append({"id": "r-upload", "title": "Upload ledger exports for exact reconciliation", "why": "Manual totals work; ledger detail lets the board reconcile to the account level.", "confidence_gain": 0.06, "effort": "1 hour"})
 
     data_health = {
         "overall": "directional" if any(g["status"] == "fail" for g in gates) else "recommended",
         "classes": [
-            {"decision_class": "budget_allocation", "label": "Budget allocation", "tier": class_tier(total_spend > 0, n >= 12 and com.get("leads_per_month") is not None)},
+            {"decision_class": "budget_allocation", "label": "Budget allocation", "tier": class_tier(total_spend > 0 or spend_answered, n >= 12 and com.get("leads_per_month") is not None)},
             {"decision_class": "headcount", "label": "Headcount & workforce", "tier": class_tier(com.get("sales_reps") is not None, com.get("rep_cost") is not None and com.get("win_rate_pct") is not None)},
             {"decision_class": "cash", "label": "Cash & working capital", "tier": class_tier(True, False)},
             {"decision_class": "pricing", "label": "Pricing", "tier": "directional"},

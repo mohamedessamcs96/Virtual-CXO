@@ -4,7 +4,7 @@ import * as React from "react";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, ArrowRight, Check, CircleCheck, ClipboardPaste, LoaderCircle, ShieldCheck, Sparkles, TriangleExclamationPoint } from "lucide-react";
 import { Area, CartesianGrid, ComposedChart, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { COLLECTION_CYCLES, CONSTRAINT_CHOICES, GROWTH_STAGES, INDUSTRIES, INDUSTRY_TEMPLATES, PRICING_MODELS, REVENUE_BANDS, SEASONALITY, SIZE_BANDS, intakeConfidence, missingRequired, periodLabel, sampleCompany, type CompanyState, type MonthRow } from "@/lib/company";
+import { COLLECTION_CYCLES, CONSTRAINT_CHOICES, GROWTH_STAGES, INDUSTRIES, INDUSTRY_INFO, INDUSTRY_TEMPLATES, industryKind, PRICING_MODELS, REVENUE_BANDS, SEASONALITY, SIZE_BANDS, intakeConfidence, missingRequired, periodLabel, sampleCompany, type CompanyState, type MonthRow } from "@/lib/company";
 import { cn, fmtMoney } from "@/lib/utils";
 import { LogoMark } from "@/components/logo";
 import { CsvImport } from "@/components/csv-import";
@@ -22,7 +22,7 @@ const INTROS = [
   "A few taps. These tell the board how you earn and collect money, so it doesn't have to guess.",
   "These become hard constraints every recommendation must respect.",
   "Monthly totals from your accounting system. Paste straight from Excel: copy the four columns and press ⌘V in the first cell.",
-  "Current monthly levels. The board uses these as the starting point for every option it considers.",
+  "Current monthly levels. Zero is a fine answer: the board starts every option from where you are today.",
   "Nothing unlocks until you confirm. If these don't match your own records, fix them first.",
 ];
 
@@ -145,8 +145,8 @@ export default function OnboardingPage() {
     }
     if (step === 4) {
       const e: string[] = [];
-      if (c.commercial.spend_meta == null && c.commercial.spend_google == null && c.commercial.spend_outbound == null) e.push("Enter monthly spend for at least one channel (0 is fine)");
-      if (c.commercial.sales_reps == null) e.push("Enter the number of sales reps (0 is fine)");
+      if (c.commercial.spend_meta == null && c.commercial.spend_google == null && c.commercial.spend_outbound == null) e.push("Enter your monthly ads or selling spend, or switch on \"We don't run paid ads\"");
+      if (c.commercial.sales_reps == null) e.push("Enter the number of sales staff, or switch on \"No dedicated sales staff\"");
       return e;
     }
     return [];
@@ -330,7 +330,7 @@ function StepProfile({ c, set }: StepProps) {
       <Field label="Company name" htmlFor="name">
         <Input id="name" value={p.name} onChange={up("name")} autoComplete="organization" />
       </Field>
-      <Chips label="Industry" value={p.industry} options={INDUSTRIES.map((id) => ({ id }))} onChange={pick("industry")} hint="Sets your starting driver tree and benchmarks." cols="sm:grid-cols-2" />
+      <Chips label="Industry" value={p.industry} options={INDUSTRIES.map((id) => ({ id, hint: INDUSTRY_INFO[id].hint }))} onChange={pick("industry")} hint="Sets your starting answers and the questions we ask. Pick the closest." cols="grid-cols-2 sm:grid-cols-3" />
       {p.industry && INDUSTRY_TEMPLATES[p.industry] && !c.business?.pricing_model ? (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-primary/30 bg-primary-soft/40 p-4">
           <p className="max-w-lg text-[13px]">
@@ -341,8 +341,8 @@ function StepProfile({ c, set }: StepProps) {
           </Button>
         </div>
       ) : null}
-      <Chips label="Employees" value={p.size_band} options={SIZE_BANDS.map((id) => ({ id }))} onChange={pick("size_band")} cols="grid-cols-2 sm:grid-cols-5" />
-      <Chips label={`Yearly revenue (${p.currency})`} value={p.revenue_band} options={REVENUE_BANDS.map((id) => ({ id }))} onChange={pick("revenue_band")} cols="grid-cols-2 sm:grid-cols-5" />
+      <Chips label="Employees" value={p.size_band} options={SIZE_BANDS.map((id) => ({ id }))} onChange={pick("size_band")} cols="grid-cols-3 sm:grid-cols-6" />
+      <Chips label={`Yearly revenue (${p.currency})`} value={p.revenue_band} options={REVENUE_BANDS.map((id) => ({ id }))} onChange={pick("revenue_band")} cols="grid-cols-3 sm:grid-cols-6" />
       <div className="grid gap-5 sm:grid-cols-3">
         <Field label="Country" htmlFor="country">
           <select id="country" className={selectCls} value={p.country} onChange={up("country")}>
@@ -379,7 +379,7 @@ function StepBusiness({ c, set }: StepProps) {
   return (
     <div className="space-y-7">
       <Chips label="How do you charge?" value={b.pricing_model} options={PRICING_MODELS} onChange={(v) => up({ pricing_model: v })} cols="sm:grid-cols-3" typical={typ("pricing_model")} />
-      <Chips label="How long do clients take to pay?" value={b.collection_days} options={COLLECTION_CYCLES.map((id) => ({ id }))} onChange={(v) => up({ collection_days: v })} cols="grid-cols-2 sm:grid-cols-4" typical={typ("collection_days")} />
+      <Chips label="How long do customers take to pay?" value={b.collection_days} options={COLLECTION_CYCLES.map((id) => ({ id, hint: id === "Paid on the spot" ? "Cash, card or wallet at purchase" : undefined }))} onChange={(v) => up({ collection_days: v })} cols="grid-cols-2 sm:grid-cols-5" typical={typ("collection_days")} />
       <Chips label="Where is the business right now?" value={b.growth_stage} options={GROWTH_STAGES} onChange={(v) => up({ growth_stage: v })} cols="sm:grid-cols-4" typical={typ("growth_stage")} />
       <Chips label="Does your year have a rhythm?" value={b.seasonality} options={SEASONALITY.map((id) => ({ id }))} onChange={(v) => up({ seasonality: v })} cols="grid-cols-2 sm:grid-cols-4" typical={typ("seasonality")} />
       <fieldset>
@@ -429,7 +429,7 @@ function StepObjective({ c, set }: StepProps) {
         </div>
       </fieldset>
       <div className="grid gap-5 sm:grid-cols-2">
-        <Field label={`Cash floor (${c.profile.currency})`} htmlFor="floor" hint="The lowest cash balance you'd accept in any month.">
+        <Field label={`Cash floor (${c.profile.currency})`} htmlFor="floor" hint="The lowest cash balance you'd accept in any month. Not sure? Many small businesses keep two to three months of costs.">
           <NumInput id="floor" value={o.cash_floor} onChange={(v) => up("cash_floor", v)} placeholder="e.g. 2,500,000" />
         </Field>
         <Field label={`Monthly revenue plan (${c.profile.currency}, optional)`} htmlFor="plan" hint="Used to compare actuals against plan. Leave empty to compare against trend.">
@@ -536,57 +536,88 @@ function StepFinancials({ c, set }: StepProps) {
 function StepCommercial({ c, set }: StepProps) {
   const com = c.commercial;
   const up = (k: keyof CompanyState["commercial"]) => (v: number | null) => set((x) => ({ ...x, commercial: { ...x.commercial, [k]: v } }));
+  const patch = (p: Partial<CompanyState["commercial"]>) => set((x) => ({ ...x, commercial: { ...x.commercial, ...p } }));
   const cur = c.profile.currency;
+  const kind = industryKind(c.profile.industry);
+  // Many small businesses run no paid ads or have no sales staff: one switch answers the whole section with zeros.
+  const noAds = com.spend_meta === 0 && com.spend_google === 0;
+  const noSales = com.sales_reps === 0 && com.spend_outbound === 0;
   return (
     <div className="space-y-8">
       <section className="space-y-3">
-        <h2 className="text-sm font-semibold">Marketing spend per month</h2>
-        <div className="grid gap-4 sm:grid-cols-3">
-          <Field label="Meta (Facebook, Instagram)" htmlFor="meta">
-            <NumInput id="meta" value={com.spend_meta} onChange={up("spend_meta")} suffix={cur} />
-          </Field>
-          <Field label="Google Ads" htmlFor="google">
-            <NumInput id="google" value={com.spend_google} onChange={up("spend_google")} suffix={cur} />
-          </Field>
-          <Field label="Outbound (SDRs, tools, lists)" htmlFor="outbound">
-            <NumInput id="outbound" value={com.spend_outbound} onChange={up("spend_outbound")} suffix={cur} />
-          </Field>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h2 className="text-sm font-semibold">Online ads per month</h2>
+          <label className="flex items-center gap-2 text-[13px]">
+            <Switch checked={noAds} onCheckedChange={(v) => patch(v ? { spend_meta: 0, spend_google: 0 } : { spend_meta: null, spend_google: null })} aria-label="We don't run paid ads" />
+            We don&apos;t run paid ads
+          </label>
         </div>
+        {noAds ? (
+          <p className="rounded-md border border-dashed p-3 text-xs text-muted-foreground">No problem. The board will still weigh starting small with ads against your other options.</p>
+        ) : (
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field label="Meta (Facebook, Instagram)" htmlFor="meta">
+              <NumInput id="meta" value={com.spend_meta} onChange={up("spend_meta")} suffix={cur} />
+            </Field>
+            <Field label="Google Ads" htmlFor="google">
+              <NumInput id="google" value={com.spend_google} onChange={up("spend_google")} suffix={cur} />
+            </Field>
+          </div>
+        )}
       </section>
       <section className="space-y-3">
-        <h2 className="text-sm font-semibold">Sales team</h2>
-        <div className="grid gap-4 sm:grid-cols-4">
-          <Field label="Sales reps" htmlFor="reps">
-            <NumInput id="reps" value={com.sales_reps} onChange={up("sales_reps")} />
-          </Field>
-          <Field label="Cost per rep / month" htmlFor="repcost" hint="Fully loaded">
-            <NumInput id="repcost" value={com.rep_cost} onChange={up("rep_cost")} suffix={cur} />
-          </Field>
-          <Field label="Win rate" htmlFor="win">
-            <NumInput id="win" value={com.win_rate_pct} onChange={up("win_rate_pct")} suffix="%" />
-          </Field>
-          <Field label="Qualified leads / month" htmlFor="leads">
-            <NumInput id="leads" value={com.leads_per_month} onChange={up("leads_per_month")} />
-          </Field>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h2 className="text-sm font-semibold">{kind === "consumer" ? "Sales staff and direct selling" : "Sales team"}</h2>
+          <label className="flex items-center gap-2 text-[13px]">
+            <Switch checked={noSales} onCheckedChange={(v) => patch(v ? { sales_reps: 0, spend_outbound: 0 } : { sales_reps: null, spend_outbound: null })} aria-label="No dedicated sales staff" />
+            No dedicated sales staff
+          </label>
         </div>
+        {noSales ? (
+          <p className="rounded-md border border-dashed p-3 text-xs text-muted-foreground">Fine. Hiring a first salesperson stays on the table as an option the board can test.</p>
+        ) : (
+          <div className="grid gap-4 sm:grid-cols-3">
+            <Field label="Sales staff" htmlFor="reps" hint={kind === "consumer" ? "People whose job is selling (e.g. corporate orders)" : undefined}>
+              <NumInput id="reps" value={com.sales_reps} onChange={up("sales_reps")} />
+            </Field>
+            <Field label="Cost per salesperson / month" htmlFor="repcost" hint="Salary, commission and other costs">
+              <NumInput id="repcost" value={com.rep_cost} onChange={up("rep_cost")} suffix={cur} />
+            </Field>
+            <Field label={kind === "consumer" ? "Direct selling spend / month" : "Outbound spend / month"} htmlFor="outbound" hint={kind === "consumer" ? "Promoters, flyers, partnerships, B2B outreach" : "Tools, lists, events, SDRs"}>
+              <NumInput id="outbound" value={com.spend_outbound} onChange={up("spend_outbound")} suffix={cur} />
+            </Field>
+            <Field label={kind === "consumer" ? "Share of offers that close" : "Win rate"} htmlFor="win" hint="Optional">
+              <NumInput id="win" value={com.win_rate_pct} onChange={up("win_rate_pct")} suffix="%" />
+            </Field>
+            <Field label={kind === "consumer" ? "Enquiries / month" : "Qualified leads / month"} htmlFor="leads" hint="Optional">
+              <NumInput id="leads" value={com.leads_per_month} onChange={up("leads_per_month")} />
+            </Field>
+          </div>
+        )}
       </section>
       <section className="space-y-3">
         <h2 className="text-sm font-semibold">
           Optional <span className="font-normal text-muted-foreground">· each one firms up a class of decisions</span>
         </h2>
         <div className="grid gap-4 sm:grid-cols-4">
-          <Field label="Total headcount" htmlFor="hc">
+          <Field label="Total employees" htmlFor="hc">
             <NumInput id="hc" value={com.headcount} onChange={up("headcount")} />
           </Field>
-          <Field label="Pipeline coverage" htmlFor="cov">
-            <NumInput id="cov" value={com.pipeline_coverage} onChange={up("pipeline_coverage")} suffix="×" />
-          </Field>
-          <Field label="Billable utilization" htmlFor="util">
-            <NumInput id="util" value={com.utilization_pct} onChange={up("utilization_pct")} suffix="%" />
-          </Field>
-          <Field label="Largest client share" htmlFor="top">
-            <NumInput id="top" value={com.top_client_share_pct} onChange={up("top_client_share_pct")} suffix="%" />
-          </Field>
+          {kind !== "consumer" ? (
+            <Field label="Pipeline coverage" htmlFor="cov" hint="Open deals ÷ monthly target">
+              <NumInput id="cov" value={com.pipeline_coverage} onChange={up("pipeline_coverage")} suffix="×" />
+            </Field>
+          ) : null}
+          {kind === "services" ? (
+            <Field label="Billable utilization" htmlFor="util" hint="Share of paid hours billed">
+              <NumInput id="util" value={com.utilization_pct} onChange={up("utilization_pct")} suffix="%" />
+            </Field>
+          ) : null}
+          {kind !== "consumer" ? (
+            <Field label="Largest client share" htmlFor="top" hint="Of yearly revenue">
+              <NumInput id="top" value={com.top_client_share_pct} onChange={up("top_client_share_pct")} suffix="%" />
+            </Field>
+          ) : null}
         </div>
       </section>
     </div>

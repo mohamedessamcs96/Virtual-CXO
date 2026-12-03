@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { ArrowRight, Clock, Info, Lock, LoaderCircle, MessagesSquare } from "lucide-react";
 import { AGENTS, DOMAIN_AGENTS } from "@/lib/agents";
 import { useCompany, useCreateSession, useSessions } from "@/lib/api";
+import { exampleQuestions } from "@/lib/company";
 import type { AgentId } from "@/lib/types";
 import { cn, fmtDate } from "@/lib/utils";
 import { AgentAvatar } from "@/components/agent-avatar";
@@ -15,12 +16,6 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Textarea } from "@/components/ui/input";
 import { EmptyState, PageHeader, Skeleton } from "@/components/ui/misc";
 
-const EXAMPLES = [
-  "Should I hire two more sales reps or increase ad spend by 40%?",
-  "Where should next quarter's marketing budget go?",
-  "Can we take on the Delta Foods project without adding contractors?",
-  "Should we enter the Saudi market next year?",
-];
 
 /** Disabled at onboarding: no data in their domain (§7.1, "disabled rather than left to speculate"). */
 const UNAVAILABLE: Partial<Record<AgentId, string>> = {
@@ -49,7 +44,10 @@ export default function DecisionRoomPage() {
   const [participants, setParticipants] = React.useState<AgentId[]>(["cfo", "cmo", "cso", "chro"]);
   const [touched, setTouched] = React.useState(false);
   // Executives switched off in Settings › Board roster can't be seated (the backend enforces this too).
-  const roster = useCompany().data?.settings?.roster;
+  const company = useCompany().data;
+  const roster = company?.settings?.roster;
+  // Example questions fit the kind of business (a café's owner asks about Ramadan ads, not pipelines).
+  const EXAMPLES = exampleQuestions(company?.profile.industry);
   const allowed = React.useCallback((id: AgentId) => roster?.[id] !== false, [roster]);
 
   // Prefill handed over from the Scenario Lab. Read after mount so SSR markup matches.
@@ -109,7 +107,7 @@ export default function DecisionRoomPage() {
                   onKeyDown={(e) => {
                     if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) submit();
                   }}
-                  placeholder="e.g. Should I hire two more sales reps or increase ad spend by 40%?"
+                  placeholder={`e.g. ${EXAMPLES[0]}`}
                   className="text-base"
                 />
                 <div className="flex flex-wrap gap-1.5">

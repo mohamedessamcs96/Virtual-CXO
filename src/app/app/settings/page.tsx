@@ -3,7 +3,7 @@
 import * as React from "react";
 import { Download, Lock, LoaderCircle, ShieldCheck } from "lucide-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import type { CompanyState } from "@/lib/company";
+import { isGuided, type CompanyState } from "@/lib/company";
 import { AGENTS, DOMAIN_AGENTS } from "@/lib/agents";
 import type { AgentId } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -29,6 +29,7 @@ const INITIAL = {
   language: "en",
   currency: "EGP",
   fiscalStart: "January",
+  guided: false,
 };
 
 const PRIVACY_GEMINI = "Every number is computed by Mashura's own engine. When live advisors are on, the board's briefing (your aggregated figures and the question) is sent to Google's Gemini API to write the advisors' text. Employee names never enter a prompt. Every committed decision, rejection, assumption change and export is written to an audit log you can download.";
@@ -38,6 +39,12 @@ export default function SettingsPage() {
   const { lang, setLang } = useLang();
   const qc = useQueryClient();
   const [s, setS] = React.useState(INITIAL);
+  const [tab, setTab] = React.useState("objective");
+  React.useEffect(() => {
+    const t = new URLSearchParams(window.location.search).get("tab");
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- one-time sync from the URL after mount
+    if (t) setTab(t);
+  }, []);
   const [saved, setSaved] = React.useState(INITIAL);
   const [company, setCompany] = React.useState<CompanyState | null>(null);
   const [saving, setSaving] = React.useState(false);
@@ -62,6 +69,7 @@ export default function SettingsPage() {
           language: "en",
           currency: c.profile.currency,
           fiscalStart: c.profile.fiscal_start,
+          guided: isGuided(c),
         };
         setCompany(c);
         setS(v);
@@ -78,7 +86,7 @@ export default function SettingsPage() {
       ...company,
       profile: { ...company.profile, currency: s.currency, fiscal_start: s.fiscalStart },
       objective: { ...company.objective, objective: s.objective as CompanyState["objective"]["objective"], cash_floor: s.cashFloor, max_headcount: s.maxHeadcount || null, no_borrowing: s.noBorrowing },
-      settings: { ...company.settings, covenant: s.covenant, roster: s.roster },
+      settings: { ...company.settings, covenant: s.covenant, roster: s.roster, guided: s.guided },
     };
     try {
       const res = await fetch("/api/v1/company", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(next) });
@@ -92,18 +100,19 @@ export default function SettingsPage() {
     setSaving(false);
   };
   const dirty = JSON.stringify(s) !== JSON.stringify(saved);
+  // ?tab=region opens a tab directly (the guided-mode note in the menu links here).
   const set = <K extends keyof typeof INITIAL>(k: K, v: (typeof INITIAL)[K]) => setS((x) => ({ ...x, [k]: v }));
 
   return (
     <div className="space-y-6 pb-20">
       <PageHeader title="Settings" description="The objective and hard constraints you set here are inherited by every board session." />
-      <Tabs defaultValue="objective" className="space-y-5">
+      <Tabs value={tab} onValueChange={setTab} className="space-y-5">
         <div className="overflow-x-auto">
           <TabsList>
             <TabsTrigger value="objective">Objective & constraints</TabsTrigger>
             <TabsTrigger value="roster">Board roster</TabsTrigger>
             <TabsTrigger value="people">People & approvals</TabsTrigger>
-            <TabsTrigger value="region">Language & region</TabsTrigger>
+            <TabsTrigger value="region">Display & region</TabsTrigger>
             <TabsTrigger value="privacy">Data & privacy</TabsTrigger>
           </TabsList>
         </div>
@@ -230,7 +239,16 @@ export default function SettingsPage() {
           </Card>
         </TabsContent>
 
-        <TabsContent value="region">
+        <TabsContent value="region" className="space-y-6">
+          <Card>
+            <CardContent className="flex flex-wrap items-start justify-between gap-4 pt-5">
+              <div className="max-w-xl space-y-1">
+                <p className="text-sm font-medium">Guided mode</p>
+                <p className="text-sm text-muted-foreground">A shorter menu and a start-here checklist on the dashboard. The Scenario Lab and Data Health are hidden from the menu. On by default for businesses under 20 people or under EGP 10M revenue.</p>
+              </div>
+              <Switch checked={s.guided} onCheckedChange={(v) => set("guided", v)} aria-label="Guided mode" />
+            </CardContent>
+          </Card>
           <Card>
             <CardHeader>
               <div>

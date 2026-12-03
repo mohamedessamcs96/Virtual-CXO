@@ -9,7 +9,16 @@ export const metadata: Metadata = {
   description: "Plans priced by company revenue band. One primary user, a whole executive board.",
 };
 
+/** Essentials price: a placeholder to confirm with the CEO (also PRICE_BY_BAND in backend/core/tracking.py). */
 const PLANS = [
+  {
+    name: "Essentials",
+    band: "Annual revenue under EGP 10M",
+    price: "2,900",
+    blurb: "For small businesses: shops, clinics, cafés, workshops and young companies.",
+    cta: "Book a demo",
+    features: ["Core board: Chair, CFO, CMO, Quant, Challenger", "Marketing budget, hiring and cash decisions", "Guided mode in plain language", "Ready-made answers for your industry", "Excel & CSV intake", "Decision ledger"],
+  },
   {
     name: "Starter",
     band: "Annual revenue EGP 10M to 50M",
@@ -37,15 +46,16 @@ const PLANS = [
   },
 ];
 
-const COMPARE: [string, boolean | string, boolean | string, boolean | string][] = [
-  ["Board sessions per month", "20", "60", "Unlimited fair use"],
-  ["Every number traced to source", true, true, true],
-  ["Monte Carlo ranges & reversal triggers", true, true, true],
-  ["Edit assumptions and re-solve live", true, true, true],
-  ["Trade-off frontier", false, true, true],
-  ["Ask any single agent", true, true, true],
-  ["Benchmark priors (opt-in pool)", false, true, true],
-  ["Connectors", false, false, true],
+const COMPARE: [string, boolean | string, boolean | string, boolean | string, boolean | string][] = [
+  ["Board sessions per month", "8", "20", "60", "Unlimited fair use"],
+  ["Every number traced to source", true, true, true, true],
+  ["Monte Carlo ranges & reversal triggers", true, true, true, true],
+  ["Guided mode & industry templates", true, true, true, true],
+  ["Edit assumptions and re-solve live", true, true, true, true],
+  ["Trade-off frontier", false, false, true, true],
+  ["Ask any single agent", true, true, true, true],
+  ["Benchmark priors (opt-in pool)", false, false, true, true],
+  ["Connectors", false, false, false, true],
 ];
 
 export default function PricingPage() {
@@ -57,15 +67,15 @@ export default function PricingPage() {
         <p className="text-lg text-muted-foreground">A board serves one primary user, so per-seat pricing makes no sense. Pick the band that matches your revenue. Prices are per month, billed annually.</p>
       </div>
 
-      <div className="grid gap-6 lg:grid-cols-3">
+      <div className="grid gap-6 sm:grid-cols-2 xl:grid-cols-4">
         {PLANS.map((p) => (
           <div key={p.name} className={cn("relative flex flex-col rounded-md border bg-card p-7", p.featured && "border-primary")}>
             {p.featured ? <span className="absolute -top-px start-7 end-7 h-0.5 bg-brass" aria-hidden /> : null}
             <p className="font-display text-2xl">{p.name}{p.featured ? <span className="ms-2 align-middle text-[11px] font-sans font-medium uppercase tracking-[0.14em] text-brass">Most chosen</span> : null}</p>
             <p className="text-sm text-muted-foreground">{p.band}</p>
-            <p className="mt-5 flex items-baseline gap-1.5">
+            <p className="mt-5 flex items-baseline gap-1.5 whitespace-nowrap">
               <span className="text-sm text-muted-foreground">EGP</span>
-              <span className="num font-display text-5xl">{p.price}</span>
+              <span className="num font-display text-4xl 2xl:text-5xl">{p.price}</span>
               <span className="text-sm text-muted-foreground">/ month</span>
             </p>
             <p className="mt-3 text-sm text-muted-foreground">{p.blurb}</p>
@@ -85,7 +95,7 @@ export default function PricingPage() {
       </div>
 
       <div className="mt-16 overflow-x-auto rounded-md border bg-card">
-        <table className="w-full min-w-[640px] text-start text-sm">
+        <table className="w-full min-w-[760px] text-start text-sm">
           <caption className="sr-only">Plan comparison</caption>
           <thead>
             <tr className="border-b">

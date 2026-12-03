@@ -80,6 +80,7 @@ class Settings(BaseModel):
     roster: Optional[dict[str, bool]] = None
     approval_threshold: Num = None
     benchmark_opt_in: Optional[bool] = None
+    guided: Optional[bool] = None
 
 
 class Business(BaseModel):

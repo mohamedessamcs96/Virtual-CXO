@@ -39,6 +39,11 @@ function trRaw(s: string): string | null {
   for (const [en, ar] of PREFIXES) if (s.startsWith(en)) return ar + (trRaw(s.slice(en.length)) ?? s.slice(en.length));
   let m = s.match(/^Raised (\w{3} \d+) by the rule: (.+)$/);
   if (m) return `أُثير في ${trRaw(m[1]) ?? m[1]} بقاعدة: ${trRaw(m[2]) ?? trRaw(m[2].charAt(0).toUpperCase() + m[2].slice(1)) ?? m[2]}`;
+  m = s.match(/^The leading option starts spending on (.+), which you haven't used yet, so its return is an estimate sized to your company, not evidence\. Start with a small test and the next session will know more\.$/);
+  if (m) {
+    const names = m[1].split(/, | and /).map((n) => trRaw(n) ?? n);
+    return `الخيار الأول يبدأ الإنفاق على ${names.join(" و")}، وهي قنوات لم تستخدمها بعد، لذا عائده تقدير بحجم شركتك وليس دليلًا. ابدأ بتجربة صغيرة وستعرف الجلسة القادمة أكثر.`;
+  }
   m = s.match(/^Quantified (\w{3} \d+) by the board's model from your numbers$/);
   if (m) return `قيس في ${trRaw(m[1]) ?? m[1]} بنموذج المجلس من أرقامك`;
   m = s.match(/^This scores "(.+)" against its prediction and tightens next quarter's forecast\.$/);
