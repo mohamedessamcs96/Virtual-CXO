@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import { Download, Lock, LoaderCircle, ShieldCheck } from "lucide-react";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { CompanyState } from "@/lib/company";
 import { AGENTS, DOMAIN_AGENTS } from "@/lib/agents";
 import type { AgentId } from "@/lib/types";
@@ -26,11 +26,9 @@ const INITIAL = {
   noBorrowing: true,
   covenant: "",
   roster: { cfo: true, cmo: true, cso: true, coo: true, chro: true, ctio: false, cpo: false, risk: true } as Record<string, boolean>,
-  approvalThreshold: 500_000,
   language: "en",
   currency: "EGP",
   fiscalStart: "January",
-  benchmarkOptIn: false,
 };
 
 export default function SettingsPage() {
@@ -41,6 +39,7 @@ export default function SettingsPage() {
   const [company, setCompany] = React.useState<CompanyState | null>(null);
   const [saving, setSaving] = React.useState(false);
   const [saveErr, setSaveErr] = React.useState<string | null>(null);
+  const me = useQuery({ queryKey: ["me"], queryFn: async () => (await (await fetch("/api/auth/me")).json()) as { email: string; name: string | null } });
 
   // Settings are the company's own saved state, not a demo form.
   React.useEffect(() => {
@@ -55,11 +54,9 @@ export default function SettingsPage() {
           noBorrowing: c.objective.no_borrowing,
           covenant: c.settings?.covenant ?? "",
           roster: { ...INITIAL.roster, ...(c.settings?.roster ?? {}) },
-          approvalThreshold: c.settings?.approval_threshold ?? INITIAL.approvalThreshold,
           language: "en",
           currency: c.profile.currency,
           fiscalStart: c.profile.fiscal_start,
-          benchmarkOptIn: c.settings?.benchmark_opt_in ?? false,
         };
         setCompany(c);
         setS(v);
@@ -76,7 +73,7 @@ export default function SettingsPage() {
       ...company,
       profile: { ...company.profile, currency: s.currency, fiscal_start: s.fiscalStart },
       objective: { ...company.objective, objective: s.objective as CompanyState["objective"]["objective"], cash_floor: s.cashFloor, max_headcount: s.maxHeadcount || null, no_borrowing: s.noBorrowing },
-      settings: { covenant: s.covenant, roster: s.roster, approval_threshold: s.approvalThreshold, benchmark_opt_in: s.benchmarkOptIn },
+      settings: { ...company.settings, covenant: s.covenant, roster: s.roster },
     };
     try {
       const res = await fetch("/api/v1/company", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(next) });
@@ -200,50 +197,30 @@ export default function SettingsPage() {
           <Card>
             <CardHeader>
               <div>
-                <CardTitle>Users and roles</CardTitle>
-                <CardDescription>Only Owner and Executive roles can commit a decision.</CardDescription>
+                <CardTitle>Who can use this account</CardTitle>
+                <CardDescription>One sign-in per company for now. Every decision needs your explicit approval; nothing commits on its own.</CardDescription>
               </div>
-              <Button variant="secondary" size="sm">Invite</Button>
             </CardHeader>
             <CardContent className="px-0">
               <table className="w-full text-start text-[13px]">
                 <thead>
                   <tr className="border-y bg-muted/40 text-xs text-muted-foreground">
                     <th scope="col" className="px-5 py-2 font-medium">Person</th>
+                    <th scope="col" className="px-5 py-2 font-medium">Email</th>
                     <th scope="col" className="px-5 py-2 font-medium">Role</th>
-                    <th scope="col" className="px-5 py-2 font-medium">Can commit</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y">
-                  {[
-                    ["You", "Owner", true],
-                    ["Head of Delivery", "Executive", true],
-                    ["Finance analyst", "Analyst", false],
-                    ["External accountant", "Read only", false],
-                  ].map(([n, r, c]) => (
-                    <tr key={String(n)}>
-                      <td className="px-5 py-2.5 font-medium">{n}</td>
-                      <td className="px-5 py-2.5">
-                        <Badge>{String(r)}</Badge>
-                      </td>
-                      <td className="px-5 py-2.5 text-muted-foreground">{c ? "Yes" : "No"}</td>
-                    </tr>
-                  ))}
+                  <tr>
+                    <td className="px-5 py-2.5 font-medium">{me.data?.name || "You"}</td>
+                    <td className="px-5 py-2.5 text-muted-foreground">{me.data?.email ?? "…"}</td>
+                    <td className="px-5 py-2.5">
+                      <Badge>Owner</Badge>
+                    </td>
+                  </tr>
                 </tbody>
               </table>
-            </CardContent>
-          </Card>
-          <Card>
-            <CardHeader>
-              <div>
-                <CardTitle>Approval rules</CardTitle>
-                <CardDescription>Every decision needs explicit human approval. Nothing commits on its own.</CardDescription>
-              </div>
-            </CardHeader>
-            <CardContent>
-              <Field label="Require Owner approval above (EGP)" htmlFor="appr" hint="Executives can commit decisions below this predicted impact.">
-                <Input id="appr" type="number" step={50000} value={s.approvalThreshold} onChange={(e) => set("approvalThreshold", Number(e.target.value))} className="max-w-xs" />
-              </Field>
+              <p className="px-5 pt-3 text-xs text-muted-foreground">Inviting teammates with their own roles and approval limits is not available yet.</p>
             </CardContent>
           </Card>
         </TabsContent>
@@ -287,20 +264,9 @@ export default function SettingsPage() {
             <CardContent className="flex items-start gap-3 pt-5">
               <ShieldCheck className="mt-0.5 size-5 shrink-0 text-success" />
               <div className="space-y-1 text-sm">
-                <p className="font-medium">Your data is never used to train models and never leaves the processing region.</p>
-                <p className="text-muted-foreground">Employee names never enter a prompt. Agents see aggregates and role-level data only. Every committed decision, rejection, assumption change and export is written to an audit log you can download.</p>
+                <p className="font-medium">Mashura never trains models on your data.</p>
+                <p className="text-muted-foreground">Every number is computed by Mashura&apos;s own engine. When live advisors are on, the board&apos;s briefing (your aggregated figures and the question) is sent to Google&apos;s Gemini API to write the advisors&apos; text. Employee names never enter a prompt. Every committed decision, rejection, assumption change and export is written to an audit log you can download.</p>
               </div>
-            </CardContent>
-          </Card>
-          <Card>
-            <CardContent className="flex items-start justify-between gap-4 pt-5">
-              <div>
-                <p className="text-sm font-medium">Contribute to the industry benchmark pool</p>
-                <p className="max-w-xl text-xs text-muted-foreground">
-                  Anonymized aggregates only, with at least 8 companies per cell and differential-privacy noise. In return, new forecasts start from better priors. Off by default. Requires written opt-in.
-                </p>
-              </div>
-              <Switch checked={s.benchmarkOptIn} onCheckedChange={(v) => set("benchmarkOptIn", v)} aria-label="Benchmark pool opt-in" />
             </CardContent>
           </Card>
           <Card>

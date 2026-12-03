@@ -61,10 +61,15 @@ Without `GEMINI_API_KEY` the app runs **scripted agents** and says so in the UI.
 
 ## Deploying
 
-The frontend and backend deploy separately:
+**AWS, single EC2 server (recommended):** see [deploy/README.md](deploy/README.md). One CloudFormation template creates the server. Docker Compose then runs:
+- Caddy, which handles HTTPS automatically;
+- the Next.js app;
+- the Django API;
+- Postgres, with nightly backups to S3.
 
-1. **Backend (Django)**: any Python host (Render, Railway, PythonAnywhere, Fly, or a second Vercel project with root directory `backend`). Set `AUTH_SECRET`, `DATABASE_URL` (Postgres, e.g. Neon), `GEMINI_API_KEY`, `GEMINI_MODEL`, `DJANGO_ALLOWED_HOSTS`, then run `python manage.py migrate`. Serve `mashura.wsgi:application` with gunicorn. Board sessions run in a background thread, so a long-running server is best.
-2. **Frontend (Vercel)**: set `BACKEND_URL` to the backend's public URL and redeploy.
+There is no load balancer, and it costs about USD 20 a month.
+
+**Running the containers locally:** copy `deploy/env.production.example` to `deploy/.env.production` and run `deploy/deploy.sh` on any machine with Docker.
 
 ## Still to do before real customers
 

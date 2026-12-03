@@ -18,7 +18,6 @@ from .quant.calibration import calibrate
 from .models import AuditEvent, Booking, BoardSession, Company, Dismissal, LedgerEntry, MonthClose, StandingPlan, TrackedAction
 
 SAMPLE = json.loads((Path(__file__).parent / "fixtures" / "sample.json").read_text(encoding="utf-8"))
-SUBSCRIPTION_MONTHLY = SAMPLE["subscription_monthly"]
 
 
 # ---- companies -----------------------------------------------------------------

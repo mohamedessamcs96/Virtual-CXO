@@ -750,7 +750,11 @@ function CommitDialog({ pkg, open, onOpenChange }: { pkg: DecisionPackage; open:
 function CommitForm({ pkg, onClose }: { pkg: DecisionPackage; onClose: () => void }) {
   const commit = useCommitDecision(pkg.id);
   const [option, setOption] = React.useState(pkg.recommended_option_id);
-  const [start, setStart] = React.useState("2026-12-05");
+  // Default start: three days from today (local date), editable.
+  const [start, setStart] = React.useState(() => {
+    const d = new Date(Date.now() + 3 * 86_400_000);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  });
   const [ack, setAck] = React.useState(false);
   const chosen = pkg.options.find((o) => o.option_id === option)!;
   const onOpenChange = (o: boolean) => !o && onClose();
@@ -782,7 +786,7 @@ function CommitForm({ pkg, onClose }: { pkg: DecisionPackage; onClose: () => voi
             className="space-y-5 p-5"
             onSubmit={(e) => {
               e.preventDefault();
-              commit.mutate({ option_id: option, approver: "Owner / CEO", planned_start: start });
+              commit.mutate({ option_id: option, planned_start: start });
             }}
           >
             <fieldset className="space-y-2">

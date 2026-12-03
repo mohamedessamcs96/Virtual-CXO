@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowRight, Clock, Info, Lock, LoaderCircle, MessagesSquare } from "lucide-react";
 import { AGENTS, DOMAIN_AGENTS } from "@/lib/agents";
-import { useCreateSession, useSessions } from "@/lib/api";
+import { useCompany, useCreateSession, useSessions } from "@/lib/api";
 import type { AgentId } from "@/lib/types";
 import { cn, fmtDate } from "@/lib/utils";
 import { AgentAvatar } from "@/components/agent-avatar";
@@ -48,6 +48,9 @@ export default function DecisionRoomPage() {
   const [depth, setDepth] = React.useState<"standard" | "deep">("standard");
   const [participants, setParticipants] = React.useState<AgentId[]>(["cfo", "cmo", "cso", "chro"]);
   const [touched, setTouched] = React.useState(false);
+  // Executives switched off in Settings › Board roster can't be seated (the backend enforces this too).
+  const roster = useCompany().data?.settings?.roster;
+  const allowed = React.useCallback((id: AgentId) => roster?.[id] !== false, [roster]);
 
   // Prefill handed over from the Scenario Lab. Read after mount so SSR markup matches.
   React.useEffect(() => {
@@ -56,7 +59,7 @@ export default function DecisionRoomPage() {
       if (pre) {
         // eslint-disable-next-line react-hooks/set-state-in-effect -- one-time sync from browser storage
         setQuestion(pre);
-        setParticipants(suggest(pre));
+        setParticipants(suggest(pre)); // switched-off executives are dropped when the session is created
         sessionStorage.removeItem("vcxo-prefill");
       }
     } catch {}
@@ -70,14 +73,15 @@ export default function DecisionRoomPage() {
 
   const onQuestion = (q: string) => {
     setQuestion(q);
-    if (!touched) setParticipants(suggest(q));
+    if (!touched) setParticipants(suggest(q).filter(allowed));
   };
 
   const submit = (e?: React.FormEvent) => {
     e?.preventDefault();
-    if (question.trim().length < 8 || participants.length === 0) return;
+    const seated = participants.filter(allowed);
+    if (question.trim().length < 8 || seated.length === 0) return;
     create.mutate(
-      { question: question.trim(), horizon_months: horizon, depth, participants },
+      { question: question.trim(), horizon_months: horizon, depth, participants: seated },
       { onSuccess: (s) => router.push(`/app/decision-room/${s.id}`) },
     );
   };
@@ -160,7 +164,7 @@ export default function DecisionRoomPage() {
                 <legend className="flex w-full items-center justify-between text-sm font-semibold">
                   Who sits at the table
                   <span className="text-xs font-normal text-muted-foreground">
-                    {participants.length} of {limit} executives
+                    {participants.filter(allowed).length} of {limit} executives
                   </span>
                 </legend>
                 <div className="flex flex-wrap gap-2">
@@ -172,8 +176,8 @@ export default function DecisionRoomPage() {
                 </div>
                 <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
                   {DOMAIN_AGENTS.map((id) => {
-                    const on = participants.includes(id);
-                    const unavailable = UNAVAILABLE[id];
+                    const on = participants.includes(id) && allowed(id);
+                    const unavailable = UNAVAILABLE[id] ?? (allowed(id) ? undefined : "Off in Settings › Board roster");
                     const full = !on && participants.length >= limit;
                     return (
                       <button

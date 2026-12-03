@@ -115,6 +115,44 @@ def derive_ledger(entries: list[dict], all_actions: list[dict], closes: list[dic
     return [derive_entry(entries[i], all_actions, closes, company, live) if e["lifecycle"] == "measurable" else e for i, e in enumerate(first)]
 
 
+# ---- value created vs subscription paid -----------------------------------------------------
+
+# Monthly price by the company's annual revenue band (same tiers as the pricing page).
+PRICE_BY_BAND = {"Under 10M": 7_500, "10–50M": 7_500, "50–150M": 14_500, "150–500M": 24_500, "Over 500M": 24_500}
+
+
+def value_vs_cost(entries: list[dict], company: dict) -> dict:
+    """
+    Cumulative realised value of approved decisions against what the subscription has cost, month
+    by month, from the month the company started (confirmation or its first decision, whichever is
+    earlier) to now. Each decision's value is spread over the months it took to be scored.
+    """
+    price = PRICE_BY_BAND.get((company.get("profile") or {}).get("revenue_band") or "", 14_500)
+    starts = [e["committed_at"][:7] for e in entries if e.get("committed_at")]
+    if company.get("confirmed_at"):
+        starts.append(company["confirmed_at"][:7])
+    now = utc_now()
+    current = period_of(now.year, now.month)
+    first = min(starts) if starts else current
+    periods = [first]
+    while periods[-1] < current and len(periods) < 60:
+        periods.append(_next_period(periods[-1]))
+    series = []
+    for i, per in enumerate(periods):
+        value = predicted = 0.0
+        for e in entries:
+            start = e["committed_at"][:7]
+            if per < start:
+                continue
+            k = periods.index(start) if start in periods else 0
+            frac = min(1.0, (i - k + 1) / max(1, e.get("months_elapsed") or 1))
+            predicted += e["predicted"]["p50"] * frac
+            if e.get("realized") is not None:
+                value += e["realized"] * frac
+        series.append({"period": period_label(per), "value": value, "predicted": predicted, "cost": price * (i + 1)})
+    return {"subscription_monthly": price, "subscription_months": len(periods), "subscription_paid": price * len(periods), "value_series": series}
+
+
 # ---- monthly close ------------------------------------------------------------------------
 
 
