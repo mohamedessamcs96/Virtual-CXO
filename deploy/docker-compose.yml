@@ -1,0 +1,99 @@
+# Mashura on a single server: Caddy (HTTPS) → Next.js web + Django api → Postgres.
+# With LLM_PROVIDER=local, deploy.sh also starts the "llm" service (llama.cpp + Qwen3-4B).
+# Run from this folder:  ../deploy/deploy.sh   (or docker compose --env-file .env.production up -d --build)
+name: mashura
+
+services:
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      DOMAIN: ${DOMAIN:?set DOMAIN in .env.production}
+      ACME_EMAIL: ${ACME_EMAIL:-}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - web
+      - api
+
+  web:
+    build:
+      context: ..
+      dockerfile: Dockerfile
+      args:
+        BACKEND_URL: http://api:8000
+    restart: unless-stopped
+    environment:
+      BACKEND_URL: http://api:8000
+    depends_on:
+      api:
+        condition: service_healthy
+
+  api:
+    build:
+      context: ../backend
+    restart: unless-stopped
+    env_file: .env.production
+    environment:
+      DJANGO_DEBUG: "0"
+      DB_HOST: db
+      DB_NAME: mashura
+      DB_USER: mashura
+      DB_SSLMODE: disable # private Docker network, never exposed
+      DJANGO_ALLOWED_HOSTS: ${DOMAIN},api,localhost,127.0.0.1
+    depends_on:
+      db:
+        condition: service_healthy
+
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: mashura
+      POSTGRES_USER: mashura
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD in .env.production}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U mashura -d mashura"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  # Local advisor model (only with LLM_PROVIDER=local; deploy.sh turns the "local-llm" profile on).
+  # llama.cpp's server on CPU with an OpenAI-compatible API, reachable only inside Docker's network.
+  # The model is downloaded from Hugging Face on first start (~2.5 GB) and kept in a volume.
+  llm:
+    image: ghcr.io/ggml-org/llama.cpp:server
+    profiles: ["local-llm"]
+    restart: unless-stopped
+    environment:
+      LLAMA_CACHE: /models
+    command:
+      - -hf
+      - ${LOCAL_LLM_HF:-unsloth/Qwen3-4B-Instruct-2507-GGUF:Q4_K_M}
+      - --alias
+      - ${LOCAL_LLM_MODEL:-qwen3-4b-instruct-2507}
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8080"
+      - --ctx-size
+      - ${LOCAL_LLM_CTX:-16384}
+      - --parallel
+      - "2"
+      - --jinja
+    volumes:
+      - llm_models:/models
+
+volumes:
+  llm_models:
+  pgdata:
+  caddy_data:
+  caddy_config:

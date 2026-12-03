@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import re
+from datetime import date, datetime, timedelta, timezone
 import secrets
 import threading
 from typing import Literal, Optional
@@ -20,16 +21,18 @@ from .. import store
 from ..analytics import derive_snapshot
 from ..auth import read_session
 from ..board.ask import ask_agent
-from ..board.llm import llm_enabled, model_name, scripted_reason
+from ..board.llm import llm_enabled, model_name, provider, scripted_reason
 from ..board.orchestrator import rerun_with_overrides, run_session
 from ..lib.company import empty_company, missing_required
 from ..lib.fmt import long_label, now_iso, now_ms, parse_ms
 from ..plan.engine import PlanError, add_initiative, approve_quarter, drop_initiative, generate_plan, reforecast, replan
+from ..quant.calibration import stamp
 from ..quant.milp import SOLVER_NAME
 from ..quant.quantify import DRAWS, SEED
 from ..quant.scenario import scenario_presets, simulate_scenario
 from ..recommendations import build_recommendations
-from ..tracking import close_questions, derive_ledger, due_close
+from ..report import build_report
+from ..tracking import close_questions, derive_ledger, due_close, value_vs_cost
 from .common import body_json, guarded, issues, json_response
 
 DOMAIN_AGENTS = ("cfo", "cmo", "cso", "coo", "chro", "ctio", "cpo", "risk")
@@ -77,6 +80,7 @@ class Settings(BaseModel):
     roster: Optional[dict[str, bool]] = None
     approval_threshold: Num = None
     benchmark_opt_in: Optional[bool] = None
+    guided: Optional[bool] = None
 
 
 class Business(BaseModel):
@@ -177,6 +181,12 @@ def _tenant(request) -> str | None:
     return s["email"] if s else None
 
 
+def _actor(request) -> str:
+    """Who is acting, from the verified session (never from the request body)."""
+    s = read_session(request) or {}
+    return str(s.get("name") or s.get("email") or "Owner")
+
+
 def _confirmed_company(tenant: str) -> dict | None:
     c = store.company_get(tenant)
     return c if c and c.get("status") == "confirmed" else None
@@ -188,6 +198,7 @@ def _status():
         "backend": "django",
         "llm": "live" if live else "scripted",
         "model": model_name() if live else None,
+        "provider": provider(),
         "scripted_reason": scripted_reason(),
         "auth_secret": settings.HAS_AUTH_SECRET,
         "solver": SOLVER_NAME,
@@ -260,6 +271,15 @@ def _get(request, parts):
         resp["Content-Disposition"] = f'attachment; filename="mashura-export-{now_iso()[:10]}.json"'
         return resp
 
+    if res == "report":
+        store.audit_log(tenant, "report", "Board report (PDF)")
+        pdf = build_report(tenant, company)
+        resp = HttpResponse(pdf, content_type="application/pdf")
+        slug = re.sub(r"[^A-Za-z0-9]+", "-", company["profile"].get("name") or "company").strip("-").lower() or "company"
+        resp["Content-Disposition"] = f'attachment; filename="mashura-board-report-{slug}-{now_iso()[:10]}.pdf"'
+        resp["Cache-Control"] = "no-store"
+        return resp
+
     snap = derive_snapshot(company)
     if res == "firm-state":
         return _json({"tenant": snap["tenant"], "snapshot_version": snap["snapshot_version"], "snapshot_at": snap["snapshot_at"]})
@@ -275,7 +295,8 @@ def _get(request, parts):
         return _json(snap["data_health"])
     if res == "decisions":
         entries, acts, cl = store.ledger_list(tenant), store.actions_list(tenant), store.closes_list(tenant)
-        return _json({"entries": derive_ledger(entries, acts, cl, company), "subscription_monthly": store.SUBSCRIPTION_MONTHLY})
+        derived = derive_ledger(entries, acts, cl, company)
+        return _json({"entries": derived, **value_vs_cost(derived, company)})
     if res == "close":
         entries, acts, cl = store.ledger_list(tenant), store.actions_list(tenant), store.closes_list(tenant)
         period = due_close(company, cl)
@@ -332,7 +353,7 @@ PLAN_ADD_MESSAGES = {
 }
 
 
-def _post_plan(tenant, company, parts, body):
+def _post_plan(tenant, company, parts, body, actor):
     pid = parts[1] if len(parts) > 1 else None
     cur = store.plan_get(tenant)
 
@@ -378,7 +399,7 @@ def _post_plan(tenant, company, parts, body):
         if action == "approve":
             if quarter["status"] != "proposed":
                 return _json({"error": "already_locked"}, 409)
-            done = approve_quarter(cur, qs)
+            done = approve_quarter(cur, qs, approver=actor, calibration=(store.company_get(tenant) or {}).get("calibration"))
             store.actions_add_many(tenant, done["actions"])
             for e in done["ledger"]:
                 store.ledger_add(tenant, e)
@@ -448,14 +469,19 @@ def _post(request, parts):
         body = {}
 
     if res == "plan":
-        return _post_plan(tenant, company, parts, body)
+        return _post_plan(tenant, company, parts, body, _actor(request))
 
     if res == "board-sessions":
         try:
             d = CreateSession.model_validate(body)
         except ValidationError as e:
             return _json({"error": "invalid_request", "issues": issues(e, 20)}, 400)
-        participants = d.participants[:4] if d.depth == "standard" else d.participants
+        # Executives switched off in Settings › Board roster never join a session.
+        roster = (company.get("settings") or {}).get("roster") or {}
+        allowed = [x for x in d.participants if roster.get(x, True)]
+        if not allowed:
+            return _json({"error": "roster_empty", "message": "Every executive you picked is switched off in Settings › Board roster."}, 400)
+        participants = allowed[:4] if d.depth == "standard" else allowed
         # Idempotent on question text within a 10-minute window
         recent = next((s for s in store.sessions_list(tenant) if s["question"] == d.question and now_ms() - parse_ms(s["created_at"]) < 600_000 and s["status"] != "error"), None)
         if recent:
@@ -554,7 +580,7 @@ def _post(request, parts):
         return _json({"ok": True})
 
     if res == "decisions":
-        return _post_decision(tenant, company, rid, sub, body)
+        return _post_decision(tenant, company, rid, sub, body, _actor(request))
 
     if res == "scenarios":
         return _json(simulate_scenario(body.get("levers") or {}, company))
@@ -570,7 +596,7 @@ def _post(request, parts):
     return _not_found()
 
 
-def _post_decision(tenant, company, rid, sub, body):
+def _post_decision(tenant, company, rid, sub, body, actor):
     if sub == "reverse":
         # A fired reversal trigger: roll the decision back, cancel what is left to do, and record why.
         entry = next((e for e in store.ledger_list(tenant) if e["id"] == rid), None)
@@ -640,9 +666,23 @@ def _post_decision(tenant, company, rid, sub, body):
     if pkg.get("approved"):
         return _json({"error": "already_approved", "message": "This decision is already approved and tracked."}, 409)
     at = now_iso()
-    entry = {"id": f"d-{pkg['session_id']}-{opt['option_id']}", "title": opt["title"], "decision_class": pkg["decision_class"], "committed_at": at, "approver": str(body.get("approver") or "Owner / CEO"), "predicted": opt["profit_impact"], "realized": None, "status": "tracking", "months_elapsed": 0, "source": "decision", "session_id": pkg["session_id"], "watch": pkg["watch"], "attribution": "before_after"}
+    # Planned start: steps keep their spacing but begin on the chosen day (today to 120 days out).
+    shift = 0
+    try:
+        start = date.fromisoformat(str(body.get("planned_start") or ""))
+        shift = min(120, max(0, (start - datetime.now(timezone.utc).date()).days))
+    except ValueError:
+        start = None
+
+    def shifted(due: str) -> str:
+        try:
+            return (date.fromisoformat(due) + timedelta(days=shift)).isoformat()
+        except ValueError:
+            return due
+
+    entry = {"id": f"d-{pkg['session_id']}-{opt['option_id']}", "title": opt["title"], "decision_class": pkg["decision_class"], "committed_at": at, "approver": actor, **({"planned_start": start.isoformat()} if start else {}), "predicted": opt["profit_impact"], **stamp(pkg.get("calibration"), pkg["decision_class"]), "realized": None, "status": "tracking", "months_elapsed": 0, "source": "decision", "session_id": pkg["session_id"], "watch": pkg["watch"], "attribution": "before_after"}
     # The decision becomes tracked actions with owners and dates.
-    items = [{"id": f"act-{pkg['session_id']}-{i + 1}", "session_id": pkg["session_id"], "decision_id": entry["id"], "title": opt["title"], "text": st["text"], "owner": st["owner"], "due": st["due"], "status": "todo", "created_at": at, "updated_at": at} for i, st in enumerate(pkg["steps"])]
+    items = [{"id": f"act-{pkg['session_id']}-{i + 1}", "session_id": pkg["session_id"], "decision_id": entry["id"], "title": opt["title"], "text": st["text"], "owner": st["owner"], "due": shifted(st["due"]), "status": "todo", "created_at": at, "updated_at": at} for i, st in enumerate(pkg["steps"])]
     store.actions_add_many(tenant, items)
     store.audit_log(tenant, "decision.committed", f"{entry['id']}: {opt['title']}")
     rec["package"] = {**pkg, "approved": {"option_id": opt["option_id"], "at": at}}

@@ -1,7 +1,8 @@
 """
 The Quant Analyst's tools: compile option specs into programs, solve with HiGHS, run a paired
 Monte Carlo on the nonlinear model, compute sensitivity and the efficient frontier.
-Deterministic: same inputs + seed → same outputs (mulberry32, identical to the original engine).
+Deterministic: same inputs + seed → same outputs (NumPy PCG64).\nThe optimum is chance-constrained: cash must stay above the floor in at least 90% of simulations
+(robust counterpart with a stress level tuned by simulation, see solve_robust).
 """
 
 from __future__ import annotations
@@ -13,48 +14,30 @@ import numpy as np
 
 from ..lib.fmt import jround
 from .milp import SOLVER_NAME, Extra, solve_program
-from .model import CHANNELS, Draws, ModelParams, Plan, build_params, current_plan, incremental_cost, point_draw, simulate_plan, simulate_point
+from .calibration import Z80
+from .model import CHANNELS, Draws, ModelParams, Plan, build_params, current_plan, incremental_cost, point_draw, prior_sigma, simulate_plan, simulate_point
 
 SEED = 20261128
 DRAWS = 10_000
 _MASK = 0xFFFFFFFF
 
 
-def mulberry32(seed: int):
-    a = seed & _MASK
-
-    def rng() -> float:
-        nonlocal a
-        a = (a + 0x6D2B79F5) & _MASK
-        t = ((a ^ (a >> 15)) * (a | 1)) & _MASK
-        t ^= (t + (((t ^ (t >> 7)) * (t | 61)) & _MASK)) & _MASK
-        return ((t ^ (t >> 14)) & _MASK) / 4294967296
-
-    return rng
+def rng_for(seed: int = SEED) -> np.random.Generator:
+    """Seeded PCG64 generator: same inputs + seed → same draws, vectorised."""
+    return np.random.default_rng(seed)
 
 
-def normal_from(rng):
-    def normal() -> float:
-        u = max(1e-12, rng())
-        return math.sqrt(-2 * math.log(u)) * math.cos(2 * math.pi * rng())
-
-    return normal
-
-
-def make_draws(p: ModelParams, n: int, widen: set[str], seed: int = SEED) -> Draws:
-    normal = normal_from(mulberry32(seed))
+def make_draws(p: ModelParams, n: int, widen: set[str], seed: int = SEED, rng: np.random.Generator | None = None) -> Draws:
+    g = rng if rng is not None else rng_for(seed)
     w = lambda key: 1.5 if key in widen else 1.0  # noqa: E731
-    M = {c.id: np.empty(n) for c in p.channels}
-    K = {c.id: np.empty(n) for c in p.channels}
-    rep, ramp, absorb = np.empty(n), np.empty(n), np.empty(n)
-    for i in range(n):
-        for c in p.channels:
-            key = f"{c.id}_response"
-            M[c.id][i] = c.M * math.exp(c.sigmaM * w(key) * normal())
-            K[c.id][i] = c.k * math.exp(0.15 * w(key) * normal())
-        rep[i] = p.rep.gpPerMonth * math.exp(p.rep.sigma * w("rep_productivity") * normal())
-        ramp[i] = max(1, p.rep.rampMonths + jround(normal() * 1.0))
-        absorb[i] = max(0, p.outboundAbsorb * math.exp(p.absorbSigma * w("outbound_capacity") * normal()))
+    M, K = {}, {}
+    for c in p.channels:
+        key = f"{c.id}_response"
+        M[c.id] = c.M * np.exp(c.sigmaM * w(key) * g.standard_normal(n))
+        K[c.id] = c.k * np.exp(0.15 * w(key) * g.standard_normal(n))
+    rep = p.rep.gpPerMonth * np.exp(p.rep.sigma * w("rep_productivity") * g.standard_normal(n))
+    ramp = np.maximum(1, p.rep.rampMonths + np.floor(g.standard_normal(n) + 0.5))
+    absorb = np.maximum(0, p.outboundAbsorb * np.exp(p.absorbSigma * w("outbound_capacity") * g.standard_normal(n)))
     return Draws(M, K, rep, ramp, absorb)
 
 
@@ -115,12 +98,63 @@ def _evaluate(p: ModelParams, plan: Plan, draws: Draws, base_runs, program_id: s
 
     return {
         "uplift": est(uplift, "EGP", prov("uplift", "12-month operating profit gain vs today, after the plan's own cost")),
-        "runway_delta": est(runway, "months", prov("runway_delta", "Change in cash runway at month 12")),
+        "runway_delta": est(runway, "months", prov("runway_delta", "Change in cash cover at month 12 (months of total cost)")),
         "roi": est(uplift / cost, "ratio", prov("roi", "Uplift ÷ incremental 12-month cost")) if cost > 1000 else None,
         "p_positive": float(np.mean(uplift > 0)),
         "floor_breach_prob": float(np.mean(r.minCash < p.floor)),
         "incremental_cost": cost,
     }
+
+
+MAX_BREACH = 0.10  # the optimum may breach the cash floor in at most 10% of simulations
+Z_MAX, Z_STEPS = 3.0, 24  # safety-margin grid for the chance constraint: z = 0.125, 0.25, ..., 3
+
+
+def solve_robust(p: ModelParams, extra: list[Extra], draws: Draws, kind: str = "optimize"):
+    """
+    Chance-constrained solve: the plan must keep cash above the floor in at least 90% of simulated
+    futures, not just in the expected case.
+
+    Method: robust counterpart tuned by simulation. HiGHS gets a second set of cash-floor rows
+    evaluated in a stress case where every response is z prior standard deviations low, so each
+    risky change pays for its own uncertainty (doing nothing carries none). z is scanned over a grid
+    from 0 to 3; among the plans that meet the 90% target in the Monte Carlo, the one with the
+    highest objective wins. A grid, not bisection: hires are whole numbers, so the breach rate is not
+    monotone in z and bisection can stop at a needlessly cautious plan. If no z meets the target,
+    the plan with the lowest breach rate is returned and the result says the target was missed.
+    """
+
+    def breach_of(r):
+        return float(np.mean(simulate_plan(r.plan, p, draws).minCash < p.floor))
+
+    def solve_at(z):
+        return solve_program(p, {"kind": kind}, extra + ([Extra("stress", z)] if z > 0 else []))
+
+    info = {"target": 1 - MAX_BREACH, "stress_z": 0.0, "breach": None, "breach_unprotected": None, "rounds": 1, "met": False}
+    r = solve_at(0.0)
+    if not r.feasible:
+        return r, info
+    b0 = breach_of(r)
+    info.update(breach=b0, breach_unprotected=b0)
+    if b0 <= MAX_BREACH:
+        info["met"] = True
+        return r, info
+    lowest = (b0, r, 0.0)
+    best = None
+    for i in range(1, Z_STEPS + 1):
+        z = round(Z_MAX * i / Z_STEPS, 4)
+        info["rounds"] += 1
+        cand = solve_at(z)
+        if not cand.feasible:
+            continue
+        b = breach_of(cand)
+        if b < lowest[0]:
+            lowest = (b, cand, z)
+        if b <= MAX_BREACH and (best is None or cand.objective > best[1].objective + 1e-9):
+            best = (b, cand, z)
+    b, r, z = best or lowest
+    info.update(stress_z=z, breach=b, met=b <= MAX_BREACH)
+    return r, info
 
 
 def plan_dict(plan: Plan) -> dict:
@@ -140,8 +174,9 @@ def quantify(*, session_id: str, assumptions: list[dict], options: list[dict], c
 
     specs = list(options)
     optimum = None
+    chance = None
     if include_optimum:
-        optimum = solve_program(p, {"kind": "optimize"}, extra)
+        optimum, chance = solve_robust(p, extra, draws)
         if optimum.feasible:
             specs.insert(
                 0,
@@ -187,6 +222,8 @@ def quantify(*, session_id: str, assumptions: list[dict], options: list[dict], c
                 "infeasible_reason": None if fixed.feasible else "Violates a hard constraint (cash floor, outbound capacity or an added constraint).",
                 "solve": {"status": fixed.status, "objective": fixed.objective, "runtime_ms": fixed.runtime_ms, "shadow": shadow, "binding": binding},
                 "levers": describe_levers(p, plan),
+                # Channels this option starts from zero: their curves are priors, not evidence.
+                "untested_channels": [c.label for c in p.channels if c.current <= 0 and plan.spend[c.id] > 0],
                 **ev,
             }
         )
@@ -194,13 +231,20 @@ def quantify(*, session_id: str, assumptions: list[dict], options: list[dict], c
     # Rank feasible options by median uplift
     out_options.sort(key=lambda o: (-int(o["feasible"]), -o["uplift"]["p50"]))
 
+    # The chance check ran on the unrounded optimum; report it for the plan actually returned.
+    if chance:
+        shown = next((o for o in out_options if o["option_id"] == "opt-optimal"), None)
+        if shown is not None:
+            chance = {**chance, "breach": shown["floor_breach_prob"], "met": shown["floor_breach_prob"] <= MAX_BREACH}
+
     # Frontier (epsilon-constraint): Protect Cash / Balanced / Push Growth
     frontier = []
     if optimum is not None and optimum.feasible:
         base_solve = solve_program(p, {"kind": "fixed", "plan": base}, extra)
+        robust = extra + ([Extra("stress", chance["stress_z"])] if chance and chance["stress_z"] else [])
         # Protect Cash: self-funded — no net increase in monthly spend and no new hires.
-        protect = solve_program(p, {"kind": "optimize"}, extra + [Extra("cap_total_spend_increase", 0), Extra("max_new_hires", 0)])
-        growth = solve_program(p, {"kind": "growth"}, extra + [Extra("objective_floor", base_solve.objective + 0.8 * (optimum.objective - base_solve.objective))])
+        protect = solve_program(p, {"kind": "optimize"}, robust + [Extra("cap_total_spend_increase", 0), Extra("max_new_hires", 0)])
+        growth = solve_program(p, {"kind": "growth"}, robust + [Extra("objective_floor", base_solve.objective + 0.8 * (optimum.objective - base_solve.objective))])
 
         def point(name, r, oid):
             sim = simulate_point(r.plan, p)
@@ -214,17 +258,18 @@ def quantify(*, session_id: str, assumptions: list[dict], options: list[dict], c
         if growth.feasible:
             frontier.append(point("Push Growth", growth, "frontier-growth"))
 
-    # Tornado: which parameters move the leading plan's outcome most (±25%)
-    lead = next((o for o in out_options if o["feasible"]), out_options[0])
+    # Tornado: each parameter moved across its own prior P10–P90 range (wider prior → wider bar)
+    lead = next((o for o in out_options if o["feasible"]), out_options[0] if out_options else None)
     pd = point_draw(p)
-    ref = simulate_point(lead["_plan"], p, pd)["gp"]
+    ref = simulate_point(lead["_plan"], p, pd)["gp"] if lead else 0.0
 
     def swing(label, what):
-        lo = simulate_point(lead["_plan"], p, pd.scaled(what, 0.75))["gp"] - ref
-        hi = simulate_point(lead["_plan"], p, pd.scaled(what, 1.25))["gp"] - ref
+        z = Z80 * prior_sigma(p, what)
+        lo = simulate_point(lead["_plan"], p, pd.scaled(what, math.exp(-z)))["gp"] - ref
+        hi = simulate_point(lead["_plan"], p, pd.scaled(what, math.exp(z)))["gp"] - ref
         return {"param": label, "low": lo * 1000, "high": hi * 1000}
 
-    tornado = sorted(
+    tornado = [] if lead is None else sorted(
         [
             swing("Meta response curve", "meta"),
             swing("Google response curve", "google"),
@@ -239,10 +284,12 @@ def quantify(*, session_id: str, assumptions: list[dict], options: list[dict], c
     return {
         "program_id": program_id,
         "options": out_options,
-        "optimum_option_id": "opt-optimal" if optimum is not None and optimum.feasible else out_options[0]["option_id"],
+        "optimum_option_id": "opt-optimal" if optimum is not None and optimum.feasible else (out_options[0]["option_id"] if out_options else None),
         "frontier": frontier,
         "tornado": tornado,
         "baseline_gp_12m": sum((m.get("revenue") or 0) - (m.get("direct_cost") or 0) for m in company["months"][-12:]),
+        "chance_constraint": chance,
+        "calibration": company.get("calibration"),
         "solver": {"name": SOLVER_NAME, "gap_pct": 0.01, "seed": SEED, "draws": DRAWS, "runtime_ms": jround((time.perf_counter() - started) * 1000), "variables": variables, "constraints": constraints_n},
         "constraints_applied": [e.as_dict() for e in extra],
         "program_object": {
@@ -256,7 +303,8 @@ def quantify(*, session_id: str, assumptions: list[dict], options: list[dict], c
                 {"id": "cash_floor", "expr": f"cash_balance[t] >= {p.floor * 1000:g}", "kind": "hard"},
                 {"id": "outbound_capacity", "expr": f"spend.channel.outbound <= {(ob.current + p.outboundAbsorb) * 1000:g} + {p.absorbPerRep * 1000:g}·hires", "kind": "hard"},
             ]
-            + [{"id": e.kind, "value": e.value, "kind": "hard"} for e in extra],
+            + [{"id": e.kind, "value": e.value, "kind": "hard"} for e in extra]
+            + ([{"id": "cash_floor_chance", "expr": f"P(cash_balance[t] >= {p.floor * 1000:g} for all t) >= {1 - MAX_BREACH:.0%}", "kind": "chance", "stress_z": chance["stress_z"], "met": chance["met"]}] if chance else []),
             "uncertainty": {"method": "monte_carlo", "draws": DRAWS, "seed": SEED, "widened": sorted(widen_set)},
         },
     }
@@ -267,4 +315,4 @@ def public_option(o: dict) -> dict:
     return {k: v for k, v in o.items() if not k.startswith("_")}
 
 
-__all__ = ["SEED", "DRAWS", "CHANNELS", "quantify", "describe_levers", "plan_from_levers", "public_option", "est", "make_draws", "mulberry32"]
+__all__ = ["SEED", "DRAWS", "CHANNELS", "quantify", "describe_levers", "plan_from_levers", "public_option", "est", "make_draws", "rng_for", "solve_robust"]

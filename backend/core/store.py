@@ -14,20 +14,24 @@ from django.db import IntegrityError, transaction
 from django.utils import timezone
 
 from .lib.fmt import now_iso
+from .quant.calibration import calibrate
 from .models import AuditEvent, Booking, BoardSession, Company, Dismissal, LedgerEntry, MonthClose, StandingPlan, TrackedAction
 
 SAMPLE = json.loads((Path(__file__).parent / "fixtures" / "sample.json").read_text(encoding="utf-8"))
-SUBSCRIPTION_MONTHLY = SAMPLE["subscription_monthly"]
 
 
 # ---- companies -----------------------------------------------------------------
 def company_get(tenant: str) -> dict | None:
+    """The company's state, with the calibration learned from its scored decisions attached (derived, never stored)."""
     row = Company.objects.filter(tenant=tenant).first()
-    return row.state if row else None
+    if not row:
+        return None
+    return {**row.state, "calibration": calibrate(ledger_list(tenant))}
 
 
 def company_save(state: dict) -> dict:
-    nxt = {**state, "updated_at": now_iso()}
+    nxt = {k: v for k, v in state.items() if k != "calibration"}
+    nxt["updated_at"] = now_iso()
     Company.objects.update_or_create(tenant=state["tenant"], defaults={"state": nxt})
     return nxt
 
@@ -62,6 +66,10 @@ def session_save(rec: dict) -> None:
 
 def session_append_event(sid: str, events: list[dict]) -> None:
     BoardSession.objects.filter(id=sid).update(events=events, heartbeat=timezone.now())
+
+
+def session_touch(sid: str) -> None:
+    BoardSession.objects.filter(id=sid, status="running").update(heartbeat=timezone.now())
 
 
 def session_claim(sid: str) -> bool:

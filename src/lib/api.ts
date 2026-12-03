@@ -18,7 +18,7 @@ import type {
   AgentId,
   Estimate,
 } from "./types";
-import type { MonthRow } from "./company";
+import type { CompanyState, MonthRow } from "./company";
 
 /** Swap to the FastAPI core-api by setting NEXT_PUBLIC_API_BASE, e.g. https://api.example.com */
 export const API_BASE = process.env.NEXT_PUBLIC_API_BASE ?? "/api";
@@ -75,7 +75,7 @@ export const useLevers = () => useQuery({ queryKey: ["levers"], queryFn: () => r
 export const useDataHealth = () => useQuery({ queryKey: ["data-health"], queryFn: () => request<DataHealth>("/data-health") });
 
 export const useLedger = () =>
-  useQuery({ queryKey: ["ledger"], queryFn: () => request<{ entries: LedgerEntry[]; subscription_monthly: number }>("/decisions") });
+  useQuery({ queryKey: ["ledger"], queryFn: () => request<{ entries: LedgerEntry[]; subscription_monthly: number; subscription_months: number; subscription_paid: number; value_series: { period: string; value: number; predicted: number; cost: number }[] }>("/decisions") });
 
 export const useSessions = () =>
   useQuery({ queryKey: ["sessions"], queryFn: () => request<{ sessions: BoardSession[] }>("/board-sessions") });
@@ -114,7 +114,7 @@ export function useOverrideAssumption(packageId: string) {
 export function useCommitDecision(packageId: string) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (body: { option_id: string; approver: string; planned_start: string }) =>
+    mutationFn: (body: { option_id: string; planned_start: string }) =>
       post<LedgerEntry>(`/decisions/${packageId}/commit`, body, `commit:${packageId}:${body.option_id}`),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["ledger"] });
@@ -139,6 +139,9 @@ export function useRecordOutcome() {
     onSuccess: () => qc.invalidateQueries({ queryKey: ["ledger"] }),
   });
 }
+
+/** The company's saved state (settings, roster, profile). */
+export const useCompany = () => useQuery({ queryKey: ["company"], queryFn: () => request<CompanyState>("/company") });
 
 export const useConnectors = () => useQuery({ queryKey: ["connectors"], queryFn: () => request<{ connectors: { id: string; name: string; kind: string; state: string }[] }>("/connectors") });
 

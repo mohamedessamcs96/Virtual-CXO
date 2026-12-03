@@ -619,6 +619,18 @@ function AuditCard({ pkg }: { pkg: DecisionPackage }) {
     ["Cash floor", shadow(pkg, "cash_floor")],
     ["Outbound capacity", shadow(pkg, "outbound_capacity")],
   ];
+  const cc = pkg.chance_constraint;
+  if (cc && cc.breach != null) {
+    const pct = (x: number) => `${Math.round(x * 100)}%`;
+    rows.push([
+      "Cash-floor safety",
+      cc.stress_z > 0
+        ? `breach risk ${pct(cc.breach_unprotected ?? cc.breach)} → ${pct(cc.breach)} (target ≤ ${pct(1 - cc.target)})${cc.met ? "" : " · target not reachable"}`
+        : `breach risk ${pct(cc.breach)} (target ≤ ${pct(1 - cc.target)})${cc.met ? "" : " · target not reachable"}`,
+    ]);
+  }
+  const cal = pkg.calibration;
+  if (cal && cal.n_scored > 0) rows.push(["Learned from results", `${cal.inside}/${cal.n_scored} inside range · ranges ×${cal.sigma_scale.toFixed(2)}`]);
   return (
     <Card>
       <CardHeader className="pb-2">
@@ -738,7 +750,11 @@ function CommitDialog({ pkg, open, onOpenChange }: { pkg: DecisionPackage; open:
 function CommitForm({ pkg, onClose }: { pkg: DecisionPackage; onClose: () => void }) {
   const commit = useCommitDecision(pkg.id);
   const [option, setOption] = React.useState(pkg.recommended_option_id);
-  const [start, setStart] = React.useState("2026-12-05");
+  // Default start: three days from today (local date), editable.
+  const [start, setStart] = React.useState(() => {
+    const d = new Date(Date.now() + 3 * 86_400_000);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  });
   const [ack, setAck] = React.useState(false);
   const chosen = pkg.options.find((o) => o.option_id === option)!;
   const onOpenChange = (o: boolean) => !o && onClose();
@@ -770,7 +786,7 @@ function CommitForm({ pkg, onClose }: { pkg: DecisionPackage; onClose: () => voi
             className="space-y-5 p-5"
             onSubmit={(e) => {
               e.preventDefault();
-              commit.mutate({ option_id: option, approver: "Owner / CEO", planned_start: start });
+              commit.mutate({ option_id: option, planned_start: start });
             }}
           >
             <fieldset className="space-y-2">

@@ -9,12 +9,15 @@ import {
   LoaderCircle,
   ChevronDown,
   ChevronRight,
+  FileDown,
   FlaskConical,
   MessagesSquare,
   TriangleExclamationPoint,
 } from "lucide-react";
 import { AGENTS } from "@/lib/agents";
-import { useCreateSession, useDriverTree, useKpis, useLevers, useRecommendations } from "@/lib/api";
+import { useCompany, useCreateSession, useDriverTree, useKpis, useLevers, useRecommendations } from "@/lib/api";
+import { isGuided } from "@/lib/company";
+import { StartHere } from "@/components/start-here";
 import { MonthlyCloseCard } from "@/components/monthly-close";
 import { RecommendationCard } from "@/components/recommendation-card";
 import type { DriverNode, KpiTile, RiskFlag } from "@/lib/types";
@@ -33,6 +36,8 @@ import { Tooltip } from "@/components/ui/tooltip";
 export default function DashboardPage() {
   // A KPI card can open its node in the driver tree, so the number leads to its explanation.
   const [nodeId, setNodeId] = React.useState<string | null>(null);
+  // Guided mode (small firms): a start-here checklist, and the driver tree and Scenario Lab stay out of the way.
+  const guided = isGuided(useCompany().data);
   return (
     <div className="space-y-8">
       <PageHeader
@@ -40,19 +45,62 @@ export default function DashboardPage() {
         title="Dashboard"
         description="Where the company stands against plan, and what the board thinks needs a decision."
         actions={
-          <Button variant="secondary" asChild>
-            <Link href="/app/scenario-lab">
-              <FlaskConical /> Open Scenario Lab
-            </Link>
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            <ReportButton />
+            {guided ? (
+              <Button asChild>
+                <Link href="/app/decision-room">
+                  <MessagesSquare /> Ask the board
+                </Link>
+              </Button>
+            ) : (
+              <Button variant="secondary" asChild>
+                <Link href="/app/scenario-lab">
+                  <FlaskConical /> Open Scenario Lab
+                </Link>
+              </Button>
+            )}
+          </div>
         }
       />
+      {guided ? <StartHere /> : null}
       <MonthlyCloseCard />
       <KpiBand onOpenNode={setNodeId} />
       <RiskAlerts />
       <TopRecommendations />
-      <DriverTreeCard selectedId={nodeId} onSelect={setNodeId} />
+      {guided && !nodeId ? null : <DriverTreeCard selectedId={nodeId} onSelect={setNodeId} />}
     </div>
+  );
+}
+
+/** Downloads the board report PDF the backend builds with ReportLab (takes a few seconds). */
+function ReportButton() {
+  const [busy, setBusy] = React.useState(false);
+  const [failed, setFailed] = React.useState(false);
+  const download = async () => {
+    setBusy(true);
+    setFailed(false);
+    try {
+      const res = await fetch("/api/v1/report", { cache: "no-store" });
+      if (!res.ok) throw new Error(String(res.status));
+      const name = /filename="([^"]+)"/.exec(res.headers.get("content-disposition") ?? "")?.[1] ?? "mashura-board-report.pdf";
+      const url = URL.createObjectURL(await res.blob());
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = name;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 10_000);
+    } catch {
+      setFailed(true);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Button variant="secondary" onClick={download} disabled={busy} title={failed ? "Couldn't create the report. Try again." : undefined}>
+      {busy ? <LoaderCircle className="animate-spin" /> : <FileDown />}
+      {busy ? "Preparing report…" : failed ? "Try the report again" : "Board report (PDF)"}
+    </Button>
   );
 }
 

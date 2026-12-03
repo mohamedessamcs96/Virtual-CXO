@@ -14,8 +14,8 @@ LAST = (16, 30)
 MIN_NOTICE = timedelta(hours=4)
 DAYS_AHEAD = 21
 
-COMPANY_SIZES = ["20–49", "50–99", "100–200", "Over 200"]
-REVENUE_BANDS = ["Under EGP 10M", "EGP 10M–50M", "EGP 50M–150M", "EGP 150M–500M", "Over EGP 500M"]
+COMPANY_SIZES = ["1–9", "10–19", "20–49", "50–99", "100–200", "Over 200"]
+REVENUE_BANDS = ["Under EGP 3M", "EGP 3M–10M", "EGP 10M–50M", "EGP 50M–150M", "EGP 150M–500M", "Over EGP 500M"]
 ROLES = ["Owner / CEO", "Managing director", "Finance lead", "Commercial lead", "Operations lead", "Other"]
 
 

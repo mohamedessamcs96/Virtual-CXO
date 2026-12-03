@@ -3,6 +3,7 @@ Groundedness checker. Deterministic, not an LLM.
 1. Extract every numeral from agent prose.
 2. Resolve each against the fact registry (KPI snapshot, solver output, Monte Carlo percentiles,
    stored assumptions) within display-rounding tolerance.
+   An explicit +/− in the prose must match the fact's sign; bare whole numbers must match exactly.
 3. Sentences with any unresolved numeral are removed and logged.
 4. Resolved numerals are tagged with provenance for the "where did this come from" UI.
 """
@@ -16,6 +17,16 @@ SENTENCE_SPLIT = re.compile(r"(?<=[.!?])\s+(?=[A-Z“\"(])")
 
 
 def _parse(m: re.Match) -> dict:
+    n = _parse_value(m)
+    sign = m.group(2)
+    if not sign and m.group(1):  # sign written before the currency: "−EGP 320K"
+        before = m.string[: m.start()].rstrip()
+        sign = before[-1:] if before[-1:] in ("-", "−", "+") else ""
+    n["sign"] = -1 if sign in ("-", "−") else (1 if sign == "+" else 0)  # 0 = unsigned in prose
+    return n
+
+
+def _parse_value(m: re.Match) -> dict:
     raw = m.group(0)
     currency = m.group(1)
     int_part = m.group(3)
@@ -35,13 +46,18 @@ def _parse(m: re.Match) -> dict:
         return {"raw": raw, "index": m.start(), "value": base, "kind": "ratio", "tol": 0.5 * step + 0.005}
     if suffix in ("months", "month", "mo"):
         return {"raw": raw, "index": m.start(), "value": base, "kind": "months", "tol": 0.5 * step + 0.01}
-    return {"raw": raw, "index": m.start(), "value": base, "kind": "any", "tol": 0.5 * step + 1e-9}
+    # A bare number ("2 reps", "12") must match a fact exactly: a ±0.5 window lets almost anything through.
+    return {"raw": raw, "index": m.start(), "value": base, "kind": "any", "tol": (0.5 * step if decimals else 1e-6)}
 
 
 def _resolve(n: dict, facts: list[dict]) -> dict | None:
     best, best_err = None, float("inf")
     for f in facts:
         if n["kind"] != "any" and f["kind"] != n["kind"] and not (n["kind"] == "months" and f["kind"] == "count"):
+            continue
+        # An explicit sign in the prose must agree with the fact: "−EGP 320K" can't cite a +320K gain.
+        # Unsigned prose ("a loss of EGP 320K") may cite either sign; the words carry the direction.
+        if n.get("sign") and f["value"] != 0 and (f["value"] > 0) != (n["sign"] > 0):
             continue
         err = abs(abs(f["value"]) - abs(n["value"]))
         tol = max(n["tol"], abs(f["value"]) * (0.003 if n["kind"] == "money" else 0))

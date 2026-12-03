@@ -79,3 +79,12 @@ def missing_required(c: dict) -> list[str]:
     if com.get("sales_reps") is None:
         out.append("Number of sales reps")
     return out
+
+
+# Consumer-facing sectors (mirrors INDUSTRY_INFO kind "consumer" in src/lib/company.ts). They have no
+# billable utilization or key-client concentration, so those decision classes don't apply to them.
+CONSUMER_INDUSTRIES = {"Restaurants & cafés", "Retail", "E-commerce", "Clinics & healthcare", "Education & training", "Tourism & hospitality"}
+
+
+def is_consumer(c: dict) -> bool:
+    return (c.get("profile") or {}).get("industry") in CONSUMER_INDUSTRIES

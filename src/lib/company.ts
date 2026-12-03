@@ -29,7 +29,7 @@ export type CompanyState = {
     revenue_band?: string;
   };
   /** Saved from the Settings screen. */
-  settings?: { covenant?: string; roster?: Record<string, boolean>; approval_threshold?: number; benchmark_opt_in?: boolean };
+  settings?: { covenant?: string; roster?: Record<string, boolean>; approval_threshold?: number; benchmark_opt_in?: boolean; /** guided mode: shorter menu + start-here checklist; unset = on for small firms */ guided?: boolean };
   /** Choice-first answers that tell the board how the business works. */
   business?: {
     pricing_model?: string;
@@ -64,34 +64,98 @@ export type CompanyState = {
   };
 };
 
-export const INDUSTRIES = ["Professional services / agency", "Software", "Light manufacturing", "Retail", "Distribution"];
-export const SIZE_BANDS = ["Under 20", "20–49", "50–99", "100–200", "Over 200"];
-/** Typical answers per industry (benchmarks, not facts). Applied only on request, and marked until the CEO confirms them. */
-export const INDUSTRY_TEMPLATES: Record<string, NonNullable<CompanyState["business"]>> = {
-  "Professional services / agency": { pricing_model: "Retainer", collection_days: "60 days", growth_stage: "Scaling", seasonality: "Steady all year", constraints: ["Delivery capacity is stretched", "Sales pipeline is thin"] },
-  Software: { pricing_model: "Subscription", collection_days: "30 days", growth_stage: "Scaling", seasonality: "Steady all year", constraints: ["Cash is tight", "Hard to hire good people"] },
-  "Light manufacturing": { pricing_model: "Fixed price", collection_days: "90 days", growth_stage: "Steady", seasonality: "Peak in the second half", constraints: ["Slow client payments", "Margins are slipping"] },
-  Retail: { pricing_model: "Fixed price", collection_days: "30 days", growth_stage: "Steady", seasonality: "Highly seasonal", constraints: ["Margins are slipping", "Cash is tight"] },
-  Distribution: { pricing_model: "Fixed price", collection_days: "60 days", growth_stage: "Steady", seasonality: "Peak in the second half", constraints: ["Slow client payments", "Margins are slipping"] },
-};
+/**
+ * Who the business sells to. Shapes which questions onboarding asks: a café has no sales pipeline
+ * or billable utilization, an agency has no walk-in customers.
+ */
+export type IndustryKind = "consumer" | "b2b" | "services";
 
-export const REVENUE_BANDS = ["Under 10M", "10–50M", "50–150M", "150–500M", "Over 500M"];
+/** Egyptian SME sectors. The names are stored as-is, so existing names never change. */
+export const INDUSTRY_INFO: Record<string, { hint: string; kind: IndustryKind; template: NonNullable<CompanyState["business"]> }> = {
+  "Restaurants & cafés": { hint: "Dine-in, delivery, cloud kitchens", kind: "consumer", template: { pricing_model: "Per sale", collection_days: "Paid on the spot", growth_stage: "Steady", seasonality: "Ramadan & Eid peaks", constraints: ["Rent and utilities keep rising", "Depends on delivery apps or marketplaces", "Margins are slipping"] } },
+  Retail: { hint: "Shops, showrooms, pharmacies", kind: "consumer", template: { pricing_model: "Per sale", collection_days: "Paid on the spot", growth_stage: "Steady", seasonality: "Ramadan & Eid peaks", constraints: ["Imported goods cost more after currency moves", "Margins are slipping", "Cash is tight"] } },
+  "E-commerce": { hint: "Online store, social commerce", kind: "consumer", template: { pricing_model: "Per sale", collection_days: "30 days", growth_stage: "Scaling", seasonality: "Ramadan & Eid peaks", constraints: ["Depends on delivery apps or marketplaces", "Cash is tight", "Margins are slipping"] } },
+  "Clinics & healthcare": { hint: "Clinics, labs, dental, physiotherapy", kind: "consumer", template: { pricing_model: "Per sale", collection_days: "Paid on the spot", growth_stage: "Steady", seasonality: "Steady all year", constraints: ["Hard to hire good people", "Imported goods cost more after currency moves"] } },
+  "Education & training": { hint: "Schools, nurseries, courses, academies", kind: "consumer", template: { pricing_model: "Subscription", collection_days: "Paid on the spot", growth_stage: "Steady", seasonality: "School-year peak", constraints: ["Hard to hire good people", "Rent and utilities keep rising"] } },
+  "Tourism & hospitality": { hint: "Hotels, travel agencies, tours", kind: "consumer", template: { pricing_model: "Per sale", collection_days: "30 days", growth_stage: "Steady", seasonality: "Summer peak", constraints: ["Cash is tight", "Margins are slipping"] } },
+  "Contracting & construction": { hint: "Contractors, finishing, MEP", kind: "b2b", template: { pricing_model: "Fixed price", collection_days: "Over 90 days", growth_stage: "Steady", seasonality: "Steady all year", constraints: ["Slow client payments", "Imported goods cost more after currency moves", "Too dependent on a few clients"] } },
+  "Light manufacturing": { hint: "Food, garments, furniture, plastics", kind: "b2b", template: { pricing_model: "Fixed price", collection_days: "90 days", growth_stage: "Steady", seasonality: "Peak in the second half", constraints: ["Imported goods cost more after currency moves", "Slow client payments", "Margins are slipping"] } },
+  Distribution: { hint: "Wholesale, trading, import", kind: "b2b", template: { pricing_model: "Fixed price", collection_days: "60 days", growth_stage: "Steady", seasonality: "Ramadan & Eid peaks", constraints: ["Slow client payments", "Imported goods cost more after currency moves", "Margins are slipping"] } },
+  "Logistics & transport": { hint: "Delivery, freight, fleets", kind: "b2b", template: { pricing_model: "Fixed price", collection_days: "60 days", growth_stage: "Steady", seasonality: "Steady all year", constraints: ["Slow client payments", "Too dependent on a few clients", "Margins are slipping"] } },
+  "Professional services / agency": { hint: "Marketing, consulting, design, accounting", kind: "services", template: { pricing_model: "Retainer", collection_days: "60 days", growth_stage: "Scaling", seasonality: "Steady all year", constraints: ["Delivery capacity is stretched", "Sales pipeline is thin"] } },
+  Software: { hint: "SaaS, software houses, IT services", kind: "services", template: { pricing_model: "Subscription", collection_days: "30 days", growth_stage: "Scaling", seasonality: "Steady all year", constraints: ["Cash is tight", "Hard to hire good people"] } },
+};
+export const INDUSTRIES = Object.keys(INDUSTRY_INFO);
+/** Typical answers per industry (benchmarks, not facts). Applied only on request, and marked until the CEO confirms them. */
+export const INDUSTRY_TEMPLATES: Record<string, NonNullable<CompanyState["business"]>> = Object.fromEntries(Object.entries(INDUSTRY_INFO).map(([k, v]) => [k, v.template]));
+export const industryKind = (industry?: string): IndustryKind => INDUSTRY_INFO[industry ?? ""]?.kind ?? "services";
+
+export const SIZE_BANDS = ["1–9", "10–19", "20–49", "50–99", "100–200", "Over 200"];
+export const REVENUE_BANDS = ["Under 3M", "3–10M", "10–50M", "50–150M", "150–500M", "Over 500M"];
+/** Small firms start in guided mode: a shorter menu and a start-here checklist. */
+const SMALL_SIZES = ["1–9", "10–19", "Under 20"];
+const SMALL_REVENUE = ["Under 3M", "3–10M", "Under 10M"];
+export function guidedDefault(c: Pick<CompanyState, "profile">): boolean {
+  return SMALL_SIZES.includes(c.profile.size_band) || SMALL_REVENUE.includes(c.profile.revenue_band ?? "");
+}
+export function isGuided(c: Pick<CompanyState, "profile" | "settings"> | null | undefined): boolean {
+  if (!c) return false;
+  return c.settings?.guided ?? guidedDefault(c);
+}
+
 export const PRICING_MODELS = [
+  { id: "Per sale", hint: "Customers pay per purchase, meal or visit" },
   { id: "Retainer", hint: "Monthly recurring fee" },
   { id: "Time and materials", hint: "Billed by hours or days" },
-  { id: "Fixed price", hint: "Project or milestone price" },
-  { id: "Subscription", hint: "Per seat or per plan" },
+  { id: "Fixed price", hint: "Project, order or milestone price" },
+  { id: "Subscription", hint: "Monthly or yearly plans and fees" },
   { id: "Mixed", hint: "A blend of these" },
 ];
-export const COLLECTION_CYCLES = ["30 days", "60 days", "90 days", "Over 90 days"];
+export const COLLECTION_CYCLES = ["Paid on the spot", "30 days", "60 days", "90 days", "Over 90 days"];
 export const GROWTH_STAGES = [
   { id: "Starting out", hint: "Finding repeatable sales" },
   { id: "Scaling", hint: "Growing fast, adding people" },
   { id: "Steady", hint: "Stable, optimising margin" },
   { id: "Turnaround", hint: "Fixing a problem" },
 ];
-export const SEASONALITY = ["Steady all year", "Peak in the second half", "Peak in the first half", "Highly seasonal"];
-export const CONSTRAINT_CHOICES = ["Cash is tight", "Hard to hire good people", "Slow client payments", "Too dependent on a few clients", "Sales pipeline is thin", "Delivery capacity is stretched", "Margins are slipping"];
+export const SEASONALITY = ["Steady all year", "Ramadan & Eid peaks", "Summer peak", "School-year peak", "Peak in the second half", "Peak in the first half", "Highly seasonal"];
+export const CONSTRAINT_CHOICES = [
+  "Cash is tight",
+  "Hard to hire good people",
+  "Slow client payments",
+  "Too dependent on a few clients",
+  "Sales pipeline is thin",
+  "Delivery capacity is stretched",
+  "Margins are slipping",
+  "Imported goods cost more after currency moves",
+  "Rent and utilities keep rising",
+  "Depends on delivery apps or marketplaces",
+];
+
+/** Questions an owner of this kind of business would ask, that the board's solver can answer (budget, hiring, cash). */
+export function exampleQuestions(industry?: string): string[] {
+  const kind = industryKind(industry);
+  if (kind === "consumer")
+    return [
+      "How much can I spend on Facebook and Instagram ads without running short of cash?",
+      "How should I split my ads budget before Ramadan?",
+      "Should I hire a salesperson for corporate orders or put the money into ads?",
+      "Should I move part of my Facebook budget to Google?",
+    ];
+  if (kind === "b2b")
+    return [
+      "Can I afford to hire one more salesperson this year?",
+      "Should I hire two more sales reps or increase ad spend by 40%?",
+      "Where should next quarter's marketing budget go?",
+      "How much can I spend on growth while keeping my cash floor safe?",
+    ];
+  return [
+    "Should I hire two more sales reps or increase ad spend by 40%?",
+    "Where should next quarter's marketing budget go?",
+    "Can I afford to hire one more salesperson this year?",
+    "How much can I spend on growth while keeping my cash floor safe?",
+  ];
+}
 
 /** What the intake has unlocked so far. Drives the live confidence meter. */
 export function intakeConfidence(c: CompanyState): { pct: number; unlocks: { label: string; on: boolean; need: string }[] } {

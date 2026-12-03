@@ -25,7 +25,7 @@ const KIND: Record<Kind, { label: string; dot: string; box: string }> = {
 /** A board session, in order. Each step says who does it. */
 const FLOW: { kind: Kind; step: string; title: string; text: string }[] = [
   { kind: "data", step: "Input", title: "Your numbers", text: "Monthly revenue, costs, cash, channel spend, team and pipeline, from onboarding and each monthly close." },
-  { kind: "math", step: "Metric layer", title: "Snapshot and forecast", text: "KPIs, driver tree, linear-trend forecast with residual intervals, and the monitoring rules that raise alerts." },
+  { kind: "math", step: "Metric layer", title: "Snapshot and forecast", text: "KPIs, driver tree, forecasts chosen by backtest (linear, damped trend or seasonal), and the monitoring rules that raise alerts." },
   { kind: "llm", step: "Convene", title: "Chair frames the question", text: "Classifies the decision, seats the right advisors and names any inputs that are missing." },
   { kind: "llm", step: "Proposals", title: "Advisors propose in parallel", text: "Finance, marketing, sales, people. Each proposes options using only the levers it owns." },
   { kind: "math", step: "Quantification", title: "Solver and simulation", text: `Options are compiled into a mixed-integer program and solved with HiGHS, then stress-tested with ${DRAWS.toLocaleString()} paired Monte Carlo draws.` },
@@ -66,21 +66,33 @@ const ALGORITHMS: { name: string; where: string; what: string; math?: string }[]
     what: "After the integer solve, the hires are fixed and the problem is re-solved as a linear program. Its duals price one more unit of cash floor or outbound capacity.",
   },
   {
+    name: "Chance-constrained cash floor",
+    where: "Board sessions: the optimal option",
+    what: "The solver plans on expected responses, so its plan can sit right on the cash floor. It also has to keep cash above the floor in a stress case where every change it makes comes in worse than expected (added response lower, response given up by a cut larger, new reps less productive), so risky moves pay for their own uncertainty. The stress level is the smallest one whose plan keeps cash above the floor in at least 90% of simulated futures.",
+    math: "cash_t − Σ_j risk_j(z)·|change_j| ≥ floor ∀t,   z = min{ z : P_sim(cash_t ≥ floor ∀t) ≥ 0.9 }",
+  },
+  {
     name: "Paired Monte Carlo",
     where: "Ranges, probability of beating today's plan",
-    what: `${DRAWS.toLocaleString()} draws over response-curve, ramp and capacity priors (seed ${SEED}). Every option sees the same draws, so comparisons are fair. Same inputs and seed always give the same result.`,
+    what: `${DRAWS.toLocaleString()} vectorised draws over response-curve, ramp and capacity priors (seed ${SEED}). Every option sees the same draws, so comparisons are fair. Same inputs and seed always give the same result.`,
     math: "P(option beats baseline) = share of draws where profit_option > profit_baseline",
   },
   {
     name: "Sensitivity and frontier",
     where: "What the answer depends on",
-    what: "A tornado swing on each disputed parameter, and a trade-off frontier between revenue growth and profit.",
+    what: "A tornado that moves each parameter across its own P10–P90 range, so a well-known parameter shows a short bar and an uncertain one a long bar, and a trade-off frontier between revenue growth and profit.",
   },
   {
     name: "Portfolio optimiser",
     where: "The standing plan",
     what: "A second HiGHS model picks which initiatives start in which quarter under a spend cap, a cash floor, a limit on concurrent starts, lead times, prerequisites and mutually exclusive choices.",
     math: "start_{i,q} ∈ {0,1}   Σ_q start_{i,q} ≤ 1   start_j ≤ Σ_{q'<q} start_{i,q'} (prerequisite)",
+  },
+  {
+    name: "Joint plan simulation",
+    where: "The plan's goal and its range",
+    what: "The chosen initiatives are simulated together on shared draws, including how they interact (new reps raise how much outbound budget the team can absorb). The goal's low end is the P10 of the whole plan, not the sum of each initiative's P10.",
+    math: "goal_P10 = P10(Σ_i gain_i + interaction)   ≠   Σ_i P10(gain_i)",
   },
   {
     name: "Scenario Lab",
@@ -90,17 +102,28 @@ const ALGORITHMS: { name: string; where: string; what: string; math?: string }[]
   {
     name: "Forecasts and monitoring",
     where: "Dashboard alerts",
-    what: "Linear trend with residual-based intervals. Rules fire when a month lands outside its interval, revenue falls behind plan, one client grows too large, or utilisation drops.",
+    what: "A model ladder: linear trend, damped trend (Holt) and, with 24+ months of history, a seasonal model (Holt-Winters). The one with the lowest error predicting each recent month from the months before it is used. Rules fire when a month lands outside the range forecast from the prior months, revenue falls behind plan, one client grows too large, or utilisation drops.",
   },
   {
     name: "Groundedness checker",
     where: "Every sentence the advisors write",
-    what: "Extracts each number, resolves it against the fact registry (snapshot, solver output, simulation percentiles, assumptions) within rounding tolerance, and tags its source for the \"show source\" links.",
+    what: "Extracts each number, resolves it against the fact registry (snapshot, solver output, simulation percentiles, assumptions) within rounding tolerance, and tags its source for the \"show source\" links. A written + or − must match the fact's sign, and bare whole numbers must match exactly.",
   },
   {
     name: "Scoring and attribution",
     where: "Decision ledger",
-    what: "Before-and-after from your monthly closes, annualised, and split across decisions that overlap in time. The gap between predicted and realised recalibrates the priors.",
+    what: "Before-and-after from your monthly closes, annualised, and split across decisions that overlap in time.",
+  },
+  {
+    name: "Learning from results",
+    where: "Every number after a decision is scored",
+    what: "Scored decisions recalibrate the model. Realised ÷ predicted, pooled on the log scale and shrunk towards no change, adjusts channel response, rep productivity and utilisation capture. The share of results inside their P10–P90 range (target 80%) widens or narrows every range.",
+    math: "m = exp( Σ log(realised/predicted) / (n + 3) )     σ' = σ · z₀.₈ / z_observed",
+  },
+  {
+    name: "Board report (PDF)",
+    where: "Dashboard: Board report (PDF)",
+    what: "A printable report built with ReportLab from the same engine: summary, KPIs, revenue forecast, cash outlook, risks, recommendations, the plan, the decision ledger with the model's track record, and the methods used.",
   },
 ];
 
@@ -142,7 +165,7 @@ const SCREENS: { n: string; name: string; route: string; does: string; tech: Tec
     does: "Your KPIs, what moved them, the risks, and what to decide next.",
     tech: ["stats", "rules"],
     how: [
-      ["stats", "Each KPI has a linear-trend forecast with a residual-based interval, so you see whether a month landed inside its expected range."],
+      ["stats", "Each KPI has a forecast chosen by backtest (linear, damped trend or seasonal) with a residual-based interval, so you see whether a month landed inside its expected range."],
       ["rules", "Monitoring rules raise alerts: a month outside its interval, revenue behind plan, one client too large, utilisation too low. The driver tree splits the change into its parts arithmetically."],
     ],
   },
@@ -190,7 +213,7 @@ const SCREENS: { n: string; name: string; route: string; does: string; tech: Tec
     tech: ["opt", "sim", "rules"],
     how: [
       ["opt", "A portfolio optimiser (HiGHS, binary start decisions) picks which initiatives start in which quarter under a spend cap, a cash floor, lead times, prerequisites and exclusive choices."],
-      ["sim", "Each initiative's gain and range come from the same response model and Monte Carlo."],
+      ["sim", "Each initiative's gain comes from the same response model and Monte Carlo; the goal simulates the whole plan together, interactions included."],
       ["rules", "Rolling horizon: monthly re-forecast, re-plan at quarter boundaries, the current quarter locked, every change written to a changelog."],
     ],
   },
@@ -202,7 +225,7 @@ const SCREENS: { n: string; name: string; route: string; does: string; tech: Tec
     tech: ["stats", "rules"],
     how: [
       ["rules", "Lifecycle is derived, never typed in: approved, in progress, live, measurable, scored, reversed. Watch metrics fire only on closes saved after approval."],
-      ["stats", "Before-and-after from your monthly closes, annualised and split across decisions that overlap. The gap recalibrates the model's assumptions."],
+      ["stats", "Before-and-after from your monthly closes, annualised and split across decisions that overlap. Scored results shift the model's response levels and widen or narrow its ranges."],
     ],
   },
   {
@@ -415,7 +438,7 @@ export default async function ModelPage() {
             <p className="text-muted-foreground">Each advisor is the same runtime with a different role prompt, set of levers and output schema. They are fenced in on purpose.</p>
             <ul className="space-y-3 text-sm">
               {[
-                ["Provider", "Google Gemini (gemini-3.6-flash), called from the Django backend. Set by environment variables."],
+                ["Provider", "Set by LLM_PROVIDER: Google Gemini (gemini-3.6-flash), or Qwen3-4B-Instruct running on Mashura's own server through llama.cpp, so prompts never leave it. Both are called from the Django backend with the same schemas and checks."],
                 ["Structured output", "Every call must return JSON that matches the advisor's schema. Anything else is rejected."],
                 ["One call per phase", "Advisors in the same phase run in parallel. Thinking effort is low for proposals and debate, medium for challenge and arbitration."],
                 ["Failure handling", "A failed call is retried once with back-off. If it fails again the advisor is dropped, the session continues, and the omission is recorded on the package."],

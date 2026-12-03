@@ -15,8 +15,11 @@ from datetime import datetime, timedelta, timezone
 
 from ..lib.fmt import add_months, jround, now_iso
 from ..quant.milp import SOLVER_NAME, run_lp
-from ..quant.model import ModelParams, Plan, build_params, current_plan, point_draw, resolve_assumptions, simulate_point
-from ..quant.quantify import describe_levers, quantify
+import numpy as np
+
+from ..quant.calibration import Z80, stamp
+from ..quant.model import ModelParams, Plan, build_params, current_plan, point_draw, resolve_assumptions, simulate_plan, simulate_point
+from ..quant.quantify import DRAWS, SEED, describe_levers, make_draws, quantify, quantile_sorted, rng_for
 
 
 class PlanError(Exception):
@@ -32,9 +35,12 @@ def _round5k(v: float) -> int:
 def candidates(c: dict) -> list[dict]:
     com = c["commercial"]
     out = []
+    # A first salesperson, or a first ad, rests on benchmarks, not the company's own history: such
+    # initiatives are marked untested and can be Directional at most.
+    first_rep = com.get("sales_reps") == 0
     if com.get("sales_reps") is not None:
-        out.append({"key": "rep-1", "title": "Hire one sales rep", "summary": "Add selling capacity to work the leads the current team can't reach.", "owner": "cso", "role": "Sales lead", "kind": "hire", "levers": [{"lever_id": "headcount.sales", "delta": 1}], "lead_days": 45, "reversibility": "costly", "exclusive": "reps", "attribution": {"method": "before_after", "note": "Compared with the same period's pipeline closed per rep before the hire, adjusted for lead volume."}})
-        out.append({"key": "rep-2", "title": "Hire two sales reps", "summary": "Add two reps at once; ramp takes months, so the gain arrives late.", "owner": "cso", "role": "Sales lead", "kind": "hire", "levers": [{"lever_id": "headcount.sales", "delta": 2}], "lead_days": 45, "reversibility": "costly", "exclusive": "reps", "attribution": {"method": "before_after", "note": "Compared with closed deals per rep before the hires, adjusted for lead volume."}})
+        out.append({"key": "rep-1", "title": "Hire a first salesperson" if first_rep else "Hire one sales rep", "summary": "Someone whose job is winning bigger orders and repeat customers. Their return is a benchmark until they are in post." if first_rep else "Add selling capacity to work the leads the current team can't reach.", "untested": first_rep, "owner": "cso", "role": "Sales lead", "kind": "hire", "levers": [{"lever_id": "headcount.sales", "delta": 1}], "lead_days": 45, "reversibility": "costly", "exclusive": "reps", "attribution": {"method": "before_after", "note": "Compared with the same period's pipeline closed per rep before the hire, adjusted for lead volume."}})
+        out.append({"key": "rep-2", "title": "Hire two sales reps", "untested": first_rep, "summary": "Add two reps at once; ramp takes months, so the gain arrives late.", "owner": "cso", "role": "Sales lead", "kind": "hire", "levers": [{"lever_id": "headcount.sales", "delta": 2}], "lead_days": 45, "reversibility": "costly", "exclusive": "reps", "attribution": {"method": "before_after", "note": "Compared with closed deals per rep before the hires, adjusted for lead volume."}})
     if (com.get("spend_outbound") or 0) > 0:
         out.append({"key": "outbound-up", "title": "Raise the outbound programme by 25%", "summary": "Fund more outreach where the team can still absorb it.", "owner": "cmo", "role": "Marketing lead", "kind": "spend", "levers": [{"lever_id": "spend.channel.outbound", "delta": _round5k(com["spend_outbound"] * 0.25)}], "lead_days": 21, "reversibility": "free", "attribution": {"method": "before_after", "note": "Meetings booked per week against the eight weeks before the change."}})
     if (com.get("spend_google") or 0) > 0:
@@ -42,6 +48,10 @@ def candidates(c: dict) -> list[dict]:
     if (com.get("spend_meta") or 0) > 0:
         out.append({"key": "meta-cut", "title": "Cut Meta spend by 30%", "summary": "Move money out of the channel closest to saturation.", "owner": "cmo", "role": "Marketing lead", "kind": "spend", "levers": [{"lever_id": "spend.channel.meta", "delta": -_round5k(com["spend_meta"] * 0.3)}], "lead_days": 7, "reversibility": "free", "depends_on": "meta-test", "attribution": {"method": "geo_holdout", "note": "The geo-holdout from the earlier test gives the control: regions kept at old spend versus regions cut."}})
         out.append({"key": "meta-test", "title": "Run a Meta geo-holdout test", "summary": "Pause Meta in a few regions to measure what it really adds before moving real money.", "owner": "cmo", "role": "Marketing lead", "kind": "test", "levers": [], "lead_days": 14, "reversibility": "free", "attribution": {"method": "geo_holdout", "note": "Matched regions with and without Meta; the gap is the channel's true contribution."}})
+    if com.get("spend_meta") == 0:
+        trail = _trailing(c)[-3:]
+        rev_m = sum(m["revenue"] for m in trail) / max(1, len(trail))
+        out.append({"key": "meta-start", "title": "Start a small Facebook & Instagram ads test", "summary": "A modest monthly budget for three months to learn what ads really bring in, before spending more.", "owner": "cmo", "role": "Marketing lead", "kind": "spend", "untested": True, "levers": [{"lever_id": "spend.channel.meta", "delta": max(5000, _round5k(rev_m * 0.01))}], "lead_days": 7, "reversibility": "free", "attribution": {"method": "before_after", "note": "Orders and enquiries in the test months against the months before, adjusted for season."}})
     if com.get("utilization_pct") is not None and com["utilization_pct"] < 80:
         out.append({"key": "utilization", "title": "Raise billable utilization by 5 points", "summary": "Re-plan staffing and bench time so more paid hours are billed.", "owner": "coo", "role": "Operations lead", "kind": "soft", "levers": [], "lead_days": 30, "reversibility": "free", "attribution": {"method": "none", "note": "No clean control exists; the effect is judged against the trend and this assumption."}, "assumption": {"text": "Share of the freed capacity that actually gets billed", "value": 40, "unit": "%", "min": 10, "max": 80, "step": 5}})
     return out
@@ -83,7 +93,8 @@ def evaluate(company: dict, cands: list[dict]) -> dict:
     for x in cands:
         if x["kind"] == "soft":
             util = company["commercial"].get("utilization_pct") or 70
-            share = ((x.get("assumption") or {}).get("value", 40)) / 100
+            # capacity decisions scored so far recalibrate how much freed capacity really gets billed
+            share = ((x.get("assumption") or {}).get("value", 40)) / 100 * (company.get("calibration") or {}).get("capacity_mult", 1.0)
             p50 = rev12 * (5 / max(10, util)) * margin * share
             out[x["key"]] = {"benefit": {"p50": p50, "p10": p50 * 0.3, "p90": p50 * 1.7, "unit": "EGP", "prov": prov(x["key"], x["title"])}, "cost": 0, "p_pos": 0.7, "payback": 2, "levers": [{"lever_id": "utilization", "label": "Billable utilization", "delta": "+5 pts"}], "feasible": True}
         elif x["kind"] == "test":
@@ -92,7 +103,7 @@ def evaluate(company: dict, cands: list[dict]) -> dict:
             o = by_key.get(x["key"])
             if not o:
                 continue
-            out[x["key"]] = {"benefit": o["uplift"], "cost": o["incremental_cost"], "p_pos": o["p_positive"], "payback": _payback_months(o["_plan"], p), "levers": describe_levers(p, o["_plan"]), "feasible": o["feasible"]}
+            out[x["key"]] = {"benefit": o["uplift"], "cost": o["incremental_cost"], "p_pos": o["p_positive"], "payback": _payback_months(o["_plan"], p), "levers": describe_levers(p, o["_plan"]), "feasible": o["feasible"], "_plan": o["_plan"]}
     # The test's value is information: a share of what the cut it unlocks is worth.
     cut, test = out.get("meta-cut"), out.get("meta-test")
     if cut and test:
@@ -221,7 +232,7 @@ def _build(company: dict, cands: list[dict], ev: dict, picked: dict[str, int], b
         e = ev["out"][x["key"]]
         q = picked[x["key"]]
         s = _scale(q, x["lead_days"])
-        tier = "directional" if x["kind"] in ("soft", "test") else ("recommended" if e["p_pos"] >= 0.8 else "directional")
+        tier = "directional" if x["kind"] in ("soft", "test") or x.get("untested") else ("recommended" if e["p_pos"] >= 0.8 else "directional")
         ini = {
             "id": f"ini-{x['key']}",
             "key": x["key"],
@@ -251,15 +262,77 @@ def _build(company: dict, cands: list[dict], ev: dict, picked: dict[str, int], b
     return sorted(fixed + made, key=lambda a: (a["quarter"], -a["benefit"]["p50"]))
 
 
-def _goal_of(company: dict, all_inis: list[dict]) -> dict:
+def joint_outcome(company: dict, inis: list[dict], ev: dict) -> dict:
+    """
+    The plan as one portfolio, simulated jointly instead of adding standalone estimates:
+     - every hire/spend initiative is run on the same 10,000 draws, so their uncertainties are
+       correlated the way they really are (one bad response year hurts them all);
+     - the interaction term (all moves together minus the sum of each alone) captures overlaps,
+       e.g. new reps raising how much outbound budget the team can absorb;
+     - soft initiatives and tests add their own independent spread.
+    The P10 of the sum is reported, which is not the sum of P10s.
+    """
+    p = ev["p"]
+    live = [i for i in inis if i["status"] not in ("dropped", "reversed")]
+    g = rng_for(SEED + 1)
+    draws = make_draws(p, DRAWS, set(), rng=g)
+    base = simulate_plan(current_plan(p), p, draws).gp
+    total = np.zeros(DRAWS)
+    standalone_sum = np.zeros(DRAWS)
+    combined = current_plan(p)
+    scales = []
+    hard = 0
+    for i in live:
+        e = ev["out"].get(i["key"])
+        s = _scale(i["quarter"], i["lead_days"])
+        # Approved initiatives keep the economics they were approved on (their stored benefit); only
+        # still-planned ones are re-simulated from today's candidate with the same key.
+        if i["status"] == "planned" and e and e.get("_plan") is not None and i["kind"] in ("hire", "spend"):
+            alone = (simulate_plan(e["_plan"], p, draws).gp - base) * 1000
+            standalone_sum += alone
+            total += alone * s
+            scales.append(s)
+            hard += 1
+            for c in p.channels:
+                combined.spend[c.id] += e["_plan"].spend[c.id] - c.current
+            combined.hires += e["_plan"].hires
+        else:
+            b = i["benefit"]
+            sd = max(0.0, (b["p90"] - b["p10"]) / (2 * Z80))
+            total += b["p50"] + sd * g.standard_normal(DRAWS)
+    interaction = np.zeros(DRAWS)
+    if hard > 1:
+        for c in p.channels:
+            combined.spend[c.id] = min(c.ub, max(c.lb, combined.spend[c.id]))
+        combined.hires = min(p.rep.maxHires, combined.hires)
+        interaction = (simulate_plan(combined, p, draws).gp - base) * 1000 - standalone_sum
+        # Moves only interact while all of them are live: from the latest start, i.e. the smallest share of the year.
+        total += interaction * min(scales)
+    s_total = np.sort(total)
+    return {
+        "p10": quantile_sorted(s_total, 0.1),
+        "p50": quantile_sorted(s_total, 0.5),
+        "p90": quantile_sorted(s_total, 0.9),
+        "p_positive": float(np.mean(total > 0)),
+        "interaction_p50": float(np.median(interaction)),
+        "naive_p10": sum(i["benefit"]["p10"] for i in live),
+    }
+
+
+def _goal_of(company: dict, all_inis: list[dict], ev: dict) -> dict:
     inis = [i for i in all_inis if i["status"] not in ("dropped", "reversed")]
     baseline = sum(x["revenue"] - x["direct_cost"] - x["opex"] for x in _trailing(company))
     weak = any(i["tier"] != "recommended" for i in inis)
+    joint = joint_outcome(company, inis, ev) if inis else None
     return {
         "metric": "Operating profit, next 12 months",
         "baseline": baseline,
-        "target": baseline + sum(i["benefit"]["p50"] for i in inis),
-        "target_low": baseline + sum(i["benefit"]["p10"] for i in inis),
+        "target": baseline + (joint["p50"] if joint else 0),
+        "target_low": baseline + (joint["p10"] if joint else 0),
+        "target_high": baseline + (joint["p90"] if joint else 0),
+        "p_positive": joint["p_positive"] if joint else None,
+        "interaction": joint["interaction_p50"] if joint else 0,
+        "method": "Joint Monte Carlo of the whole plan on shared draws, including interactions between initiatives",
         "tier": "needs_input" if not inis else ("directional" if weak else "recommended"),
         "tier_reason": "No initiative cleared the bar, so there is nothing to commit to." if not inis else ("Some initiatives rest on assumptions you can edit or on a test, so the target is a range, not a promise." if weak else "Every initiative beat today's plan in at least 80% of simulations."),
         "owner": "Chair",
@@ -283,7 +356,7 @@ def generate_plan(company: dict) -> dict:
         "id": f"plan-{at[:10]}",
         "created_at": at,
         "updated_at": at,
-        "goal": _goal_of(company, inis),
+        "goal": _goal_of(company, inis, ev),
         "quarters": [{"q": q, "label": f"Q{q}", "start": _iso(_quarter_start(start, q)), "status": "proposed", "spend_cap": jround(sel["cap_q"] * 1000), "initiative_ids": [i["id"] for i in inis if i["quarter"] == q]} for q in (1, 2, 3, 4)],
         "initiatives": inis,
         "considered": sel["considered"],
@@ -343,7 +416,7 @@ def replan(company: dict, plan: dict) -> dict:
         log.append({"at": at, "kind": "replan", "text": f"Formal re-plan of Q{first_open} onward: no changes. The same initiatives still win on the latest numbers."})
     return {
         **plan,
-        "goal": _goal_of(company, inis),
+        "goal": _goal_of(company, inis, ev),
         "initiatives": inis,
         "quarters": [{**q, "initiative_ids": [i["id"] for i in inis if i["quarter"] == q["q"]]} for q in plan["quarters"]],
         "considered": sel["considered"],
@@ -360,7 +433,7 @@ TEMPLATES = {
 }
 
 
-def approve_quarter(plan: dict, q: int) -> dict:
+def approve_quarter(plan: dict, q: int, approver: str = "Owner", calibration: dict | None = None) -> dict:
     """Approving a quarter locks it, and generates the ledger entries and the monthly and weekly actions."""
     quarter = next((x for x in plan["quarters"] if x["q"] == q), None)
     if not quarter:
@@ -375,7 +448,7 @@ def approve_quarter(plan: dict, q: int) -> dict:
         for n, (level, text, day) in enumerate(TEMPLATES[i["kind"]]):
             actions.append({"id": f"act-{i['id']}-{n + 1}", "session_id": plan["id"], "decision_id": f"plan-{i['id']}", "initiative_id": i["id"], "level": level, "title": f"{quarter['label']} · {i['title']}", "text": text, "owner": i["owner_role"], "due": _iso(start + timedelta(days=day)), "status": "todo", "created_at": at, "updated_at": at})
         decision_class = "headcount" if i["kind"] == "hire" else ("capacity" if i["kind"] == "soft" else "budget_allocation")
-        ledger.append({"id": f"plan-{i['id']}", "title": i["title"], "decision_class": decision_class, "committed_at": at, "approver": "Owner / CEO", "predicted": i["benefit"], "realized": None, "status": "tracking", "months_elapsed": 0, "source": "plan", "initiative_id": i["id"], "attribution": i["attribution"]["method"]})
+        ledger.append({"id": f"plan-{i['id']}", "title": i["title"], "decision_class": decision_class, "committed_at": at, "approver": approver, "predicted": i["benefit"], **stamp(calibration, decision_class), "realized": None, "status": "tracking", "months_elapsed": 0, "source": "plan", "initiative_id": i["id"], "attribution": i["attribution"]["method"]})
         initiatives.append({**i, "status": "approved", "ledger_id": f"plan-{i['id']}"})
     change = {"at": at, "kind": "approved", "text": f"{quarter['label']} approved and locked: {sum(1 for i in initiatives if i['quarter'] == q)} initiatives, {len(actions)} monthly and weekly actions generated. It changes only by a recorded exception."}
     new_plan = {**plan, "initiatives": initiatives, "quarters": [{**x, "status": "locked"} if x["q"] == q else x for x in plan["quarters"]], "changelog": [change] + plan["changelog"]}
@@ -400,7 +473,7 @@ def rank_candidates(company: dict) -> list[dict]:
             reason = "Would breach the cash floor or outbound capacity."
         else:
             reason = ""
-        tier = "directional" if x["kind"] in ("soft", "test") else ("recommended" if e["p_pos"] >= 0.8 else "directional")
+        tier = "directional" if x["kind"] in ("soft", "test") or x.get("untested") else ("recommended" if e["p_pos"] >= 0.8 else "directional")
         out.append({"key": x["key"], "title": x["title"], "summary": x["summary"], "kind": x["kind"], "owner": x["owner"], "lead_days": x["lead_days"], "reversibility": x["reversibility"], "depends_on": x.get("depends_on"), "exclusive": x.get("exclusive"), "benefit": e["benefit"], "cost": e["cost"], "payback": e["payback"], "p_pos": e["p_pos"], "tier": tier, "eligible": eligible, "reason": reason})
     return out
 
@@ -436,7 +509,7 @@ def add_initiative(company: dict, plan: dict, key: str) -> dict:
     at = now_iso()
     return {
         **plan,
-        "goal": _goal_of(company, inis),
+        "goal": _goal_of(company, inis, ev),
         "initiatives": inis,
         "quarters": [{**q, "initiative_ids": [i["id"] for i in inis if i["quarter"] == q["q"]]} for q in plan["quarters"]],
         "considered": [c for c in plan["considered"] if c["key"] not in picked],

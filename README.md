@@ -42,12 +42,17 @@ The Decision Room shows the board at a round table. Each advisor visibly works t
 
 The spec's central rule holds: **agents never produce numbers.**
 
-- **Board agents** (`core/board/agents.py`, `core/board/llm.py`). Google Gemini through its REST API with structured outputs (JSON schemas generated from pydantic models, spec §7.3). A failed call is retried once, then the agent is dropped and the omission is recorded. Agents can only propose levers they own.
+- **Board agents** (`core/board/agents.py`, `core/board/llm.py`). `LLM_PROVIDER` picks Google Gemini (default) or `local`: any OpenAI-compatible server, by default llama.cpp with Qwen3-4B-Instruct on the same machine (see `deploy/README.md`). Both use structured outputs (JSON schemas generated from pydantic models, spec §7.3). A failed call is retried once, then the agent is dropped and the omission is recorded. Agents can only propose levers they own.
 - **Orchestrator** (`core/board/orchestrator.py`). The 8-phase state machine from spec §8, run in a background thread; the browser follows it over server-sent events. Proposals run in parallel and in isolation. Objections must be one of four machine-readable forms, and the tier is computed by code.
 - **Quant core** (`core/quant/`)
   - `milp.py`: the multi-period budget-allocation MILP (spec Appendix A.1): Hill response curves linearised into segments, adstock carryover, binary hiring steps with ramp, a cash floor in every month, outbound absorption capacity. Solved with **HiGHS** (`highspy`), with shadow prices from an LP re-solve.
   - `quantify.py`: 10,000-draw paired Monte Carlo in NumPy (seeded, reproducible), P10/P50/P90, chance of beating today's plan, tornado sensitivity, and the Protect Cash / Balanced / Push Growth frontier.
   - `scenario.py`: the same model for the Scenario Lab.
+  - Chance constraint (`solve_robust`): the optimum must keep cash above the floor in at least 90% of simulations. HiGHS also checks the floor in a stress case where every change comes in worse than expected; the stress level is tuned by bisection against the Monte Carlo.
+  - `calibration.py`: the learning loop. Scored decisions shift response levels (shrinkage of realised/predicted log-ratios) and rescale prior widths so P10–P90 ranges contain about 80% of outcomes.
+- **Plan goal** (`plan/engine.py`, `joint_outcome`): the plan's initiatives are simulated together on shared draws, interactions included; the goal's low end is the P10 of the whole plan.
+- **Forecasts** (`lib/forecast.py`): linear trend, damped Holt and (24+ months) Holt-Winters, chosen by rolling-origin backtest.
+- **Board report** (`report.py`, `GET /api/v1/report`): a PDF built with ReportLab from the same engine (summary, KPIs, forecast and cash charts, risks, recommendations, plan, ledger with track record, methods). Latin script only for now.
 - **Groundedness checker** (`core/board/groundedness.py`). Deterministic. Every numeral in agent prose must resolve to a KPI, a solver output, a simulation percentile or an assumption, or the sentence is removed.
 - **Storage** (`core/models.py`, `core/store.py`). Django ORM: SQLite locally, Postgres when `DATABASE_URL` is set.
 - **Auth** (`core/auth.py`, `core/views/auth.py`). Django users (scrypt hashes, 5 failed attempts lock for 15 minutes) and a signed `mashura_session` cookie (HttpOnly, SameSite=Lax) signed with `AUTH_SECRET`.
@@ -56,10 +61,15 @@ Without `GEMINI_API_KEY` the app runs **scripted agents** and says so in the UI.
 
 ## Deploying
 
-The frontend and backend deploy separately:
+**AWS, single EC2 server (recommended):** see [deploy/README.md](deploy/README.md). One CloudFormation template creates the server. Docker Compose then runs:
+- Caddy, which handles HTTPS automatically;
+- the Next.js app;
+- the Django API;
+- Postgres, with nightly backups to S3.
 
-1. **Backend (Django)**: any Python host (Render, Railway, PythonAnywhere, Fly, or a second Vercel project with root directory `backend`). Set `AUTH_SECRET`, `DATABASE_URL` (Postgres, e.g. Neon), `GEMINI_API_KEY`, `GEMINI_MODEL`, `DJANGO_ALLOWED_HOSTS`, then run `python manage.py migrate`. Serve `mashura.wsgi:application` with gunicorn. Board sessions run in a background thread, so a long-running server is best.
-2. **Frontend (Vercel)**: set `BACKEND_URL` to the backend's public URL and redeploy.
+There is no load balancer, and it costs about USD 20 a month.
+
+**Running the containers locally:** copy `deploy/env.production.example` to `deploy/.env.production` and run `deploy/deploy.sh` on any machine with Docker.
 
 ## Still to do before real customers
 

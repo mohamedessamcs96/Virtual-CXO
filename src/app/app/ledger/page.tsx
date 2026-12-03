@@ -25,24 +25,6 @@ const STATUS: Record<LedgerEntry["status"], { label: string; tone: "neutral" | "
   outside_low: { label: "Below range", tone: "danger" },
 };
 
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov"];
-
-function cumulative(entries: LedgerEntry[], sub: number) {
-  return MONTHS.map((m, i) => {
-    let value = 0;
-    let predicted = 0;
-    for (const e of entries) {
-      const start = new Date(e.committed_at).getUTCMonth();
-      if (new Date(e.committed_at).getUTCFullYear() !== 2026 || i < start) continue;
-      const span = Math.max(1, e.months_elapsed);
-      const frac = Math.min(1, (i - start + 1) / span);
-      predicted += e.predicted.p50 * frac;
-      if (e.realized != null) value += e.realized * frac;
-    }
-    return { period: `${m} 26`, value, predicted, cost: sub * (i + 1) };
-  });
-}
-
 export default function LedgerPage() {
   return (
     <React.Suspense fallback={<Skeleton className="h-64 rounded-xl" />}>
@@ -60,8 +42,9 @@ function Ledger() {
   const inFlight = entries.filter((e) => e.realized == null);
   const inside = scored.filter((e) => e.status === "inside").length;
   const realized = scored.reduce((a, e) => a + (e.realized ?? 0), 0);
-  const cost = (data?.subscription_monthly ?? 0) * 11;
-  const series = React.useMemo(() => (data ? cumulative(data.entries, data.subscription_monthly) : []), [data]);
+  // Paid so far: the company's own plan price × the months since it started (computed by the backend).
+  const cost = data?.subscription_paid ?? 0;
+  const series = data?.value_series ?? [];
   const tab = search.get("tab") === "scored" ? "scored" : "in-flight";
 
   return (
@@ -80,7 +63,7 @@ function Ledger() {
 
       <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4" aria-label="Ledger summary">
         <Summary label="Decisions in flight" loading={isLoading} value={String(inFlight.filter((e) => e.lifecycle !== "reversed").length)} sub={`${inFlight.filter((e) => e.lifecycle === "measurable").length} ready to score`} />
-        <Summary label="Realized value, 2026" loading={isLoading} value={scored.length ? fmtMoney(realized) : "—"} sub={scored.length ? `from ${scored.length} scored decisions` : "Not yet scored"} />
+        <Summary label="Realized value to date" loading={isLoading} value={scored.length ? fmtMoney(realized) : "—"} sub={scored.length ? `from ${scored.length} scored decisions` : "Not yet scored"} />
         <Summary label="Value ÷ cost" loading={isLoading} value={cost && scored.length ? `${(realized / cost).toFixed(1)}×` : "—"} sub={scored.length ? `realized only, against ${fmtMoney(cost)} of subscription` : "Not yet scored"} tone="success" />
         <Summary label="Outcomes inside predicted range" loading={isLoading} value={scored.length ? `${inside} of ${scored.length}` : "—"} sub={scored.length ? "Target 70% from month 9" : "Not yet scored"} />
       </section>

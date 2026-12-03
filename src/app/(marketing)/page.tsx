@@ -260,9 +260,9 @@ function Security() {
           <Label n="04">Your data</Label>
           <div className="grid gap-8 sm:grid-cols-3">
             {[
-              ["Never used for training", "Not by us, not by any model provider. It stays in its processing region, in the product and in the contract."],
-              ["Kept separate", "Each company is isolated at the database level, encrypted at rest and in transit, with its own keys for uploaded files."],
-              ["Never acted on", "The board recommends and tracks. Only an owner or executive can commit a decision."],
+              ["Never used for training", "Mashura never trains models on your data. Numbers are computed by our own engine; the language model only writes the advisors\u2019 text."],
+              ["Kept separate", "Every request is scoped to your company\u2019s own account. Data is encrypted in transit and stored in an encrypted database."],
+              ["Never acted on", "The board recommends and tracks. Nothing is committed without your explicit approval."],
             ].map(([t, d]) => (
               <div key={t}>
                 <p className="font-medium">{t}</p>

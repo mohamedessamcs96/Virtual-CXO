@@ -56,10 +56,25 @@ ROOT_URLCONF = "mashura.urls"
 WSGI_APPLICATION = "mashura.wsgi.application"
 APPEND_SLASH = False
 
-# SQLite locally; Postgres (or any DATABASE_URL) in production. Serverless hosts need a real database.
+# SQLite locally; Postgres in production, from DATABASE_URL or (AWS ECS + RDS) DB_HOST and friends,
+# where the password comes from Secrets Manager.
 _db_url = os.environ.get("DATABASE_URL") or os.environ.get("POSTGRES_URL") or os.environ.get("DATABASE_POSTGRES_URL")
 if _db_url:
-    DATABASES = {"default": dj_database_url.parse(_db_url, conn_max_age=60, ssl_require=not DEBUG)}
+    DATABASES = {"default": dj_database_url.parse(_db_url, conn_max_age=60, conn_health_checks=True, ssl_require=not DEBUG)}
+elif os.environ.get("DB_HOST"):
+    DATABASES = {
+        "default": {
+            "ENGINE": "django.db.backends.postgresql",
+            "HOST": os.environ["DB_HOST"],
+            "PORT": os.environ.get("DB_PORT", "5432"),
+            "NAME": os.environ.get("DB_NAME", "mashura"),
+            "USER": os.environ.get("DB_USER", "mashura"),
+            "PASSWORD": os.environ.get("DB_PASSWORD", ""),
+            "CONN_MAX_AGE": 60,
+            "CONN_HEALTH_CHECKS": True,
+            "OPTIONS": {"sslmode": os.environ.get("DB_SSLMODE", "require")},
+        }
+    }
 else:
     DATABASES = {
         "default": {
@@ -68,7 +83,8 @@ else:
             "OPTIONS": {"timeout": 20},
         }
     }
-DATABASE_MODE = "postgres" if _db_url else ("missing" if ON_VERCEL else "sqlite")
+_postgres = DATABASES["default"]["ENGINE"].endswith("postgresql")
+DATABASE_MODE = "postgres" if _postgres else ("missing" if ON_VERCEL else "sqlite")
 
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 USE_TZ = True
@@ -80,7 +96,10 @@ PASSWORD_HASHERS = [
 ]
 
 SESSION_COOKIE_NAME_APP = "mashura_session"
-SECURE_COOKIES = not DEBUG
+# Secure cookies need HTTPS. DJANGO_SECURE_COOKIES=0 only for a temporary plain-HTTP test deployment.
+SECURE_COOKIES = os.environ.get("DJANGO_SECURE_COOKIES", "0" if DEBUG else "1") == "1"
+# Behind a load balancer that terminates TLS (AWS ALB) the original scheme arrives in X-Forwarded-Proto.
+SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
 
 STAFF_EMAILS = [e.strip().lower() for e in os.environ.get("STAFF_EMAILS", "").split(",") if e.strip()]
 STAFF_DOMAINS = [d.strip().lower().lstrip("@") for d in os.environ.get("STAFF_DOMAINS", "").split(",") if d.strip()]

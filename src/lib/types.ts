@@ -269,6 +269,10 @@ export type DecisionPackage = {
   approved?: { option_id: string; at: string };
   computed_at: string;
   solver: { name: string; gap_pct: number; seed: number; draws: number; runtime_ms: number; variables?: number; constraints?: number };
+  /** Chance constraint on the optimum: cash above the floor in at least `target` of simulations. */
+  chance_constraint?: { target: number; stress_z: number; breach: number | null; breach_unprotected: number | null; met: boolean } | null;
+  /** What scored decisions have taught the model so far. */
+  calibration?: { n_scored: number; inside: number; sigma_scale: number; channel_mult: number; rep_mult: number; capacity_mult: number } | null;
   rationale?: GroundedText;
   groundedness?: { numerals: number; resolved: number; stripped: string[] };
   llm?: { mode: "live" | "scripted"; model?: string; calls: number; input_tokens: number; output_tokens: number; note?: string };

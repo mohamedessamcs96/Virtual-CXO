@@ -72,9 +72,9 @@ def briefing_digest(c: dict, snap: dict, assumptions: list[dict]) -> str:
     if b:
         parts = [
             b.get("pricing_model") and f"charges by {b['pricing_model'].lower()}",
-            b.get("collection_days") and f"clients pay in {b['collection_days']}",
+            b.get("collection_days") and ("customers pay on the spot" if b["collection_days"] == "Paid on the spot" else f"clients pay in {b['collection_days']}"),
             b.get("growth_stage") and f"stage: {b['growth_stage'].lower()}",
-            b.get("seasonality") and b["seasonality"].lower(),
+            b.get("seasonality") and f"seasonality: {b['seasonality']}",
             b.get("constraints") and f"pain points: {', '.join(b['constraints']).lower()}",
             b.get("ruled_out") and f"already ruled out: {b['ruled_out']}",
         ]

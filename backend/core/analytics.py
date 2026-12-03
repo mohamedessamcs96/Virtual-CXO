@@ -1,18 +1,19 @@
 """
 Metric layer and monitoring rules, computed from the company's own state.
-Forecasts are a linear trend with residual-based intervals (model ladder rung 1/2), labelled as
-such. Every value carries provenance back to the entered data.
+Forecasts come from a model ladder (linear trend, damped Holt, seasonal Holt-Winters) chosen by
+rolling-origin backtest, with residual-based intervals (lib/forecast.py). Every value carries provenance back to the entered data.
 """
 
 from __future__ import annotations
 
 import math
 
-from .lib.company import complete
+from .lib.company import complete, is_consumer
 from .lib.fmt import add_months, fixed, fmt_money, now_iso, period_label, period_of, utc_now
+from .lib.forecast import forecast
 from .lib.metrics import cash_cover_months, cover_target as cover_target_for, runway_months
 
-COLLECTION_DAYS = {"30 days": 30, "60 days": 60, "90 days": 90, "Over 90 days": 120}
+COLLECTION_DAYS = {"Paid on the spot": 0, "30 days": 30, "60 days": 60, "90 days": 90, "Over 90 days": 120}
 
 
 def snapshot_version(c: dict) -> str:
@@ -25,23 +26,8 @@ def snapshot_version(c: dict) -> str:
 
 
 def trend(values: list[float], h: int = 3) -> dict:
-    """Least-squares trend + residual sd; forecast h steps with a widening interval."""
-    n = len(values)
-    xs = list(range(n))
-    mx = sum(xs) / n
-    my = sum(values) / n
-    sxx = sum((x - mx) ** 2 for x in xs) or 1
-    slope = sum((x - mx) * (values[i] - my) for i, x in enumerate(xs)) / sxx
-    icpt = my - slope * mx
-    fitted = [icpt + slope * x for x in xs]
-    sd = math.sqrt(sum((v - fitted[i]) ** 2 for i, v in enumerate(values)) / max(1, n - 2))
-    ahead = []
-    for k in range(h):
-        x = n + k
-        p50 = icpt + slope * x
-        w = 1.28 * sd * math.sqrt(1 + 1 / n + ((x - mx) ** 2) / sxx)
-        ahead.append({"p50": p50, "p10": p50 - w, "p90": p50 + w})
-    return {"fitted": fitted, "ahead": ahead, "sd": sd, "slope": slope}
+    """Forecast from the model ladder (linear, damped Holt, Holt-Winters), chosen by backtest."""
+    return forecast(values, h)
 
 
 def _next_periods(last: str, h: int) -> list[str]:
@@ -208,12 +194,14 @@ def derive_snapshot(c: dict) -> dict:
         alerts.append(q)
     if margin_drop > 1.5:
         alerts.append({"id": "q-margin", "title": f"Gross margin down {fixed(margin_drop, 1)} pts in 3 months", "source": "system", "trigger": "Rule: margin down more than 1.5 points over 3 months", "decision_class": "pricing", "tier": "directional", "value_at_stake": stake((margin_drop / 100) * sum(rev[-12:]), "alert.margin", "Gross profit lost if the slide continues"), "opened_at": at})
-    # Rule: the latest actual falls outside the 90% interval implied by its own trend.
-    t = trend(rev)
-    lo = t["fitted"][last] - 1.645 * t["sd"]
-    hi = t["fitted"][last] + 1.645 * t["sd"]
-    if n >= 6 and (rev[last] < lo or rev[last] > hi):
-        alerts.append({"id": "q-interval", "title": f"{last_label} revenue landed outside its expected range", "source": "system", "trigger": "Rule: actual outside its 90% predicted interval", "decision_class": "budget_allocation", "tier": "directional", "value_at_stake": stake(abs(rev[last] - t["fitted"][last]) * 12, "alert.interval", "Revenue deviation annualised"), "opened_at": at})
+    # Rule: the latest actual falls outside the 90% interval forecast from the months before it
+    # (out of sample: the month being judged is not used to draw its own expected range).
+    if n >= 6:
+        prior = trend(rev[:-1], 1)["ahead"][0]
+        half90 = (prior["p90"] - prior["p50"]) * (1.645 / 1.2816)
+        lo, hi = prior["p50"] - half90, prior["p50"] + half90
+        if rev[last] < lo or rev[last] > hi:
+            alerts.append({"id": "q-interval", "title": f"{last_label} revenue landed outside its expected range", "source": "system", "trigger": "Rule: actual outside the 90% interval forecast from the prior months", "decision_class": "budget_allocation", "tier": "directional", "value_at_stake": stake(abs(rev[last] - prior["p50"]) * 12, "alert.interval", "Revenue deviation annualised"), "opened_at": at})
     if util is not None and util < 65:
         alerts.append({"id": "q-util", "title": f"Billable utilization at {_num(util)}%", "source": "system", "trigger": "Rule: utilization under 65%", "decision_class": "capacity", "tier": "directional", "value_at_stake": stake(costs3 * 0.04 * 12, "alert.utilization", "Idle delivery capacity"), "opened_at": at})
     if top is not None and top >= 25:
@@ -272,6 +260,7 @@ def derive_snapshot(c: dict) -> dict:
         return {"lever_id": lid, "label": label, "type": typ, "lb": lb, "ub": ub if ub is not None else max(step * 10, round_js((v * 2) / step) * step), "step": step, "current_value": v, "unit": unit, "owner_agent": owner, "lead_time_days": lead, "reversibility": revers}
 
     reps = com.get("sales_reps") or 0
+    days0 = COLLECTION_DAYS.get((c.get("business") or {}).get("collection_days") or "", 60)
     levers = [
         lever("spend.channel.meta", "Meta ads spend", com.get("spend_meta") or 0, f"{cur}/mo", "cmo", "continuous", 7, "free", 5000),
         lever("spend.channel.google", "Google ads spend", com.get("spend_google") or 0, f"{cur}/mo", "cmo", "continuous", 7, "free", 5000),
@@ -279,7 +268,7 @@ def derive_snapshot(c: dict) -> dict:
         lever("headcount.sales", "Sales reps", reps, "reps", "cso", "integer", 45, "costly", 1, ub=reps + 3, lb=max(0, reps - 2)),
         lever("price.list", "List price change", 0, "%", "cfo", "continuous", 30, "costly", 1, ub=15, lb=-10),
         # Levers from the business profile (Scenario Lab): simple, stated rules until their decision classes ship.
-        lever("collection.days", "Days clients take to pay", COLLECTION_DAYS.get((c.get("business") or {}).get("collection_days") or "", 60), "days", "cfo", "integer", 30, "costly", 5, ub=150, lb=15),
+        lever("collection.days", "Days clients take to pay", days0, "days", "cfo", "integer", 30, "costly", 5, ub=150, lb=min(15, days0)),
     ]
     if util is not None:
         levers.append(lever("utilization.billable", "Billable utilization", util, "%", "coo", "continuous", 30, "free", 1, ub=95, lb=40))
@@ -318,6 +307,9 @@ def derive_snapshot(c: dict) -> dict:
         gate("outliers", "Outlier review", "Months beyond 4 median absolute deviations", "confirmed by you, never auto-dropped", ", ".join(outliers) if outliers else "none", "warn" if outliers else "pass", f"Confirm the revenue in {', '.join(outliers)} is real or mark it one-off." if outliers else None),
     ]
 
+    # Zero spend is an answer (many small firms run no ads): the board can still weigh starting.
+    spend_answered = any(com.get(k) is not None for k in ("spend_meta", "spend_google", "spend_outbound"))
+
     def class_tier(ok, strong):
         return "needs_input" if not ok else ("recommended" if strong else "directional")
 
@@ -328,14 +320,14 @@ def derive_snapshot(c: dict) -> dict:
         remediation.append({"id": "r-history", "title": f"Add {12 - n} more months of financials", "why": "Twelve months lets forecasts use the full trend.", "confidence_gain": 0.12, "effort": "15 min"})
     if com.get("win_rate_pct") is None:
         remediation.append({"id": "r-win", "title": "Add your win rate", "why": "Sales hiring decisions use it to size what a new rep can close.", "confidence_gain": 0.1, "effort": "5 min", "unlocks": "Headcount → Recommended"})
-    if util is None:
+    if util is None and not is_consumer(c):
         remediation.append({"id": "r-util", "title": "Add billable utilization", "why": "Unlocks capacity and contractor decisions.", "confidence_gain": 0.08, "effort": "5 min"})
     remediation.append({"id": "r-upload", "title": "Upload ledger exports for exact reconciliation", "why": "Manual totals work; ledger detail lets the board reconcile to the account level.", "confidence_gain": 0.06, "effort": "1 hour"})
 
     data_health = {
         "overall": "directional" if any(g["status"] == "fail" for g in gates) else "recommended",
         "classes": [
-            {"decision_class": "budget_allocation", "label": "Budget allocation", "tier": class_tier(total_spend > 0, n >= 12 and com.get("leads_per_month") is not None)},
+            {"decision_class": "budget_allocation", "label": "Budget allocation", "tier": class_tier(total_spend > 0 or spend_answered, n >= 12 and com.get("leads_per_month") is not None)},
             {"decision_class": "headcount", "label": "Headcount & workforce", "tier": class_tier(com.get("sales_reps") is not None, com.get("rep_cost") is not None and com.get("win_rate_pct") is not None)},
             {"decision_class": "cash", "label": "Cash & working capital", "tier": class_tier(True, False)},
             {"decision_class": "pricing", "label": "Pricing", "tier": "directional"},

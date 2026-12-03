@@ -14,12 +14,13 @@ import numpy as np
 from ..analytics import derive_snapshot, snapshot_version
 from ..lib.fmt import jround
 from .milp import Extra, solve_program
-from .model import Draws, Plan, build_params, cover_today, current_plan, point_draw, resolve_assumptions, simulate_plan, simulate_point
-from .quantify import mulberry32, normal_from
+from .calibration import Z80
+from .model import Plan, build_params, cover_today, current_plan, point_draw, prior_sigma, resolve_assumptions, simulate_plan, simulate_point
+from .quantify import SEED, make_draws, quantile_sorted, rng_for
 
 N = 2000
 MONTHS = ["Dec", "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov"]
-COLLECTION_DAYS = {"30 days": 30, "60 days": 60, "90 days": 90, "Over 90 days": 120}
+COLLECTION_DAYS = {"Paid on the spot": 0, "30 days": 30, "60 days": 60, "90 days": 90, "Over 90 days": 120}
 
 
 def _fmt_k(egp: float) -> str:
@@ -59,21 +60,10 @@ def simulate_scenario(levers: dict, company: dict) -> dict:
     collection_cash = -((levers.get("collection.days", days0) - days0) / 30) * m_rev
     extra = price_gp + rep_cut_gp + util_gp + opex_gp + hire_gp + disc_gp + loss_gp
 
-    normal = normal_from(mulberry32(20261128))
+    g = rng_for(SEED)
+    draws = make_draws(p, N, set(), rng=g)
+    extra_draw = extra * (1 + 0.35 * g.standard_normal(N))
     base = current_plan(p)
-    Mv = {c.id: np.empty(N) for c in p.channels}
-    Kv = {c.id: np.empty(N) for c in p.channels}
-    rep, ramp, absorb, extra_draw = np.empty(N), np.empty(N), np.empty(N), np.empty(N)
-    for i in range(N):
-        for c in p.channels:
-            Mv[c.id][i] = c.M * math.exp(c.sigmaM * normal())
-        for c in p.channels:
-            Kv[c.id][i] = c.k * math.exp(0.15 * normal())
-        rep[i] = p.rep.gpPerMonth * math.exp(p.rep.sigma * normal())
-        ramp[i] = max(1, p.rep.rampMonths + jround(normal()))
-        absorb[i] = max(0, p.outboundAbsorb * math.exp(p.absorbSigma * normal()))
-        extra_draw[i] = extra * (1 + 0.35 * normal())
-    draws = Draws(Mv, Kv, rep, ramp, absorb)
     a = simulate_plan(plan, p, draws)
     b = simulate_plan(base, p, draws)
     uplifts = (a.gp - b.gp + extra_draw) * 1000
@@ -82,8 +72,7 @@ def simulate_scenario(levers: dict, company: dict) -> dict:
     runways = a.runway + (extra_draw + collection_cash) / max(1, p.committedOutflow)
 
     def q(arr, x):
-        s = np.sort(np.asarray(arr))
-        return float(s[int(math.floor((len(s) - 1) * x))])
+        return quantile_sorted(np.sort(np.asarray(arr, dtype=float)), x)
 
     # Same objective as the board: operating profit (after the cost of every lever).
     baseline_op = sum((m.get("revenue") or 0) - (m.get("direct_cost") or 0) - (m.get("opex") or 0) for m in company["months"][-12:])
@@ -102,15 +91,16 @@ def simulate_scenario(levers: dict, company: dict) -> dict:
         cash_path.append({"period": period, "p50": q(col, 0.5), "p10": lo, "p90": hi, "band": [lo, hi]})
     floor = p.floor * 1000
     breach = next((c["period"] for c in cash_path if c["p10"] < floor), None)
-    runway = {"p50": q(runways, 0.5), "p10": q(runways, 0.1), "p90": q(runways, 0.9), "unit": "months", "prov": {"kind": "simulation", "ref": "scenario.runway_m12", "label": "Cash runway at month 12", "snapshot": snap}}
+    runway = {"p50": q(runways, 0.5), "p10": q(runways, 0.1), "p90": q(runways, 0.9), "unit": "months", "prov": {"kind": "simulation", "ref": "scenario.runway_m12", "label": "Cash cover at month 12 (months of total cost)", "snapshot": snap}}
 
     # Level sensitivity: how much each parameter drives the plan's total contribution
     pd = point_draw(p)
     ref_gp = simulate_point(plan, p, pd)["gp"]
 
     def level(param, what):
-        lo = simulate_point(plan, p, pd.scaled(what, 0.75))["gp"] - ref_gp
-        hi = simulate_point(plan, p, pd.scaled(what, 1.25))["gp"] - ref_gp
+        z = Z80 * prior_sigma(p, what)  # the parameter's own prior P10–P90 range
+        lo = simulate_point(plan, p, pd.scaled(what, math.exp(-z)))["gp"] - ref_gp
+        hi = simulate_point(plan, p, pd.scaled(what, math.exp(z)))["gp"] - ref_gp
         return {"param": param, "low": min(lo, hi) * 1000, "high": max(lo, hi) * 1000, "swing": abs(hi - lo)}
 
     tornado = [

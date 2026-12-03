@@ -1,0 +1,14 @@
+node_modules
+.next
+.git
+.data
+backend
+deploy
+docs
+*.md
+.env.local
+.env.*.local
+.env.production
+tsconfig.tsbuildinfo
+Dockerfile
+.dockerignore

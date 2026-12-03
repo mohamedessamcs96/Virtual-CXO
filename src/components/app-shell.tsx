@@ -22,7 +22,8 @@ import {
   X,
 } from "lucide-react";
 import { cn, fmtDate } from "@/lib/utils";
-import { useDataHealth } from "@/lib/api";
+import { useCompany, useDataHealth } from "@/lib/api";
+import { isGuided } from "@/lib/company";
 import { useQuery } from "@tanstack/react-query";
 import { Button } from "./ui/button";
 import { Kbd } from "./ui/misc";
@@ -44,6 +45,8 @@ const NAV = [
   { href: "/app/data-health", label: "Data Health", icon: HeartPulse, hint: "Quality gates and what to fix" },
   { href: "/app/settings", label: "Settings", icon: Settings, hint: "Objective, constraints, roster" },
 ];
+/** Advanced tools left out of the menu in guided mode (still reachable, and shown while open). */
+const ADVANCED = ["/app/scenario-lab", "/app/data-health"];
 const STAFF_NAV = [{ href: "/app/demo-requests", label: "Demo requests", icon: CalendarDays, hint: "Meetings booked from the website (staff only)" }];
 
 function isActive(pathname: string, href: string) {
@@ -54,9 +57,11 @@ function NavList({ onNavigate, staff }: { onNavigate?: () => void; staff?: boole
   const pathname = usePathname();
   const health = useDataHealth();
   const failing = health.data?.gates.filter((g) => g.status === "fail").length ?? 0;
+  const guided = isGuided(useCompany().data);
+  const items = [...NAV, ...(staff ? STAFF_NAV : [])].filter((n) => !guided || !ADVANCED.includes(n.href) || isActive(pathname, n.href));
   return (
     <nav aria-label="Main" className="flex flex-col gap-0.5">
-      {[...NAV, ...(staff ? STAFF_NAV : [])].map((n) => {
+      {items.map((n) => {
         const active = isActive(pathname, n.href);
         const Icon = n.icon;
         return (
@@ -80,6 +85,11 @@ function NavList({ onNavigate, staff }: { onNavigate?: () => void; staff?: boole
           </Link>
         );
       })}
+      {guided ? (
+        <Link href="/app/settings?tab=region" onClick={onNavigate} className="mt-2 px-3 text-[11px] leading-snug text-muted-foreground hover:text-foreground">
+          Guided mode: advanced tools are hidden. Show them in Settings.
+        </Link>
+      ) : null}
     </nav>
   );
 }
