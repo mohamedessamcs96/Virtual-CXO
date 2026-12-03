@@ -7,6 +7,7 @@ it happens, so the stream endpoint can follow a session from any process.
 from __future__ import annotations
 
 import logging
+import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 
@@ -299,7 +300,22 @@ def run_session(sid: str) -> None:
         rec = store.session_get(sid)
         if not rec:
             return
-        _run(sid, rec)
+        # Keep the heartbeat fresh while a slow model call is in flight (a local CPU model can take
+        # minutes per call); otherwise a reconnecting stream would think this runner died.
+        stop = threading.Event()
+
+        def beat():
+            try:
+                while not stop.wait(30):
+                    store.session_touch(sid)
+            finally:
+                connection.close()
+
+        threading.Thread(target=beat, daemon=True).start()
+        try:
+            _run(sid, rec)
+        finally:
+            stop.set()
     finally:
         connection.close()
 

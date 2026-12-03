@@ -14,6 +14,15 @@ for key in DOMAIN AUTH_SECRET DB_PASSWORD; do
   fi
 done
 
+# LLM_PROVIDER=local runs the advisor model on this server (the "llm" service).
+if grep -Eq '^LLM_PROVIDER=local' .env.production; then
+  export COMPOSE_PROFILES=local-llm
+  echo "Advisors: local model (first start downloads it, about 2.5 GB)."
+else
+  docker compose --env-file .env.production --profile local-llm stop llm >/dev/null 2>&1 || true
+  echo "Advisors: Gemini."
+fi
+
 docker compose --env-file .env.production up -d --build --remove-orphans
 docker image prune -f >/dev/null
 docker compose --env-file .env.production ps

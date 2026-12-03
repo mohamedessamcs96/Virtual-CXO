@@ -8,8 +8,11 @@ Parameters:
   InstanceType:
     Type: String
     Default: t4g.small
-    AllowedValues: [t4g.small, t4g.medium, t4g.large]
-    Description: ARM (Graviton). t4g.small (2 GB RAM + swap) is enough to start; t4g.medium builds faster.
+    AllowedValues: [t4g.small, t4g.medium, t4g.large, m7g.large, c7g.xlarge, m7g.xlarge]
+    Description: >
+      ARM (Graviton). With Gemini advisors, t4g.small (2 GB RAM + swap) is enough. With the local
+      model (LLM_PROVIDER=local) you need 8 GB RAM, t4g.large at least; m7g.large (Graviton3) runs it
+      about twice as fast, c7g.xlarge / m7g.xlarge (4 vCPU) faster still.
   DiskSizeGiB:
     Type: Number
     Default: 30

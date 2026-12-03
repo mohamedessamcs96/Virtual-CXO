@@ -11,7 +11,7 @@
 		reverse_proxy api:8000 {
 			flush_interval -1
 			transport http {
-				read_timeout 5m
+				read_timeout 15m # a local CPU model can take minutes per answer
 			}
 		}
 	}

@@ -53,7 +53,8 @@ At your DNS provider, add an **A record** for the domain you will use (for examp
    - `DOMAIN`: the domain from step 2
    - `AUTH_SECRET`: the output of `openssl rand -base64 48`
    - `DB_PASSWORD`: the output of `openssl rand -hex 24`
-   - `GEMINI_API_KEY` and `GEMINI_MODEL`, if you want live advisors
+   - `LLM_PROVIDER`: `gemini` (default) or `local`. See [Choosing the advisor model](#choosing-the-advisor-model).
+   - `GEMINI_API_KEY` and `GEMINI_MODEL`, if you use Gemini
    - `ACME_EMAIL`: your email, for certificate expiry notices
 
    Save with Ctrl+O, Enter, then Ctrl+X.
@@ -94,6 +95,22 @@ docker compose --env-file .env.production stop api
 docker compose --env-file .env.production exec -T db pg_restore -U mashura -d mashura --clean --if-exists < /tmp/restore.dump
 docker compose --env-file .env.production start api
 ```
+
+## Choosing the advisor model
+
+The advisors only write words. Every number comes from the solver and the simulation, whichever model you pick. Set `LLM_PROVIDER` in `.env.production`, then run `./deploy.sh` again to switch.
+
+| | `gemini` (default) | `local` |
+| --- | --- | --- |
+| Model | Google Gemini (`GEMINI_MODEL`) | Qwen3-4B-Instruct (Q4, about 2.5 GB) on llama.cpp, in the `llm` container |
+| Where prompts go | Google | Nowhere: they stay on this server |
+| Limits | Your Gemini quota | None; no per-token cost |
+| Speed for one board session | About a minute | Several minutes to 15+ on 2 vCPUs |
+| Instance needed | t4g.small | 8 GB RAM: t4g.large, or m7g.large (Graviton3, about twice as fast). c7g.xlarge for 4 vCPUs |
+
+To move an existing server to a bigger instance: CloudFormation → the `mashura` stack → **Update** → **Use existing template** → change `InstanceType`. The instance restarts with its disk and IP kept.
+
+The first start with `local` downloads the model from Hugging Face (watch with `docker compose --env-file .env.production logs -f llm`). Sessions started before it finishes use pre-written advisor text. `LOCAL_LLM_HF` picks another GGUF model, for example `unsloth/Qwen3-1.7B-GGUF:Q4_K_M` for a faster, weaker model on a 4 GB instance.
 
 ## Notes
 

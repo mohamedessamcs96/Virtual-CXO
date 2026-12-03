@@ -21,7 +21,7 @@ from .. import store
 from ..analytics import derive_snapshot
 from ..auth import read_session
 from ..board.ask import ask_agent
-from ..board.llm import llm_enabled, model_name, scripted_reason
+from ..board.llm import llm_enabled, model_name, provider, scripted_reason
 from ..board.orchestrator import rerun_with_overrides, run_session
 from ..lib.company import empty_company, missing_required
 from ..lib.fmt import long_label, now_iso, now_ms, parse_ms
@@ -196,6 +196,7 @@ def _status():
         "backend": "django",
         "llm": "live" if live else "scripted",
         "model": model_name() if live else None,
+        "provider": provider(),
         "scripted_reason": scripted_reason(),
         "auth_secret": settings.HAS_AUTH_SECRET,
         "solver": SOLVER_NAME,

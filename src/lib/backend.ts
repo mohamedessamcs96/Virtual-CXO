@@ -33,6 +33,7 @@ export type BackendStatus = {
   backend: string;
   llm: "live" | "scripted";
   model: string | null;
+  provider?: "gemini" | "local";
   scripted_reason: string | null;
   solver: string;
   draws: number;

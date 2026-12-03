@@ -1,5 +1,10 @@
 """
-Provider for the board's advisors (Gemini).
+Provider for the board's advisors. LLM_PROVIDER picks it:
+
+  gemini (default)  Google Gemini over its REST API (GEMINI_API_KEY, GEMINI_MODEL).
+  local             A model on our own server behind an OpenAI-compatible endpoint, by default
+                    llama.cpp's llama-server running Qwen3-4B-Instruct (LOCAL_LLM_URL, LOCAL_LLM_MODEL).
+                    Nothing leaves the server.
 
 The LLM only writes words: proposals, debate, challenge, rationale. Every number comes from the
 optimisation and simulation layer (HiGHS MILP, Monte Carlo, groundedness checker), never from here.
@@ -22,6 +27,8 @@ log = logging.getLogger("mashura")
 
 GEMINI_DEFAULT = "gemini-3.6-flash"
 GEMINI_BASE = "https://generativelanguage.googleapis.com/v1beta/models"
+LOCAL_DEFAULT_URL = "http://llm:8080/v1"
+LOCAL_DEFAULT_MODEL = "qwen3-4b-instruct-2507"
 
 
 def backend_disabled() -> bool:
@@ -30,20 +37,31 @@ def backend_disabled() -> bool:
     return v not in ("", "0", "false")
 
 
+def provider() -> str:
+    """'gemini' or 'local', from LLM_PROVIDER."""
+    return "local" if os.environ.get("LLM_PROVIDER", "").strip().lower() == "local" else "gemini"
+
+
+def _local_url() -> str:
+    return (os.environ.get("LOCAL_LLM_URL") or LOCAL_DEFAULT_URL).rstrip("/")
+
+
 def llm_enabled() -> bool:
-    return not backend_disabled() and bool(os.environ.get("GEMINI_API_KEY"))
+    return not backend_disabled() and scripted_reason() is None
 
 
 def scripted_reason() -> str | None:
     """Why advisor text is scripted, for the UI. None when the AI is live."""
     if backend_disabled():
         return "NO_BACKEND is set"
-    if not os.environ.get("GEMINI_API_KEY"):
+    if provider() == "gemini" and not os.environ.get("GEMINI_API_KEY"):
         return "no GEMINI_API_KEY is set"
     return None
 
 
 def model_name() -> str:
+    if provider() == "local":
+        return os.environ.get("LOCAL_LLM_MODEL") or LOCAL_DEFAULT_MODEL
     return os.environ.get("GEMINI_MODEL") or GEMINI_DEFAULT
 
 
@@ -101,7 +119,78 @@ def _retry_delay_ms(body: dict) -> int:
 
 
 def call_structured(*, system: str, user: str, schema: type[BaseModel], effort: str = "low", max_tokens: int = 8000) -> dict:
-    """One Gemini call. Returns {"data": dict, "usage": {...}, "model": str} or raises AgentError."""
+    """One model call. Returns {"data": dict, "usage": {...}, "model": str} or raises AgentError."""
+    if provider() == "local":
+        return _call_local(system=system, user=user, schema=schema, max_tokens=max_tokens)
+    return _call_gemini(system=system, user=user, schema=schema, effort=effort, max_tokens=max_tokens)
+
+
+def _validated(text: str, schema: type[BaseModel]) -> dict:
+    try:
+        raw = json.loads(text)
+    except ValueError as e:
+        raise AgentError("Response was not valid JSON.", True) from e
+    try:
+        return schema.model_validate(raw).model_dump()
+    except ValidationError as e:
+        raise AgentError("Response did not match the output schema.", True) from e
+
+
+def _call_local(*, system: str, user: str, schema: type[BaseModel], max_tokens: int) -> dict:
+    """OpenAI-compatible chat completion (llama-server, vLLM, ...). The JSON schema is enforced by the
+    server's grammar sampler, so even a small model returns well-formed output."""
+    url = _local_url()
+    model = model_name()
+    key = os.environ.get("LOCAL_LLM_API_KEY", "")
+    timeout = float(os.environ.get("LOCAL_LLM_TIMEOUT", "600"))  # CPU inference is slow
+    try:
+        res = requests.post(
+            f"{url}/chat/completions",
+            headers={"Content-Type": "application/json", **({"Authorization": f"Bearer {key}"} if key else {})},
+            timeout=timeout,
+            data=json.dumps(
+                {
+                    "model": model,
+                    "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
+                    "max_tokens": min(max_tokens, int(os.environ.get("LOCAL_LLM_MAX_TOKENS", "3000"))),
+                    "temperature": 0.4,
+                    "response_format": {"type": "json_schema", "json_schema": {"name": schema.__name__, "strict": True, "schema": gemini_schema(schema)}},
+                }
+            ),
+        )
+    except requests.Timeout as e:
+        raise AgentError(f"The local model took longer than {int(timeout)}s.", False) from e
+    except requests.RequestException as e:
+        raise AgentError(f"The local model at {url} is not reachable (is the llm container running?).", True, 5_000) from e
+
+    try:
+        body = res.json()
+    except ValueError:
+        body = {}
+    if not res.ok:
+        err = body.get("error")
+        msg = (err.get("message") if isinstance(err, dict) else err) or res.reason
+        if res.status_code == 503:  # llama-server answers 503 while it is still loading the model
+            raise AgentError("The local model is still loading.", True, 10_000)
+        if res.status_code in (401, 403):
+            raise AgentError("The local model rejected the key. Check LOCAL_LLM_API_KEY.", False)
+        if res.status_code in (400, 404):
+            raise AgentError(f"Bad request to the local model: {msg}", False)
+        raise AgentError(f"Local model error {res.status_code}: {msg}", True)
+
+    choice = (body.get("choices") or [{}])[0]
+    if choice.get("finish_reason") == "length":
+        raise AgentError("Response truncated at max tokens.", True)
+    data = _validated((choice.get("message") or {}).get("content") or "", schema)
+    u = body.get("usage") or {}
+    return {
+        "data": data,
+        "usage": {"input_tokens": u.get("prompt_tokens", 0), "output_tokens": u.get("completion_tokens", 0), "cache_read_input_tokens": 0},
+        "model": model,
+    }
+
+
+def _call_gemini(*, system: str, user: str, schema: type[BaseModel], effort: str, max_tokens: int) -> dict:
     global _quota_blocked_until
     with _quota_lock:
         blocked = _quota_blocked_until
@@ -162,14 +251,7 @@ def call_structured(*, system: str, user: str, schema: type[BaseModel], effort: 
         raise AgentError(f"The model declined this request ({finish}).", False)
 
     text = "".join(p.get("text", "") for p in (cand.get("content") or {}).get("parts", []) if not p.get("thought") and p.get("text"))
-    try:
-        raw = json.loads(text)
-    except ValueError as e:
-        raise AgentError("Response was not valid JSON.", True) from e
-    try:
-        data = schema.model_validate(raw).model_dump()
-    except ValidationError as e:
-        raise AgentError("Response did not match the output schema.", True) from e
+    data = _validated(text, schema)
 
     u = body.get("usageMetadata") or {}
     return {

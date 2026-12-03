@@ -1,5 +1,6 @@
 # Mashura on a single server: Caddy (HTTPS) → Next.js web + Django api → Postgres.
-# Run from this folder:  docker compose --env-file .env.production up -d --build
+# With LLM_PROVIDER=local, deploy.sh also starts the "llm" service (llama.cpp + Qwen3-4B).
+# Run from this folder:  ../deploy/deploy.sh   (or docker compose --env-file .env.production up -d --build)
 name: mashura
 
 services:
@@ -65,7 +66,34 @@ services:
       timeout: 5s
       retries: 10
 
+  # Local advisor model (only with LLM_PROVIDER=local; deploy.sh turns the "local-llm" profile on).
+  # llama.cpp's server on CPU with an OpenAI-compatible API, reachable only inside Docker's network.
+  # The model is downloaded from Hugging Face on first start (~2.5 GB) and kept in a volume.
+  llm:
+    image: ghcr.io/ggml-org/llama.cpp:server
+    profiles: ["local-llm"]
+    restart: unless-stopped
+    environment:
+      LLAMA_CACHE: /models
+    command:
+      - -hf
+      - ${LOCAL_LLM_HF:-unsloth/Qwen3-4B-Instruct-2507-GGUF:Q4_K_M}
+      - --alias
+      - ${LOCAL_LLM_MODEL:-qwen3-4b-instruct-2507}
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8080"
+      - --ctx-size
+      - ${LOCAL_LLM_CTX:-16384}
+      - --parallel
+      - "2"
+      - --jinja
+    volumes:
+      - llm_models:/models
+
 volumes:
+  llm_models:
   pgdata:
   caddy_data:
   caddy_config:

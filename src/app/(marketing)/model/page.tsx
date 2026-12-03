@@ -438,7 +438,7 @@ export default async function ModelPage() {
             <p className="text-muted-foreground">Each advisor is the same runtime with a different role prompt, set of levers and output schema. They are fenced in on purpose.</p>
             <ul className="space-y-3 text-sm">
               {[
-                ["Provider", "Google Gemini (gemini-3.6-flash), called from the Django backend. Set by environment variables."],
+                ["Provider", "Set by LLM_PROVIDER: Google Gemini (gemini-3.6-flash), or Qwen3-4B-Instruct running on Mashura's own server through llama.cpp, so prompts never leave it. Both are called from the Django backend with the same schemas and checks."],
                 ["Structured output", "Every call must return JSON that matches the advisor's schema. Anything else is rejected."],
                 ["One call per phase", "Advisors in the same phase run in parallel. Thinking effort is low for proposals and debate, medium for challenge and arbitration."],
                 ["Failure handling", "A failed call is retried once with back-off. If it fails again the advisor is dropped, the session continues, and the omission is recorded on the package."],

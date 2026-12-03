@@ -31,6 +31,9 @@ const INITIAL = {
   fiscalStart: "January",
 };
 
+const PRIVACY_GEMINI = "Every number is computed by Mashura's own engine. When live advisors are on, the board's briefing (your aggregated figures and the question) is sent to Google's Gemini API to write the advisors' text. Employee names never enter a prompt. Every committed decision, rejection, assumption change and export is written to an audit log you can download.";
+const PRIVACY_LOCAL = "Every number is computed by Mashura's own engine. The advisors' text is written by a language model running on Mashura's own server, so the board's briefing never leaves it. Employee names never enter a prompt. Every committed decision, rejection, assumption change and export is written to an audit log you can download.";
+
 export default function SettingsPage() {
   const { lang, setLang } = useLang();
   const qc = useQueryClient();
@@ -39,6 +42,8 @@ export default function SettingsPage() {
   const [company, setCompany] = React.useState<CompanyState | null>(null);
   const [saving, setSaving] = React.useState(false);
   const [saveErr, setSaveErr] = React.useState<string | null>(null);
+  const status = useQuery({ queryKey: ["status"], queryFn: async () => (await (await fetch("/api/v1/status")).json()) as { llm: "live" | "scripted"; model: string | null; provider?: string; scripted_reason?: string | null } });
+  const localModel = status.data?.provider === "local";
   const me = useQuery({ queryKey: ["me"], queryFn: async () => (await (await fetch("/api/auth/me")).json()) as { email: string; name: string | null } });
 
   // Settings are the company's own saved state, not a demo form.
@@ -265,7 +270,7 @@ export default function SettingsPage() {
               <ShieldCheck className="mt-0.5 size-5 shrink-0 text-success" />
               <div className="space-y-1 text-sm">
                 <p className="font-medium">Mashura never trains models on your data.</p>
-                <p className="text-muted-foreground">Every number is computed by Mashura&apos;s own engine. When live advisors are on, the board&apos;s briefing (your aggregated figures and the question) is sent to Google&apos;s Gemini API to write the advisors&apos; text. Employee names never enter a prompt. Every committed decision, rejection, assumption change and export is written to an audit log you can download.</p>
+                <p className="text-muted-foreground">{localModel ? PRIVACY_LOCAL : PRIVACY_GEMINI}</p>
               </div>
             </CardContent>
           </Card>

@@ -68,6 +68,10 @@ def session_append_event(sid: str, events: list[dict]) -> None:
     BoardSession.objects.filter(id=sid).update(events=events, heartbeat=timezone.now())
 
 
+def session_touch(sid: str) -> None:
+    BoardSession.objects.filter(id=sid, status="running").update(heartbeat=timezone.now())
+
+
 def session_claim(sid: str) -> bool:
     """Exactly one runner per session, across processes and instances. A stale run (no heartbeat for 3 min) can be taken over."""
     with transaction.atomic():

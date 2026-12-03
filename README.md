@@ -42,7 +42,7 @@ The Decision Room shows the board at a round table. Each advisor visibly works t
 
 The spec's central rule holds: **agents never produce numbers.**
 
-- **Board agents** (`core/board/agents.py`, `core/board/llm.py`). Google Gemini through its REST API with structured outputs (JSON schemas generated from pydantic models, spec §7.3). A failed call is retried once, then the agent is dropped and the omission is recorded. Agents can only propose levers they own.
+- **Board agents** (`core/board/agents.py`, `core/board/llm.py`). `LLM_PROVIDER` picks Google Gemini (default) or `local`: any OpenAI-compatible server, by default llama.cpp with Qwen3-4B-Instruct on the same machine (see `deploy/README.md`). Both use structured outputs (JSON schemas generated from pydantic models, spec §7.3). A failed call is retried once, then the agent is dropped and the omission is recorded. Agents can only propose levers they own.
 - **Orchestrator** (`core/board/orchestrator.py`). The 8-phase state machine from spec §8, run in a background thread; the browser follows it over server-sent events. Proposals run in parallel and in isolation. Objections must be one of four machine-readable forms, and the tier is computed by code.
 - **Quant core** (`core/quant/`)
   - `milp.py`: the multi-period budget-allocation MILP (spec Appendix A.1): Hill response curves linearised into segments, adstock carryover, binary hiring steps with ramp, a cash floor in every month, outbound absorption capacity. Solved with **HiGHS** (`highspy`), with shadow prices from an LP re-solve.
