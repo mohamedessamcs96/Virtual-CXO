@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Nightly database backup to S3 (installed as a cron job by the EC2 setup). Usage: backup.sh <bucket>
 set -euo pipefail
+export PATH="$PATH:/snap/bin"  # the AWS CLI is a snap; cron has a minimal PATH
 BUCKET="${1:?usage: backup.sh <s3-bucket>}"
 cd "$(dirname "$0")"
 STAMP="$(date -u +%Y-%m-%dT%H%M%SZ)"

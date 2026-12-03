@@ -125,7 +125,7 @@ def value_vs_cost(entries: list[dict], company: dict) -> dict:
     """
     Cumulative realised value of approved decisions against what the subscription has cost, month
     by month, from the month the company started (confirmation or its first decision, whichever is
-    earlier) to now. Each decision's value is spread over the months it took to be scored.
+    earlier) to now. Each decision's 12-month value accrues a twelfth per month since it was approved.
     """
     price = PRICE_BY_BAND.get((company.get("profile") or {}).get("revenue_band") or "", 14_500)
     starts = [e["committed_at"][:7] for e in entries if e.get("committed_at")]
@@ -145,7 +145,8 @@ def value_vs_cost(entries: list[dict], company: dict) -> dict:
             if per < start:
                 continue
             k = periods.index(start) if start in periods else 0
-            frac = min(1.0, (i - k + 1) / max(1, e.get("months_elapsed") or 1))
+            # predicted and realized are 12-month (annualised) values: accrue a twelfth per live month
+            frac = min(12, i - k + 1) / 12
             predicted += e["predicted"]["p50"] * frac
             if e.get("realized") is not None:
                 value += e["realized"] * frac

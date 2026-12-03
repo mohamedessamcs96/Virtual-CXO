@@ -26,6 +26,7 @@ from ..board.orchestrator import rerun_with_overrides, run_session
 from ..lib.company import empty_company, missing_required
 from ..lib.fmt import long_label, now_iso, now_ms, parse_ms
 from ..plan.engine import PlanError, add_initiative, approve_quarter, drop_initiative, generate_plan, reforecast, replan
+from ..quant.calibration import stamp
 from ..quant.milp import SOLVER_NAME
 from ..quant.quantify import DRAWS, SEED
 from ..quant.scenario import scenario_presets, simulate_scenario
@@ -397,7 +398,7 @@ def _post_plan(tenant, company, parts, body, actor):
         if action == "approve":
             if quarter["status"] != "proposed":
                 return _json({"error": "already_locked"}, 409)
-            done = approve_quarter(cur, qs, approver=actor)
+            done = approve_quarter(cur, qs, approver=actor, calibration=(store.company_get(tenant) or {}).get("calibration"))
             store.actions_add_many(tenant, done["actions"])
             for e in done["ledger"]:
                 store.ledger_add(tenant, e)
@@ -678,7 +679,7 @@ def _post_decision(tenant, company, rid, sub, body, actor):
         except ValueError:
             return due
 
-    entry = {"id": f"d-{pkg['session_id']}-{opt['option_id']}", "title": opt["title"], "decision_class": pkg["decision_class"], "committed_at": at, "approver": actor, **({"planned_start": start.isoformat()} if start else {}), "predicted": opt["profit_impact"], "realized": None, "status": "tracking", "months_elapsed": 0, "source": "decision", "session_id": pkg["session_id"], "watch": pkg["watch"], "attribution": "before_after"}
+    entry = {"id": f"d-{pkg['session_id']}-{opt['option_id']}", "title": opt["title"], "decision_class": pkg["decision_class"], "committed_at": at, "approver": actor, **({"planned_start": start.isoformat()} if start else {}), "predicted": opt["profit_impact"], **stamp(pkg.get("calibration"), pkg["decision_class"]), "realized": None, "status": "tracking", "months_elapsed": 0, "source": "decision", "session_id": pkg["session_id"], "watch": pkg["watch"], "attribution": "before_after"}
     # The decision becomes tracked actions with owners and dates.
     items = [{"id": f"act-{pkg['session_id']}-{i + 1}", "session_id": pkg["session_id"], "decision_id": entry["id"], "title": opt["title"], "text": st["text"], "owner": st["owner"], "due": shifted(st["due"]), "status": "todo", "created_at": at, "updated_at": at} for i, st in enumerate(pkg["steps"])]
     store.actions_add_many(tenant, items)

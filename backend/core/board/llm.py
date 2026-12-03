@@ -181,7 +181,12 @@ def _call_local(*, system: str, user: str, schema: type[BaseModel], max_tokens: 
     choice = (body.get("choices") or [{}])[0]
     if choice.get("finish_reason") == "length":
         raise AgentError("Response truncated at max tokens.", True)
-    data = _validated((choice.get("message") or {}).get("content") or "", schema)
+    content = (choice.get("message") or {}).get("content")
+    if isinstance(content, list):  # some servers return content parts
+        content = "".join(part.get("text", "") for part in content if isinstance(part, dict))
+    if not isinstance(content, str):
+        raise AgentError("The local model returned no text.", True)
+    data = _validated(content, schema)
     u = body.get("usage") or {}
     return {
         "data": data,

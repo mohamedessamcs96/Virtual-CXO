@@ -17,7 +17,7 @@ from ..lib.fmt import add_months, jround, now_iso
 from ..quant.milp import SOLVER_NAME, run_lp
 import numpy as np
 
-from ..quant.calibration import Z80
+from ..quant.calibration import Z80, stamp
 from ..quant.model import ModelParams, Plan, build_params, current_plan, point_draw, resolve_assumptions, simulate_plan, simulate_point
 from ..quant.quantify import DRAWS, SEED, describe_levers, make_draws, quantify, quantile_sorted, rng_for
 
@@ -278,7 +278,9 @@ def joint_outcome(company: dict, inis: list[dict], ev: dict) -> dict:
     for i in live:
         e = ev["out"].get(i["key"])
         s = _scale(i["quarter"], i["lead_days"])
-        if e and e.get("_plan") is not None and i["kind"] in ("hire", "spend"):
+        # Approved initiatives keep the economics they were approved on (their stored benefit); only
+        # still-planned ones are re-simulated from today's candidate with the same key.
+        if i["status"] == "planned" and e and e.get("_plan") is not None and i["kind"] in ("hire", "spend"):
             alone = (simulate_plan(e["_plan"], p, draws).gp - base) * 1000
             standalone_sum += alone
             total += alone * s
@@ -297,7 +299,8 @@ def joint_outcome(company: dict, inis: list[dict], ev: dict) -> dict:
             combined.spend[c.id] = min(c.ub, max(c.lb, combined.spend[c.id]))
         combined.hires = min(p.rep.maxHires, combined.hires)
         interaction = (simulate_plan(combined, p, draws).gp - base) * 1000 - standalone_sum
-        total += interaction * (sum(scales) / len(scales))
+        # Moves only interact while all of them are live: from the latest start, i.e. the smallest share of the year.
+        total += interaction * min(scales)
     s_total = np.sort(total)
     return {
         "p10": quantile_sorted(s_total, 0.1),
@@ -423,7 +426,7 @@ TEMPLATES = {
 }
 
 
-def approve_quarter(plan: dict, q: int, approver: str = "Owner") -> dict:
+def approve_quarter(plan: dict, q: int, approver: str = "Owner", calibration: dict | None = None) -> dict:
     """Approving a quarter locks it, and generates the ledger entries and the monthly and weekly actions."""
     quarter = next((x for x in plan["quarters"] if x["q"] == q), None)
     if not quarter:
@@ -438,7 +441,7 @@ def approve_quarter(plan: dict, q: int, approver: str = "Owner") -> dict:
         for n, (level, text, day) in enumerate(TEMPLATES[i["kind"]]):
             actions.append({"id": f"act-{i['id']}-{n + 1}", "session_id": plan["id"], "decision_id": f"plan-{i['id']}", "initiative_id": i["id"], "level": level, "title": f"{quarter['label']} · {i['title']}", "text": text, "owner": i["owner_role"], "due": _iso(start + timedelta(days=day)), "status": "todo", "created_at": at, "updated_at": at})
         decision_class = "headcount" if i["kind"] == "hire" else ("capacity" if i["kind"] == "soft" else "budget_allocation")
-        ledger.append({"id": f"plan-{i['id']}", "title": i["title"], "decision_class": decision_class, "committed_at": at, "approver": approver, "predicted": i["benefit"], "realized": None, "status": "tracking", "months_elapsed": 0, "source": "plan", "initiative_id": i["id"], "attribution": i["attribution"]["method"]})
+        ledger.append({"id": f"plan-{i['id']}", "title": i["title"], "decision_class": decision_class, "committed_at": at, "approver": approver, "predicted": i["benefit"], **stamp(calibration, decision_class), "realized": None, "status": "tracking", "months_elapsed": 0, "source": "plan", "initiative_id": i["id"], "attribution": i["attribution"]["method"]})
         initiatives.append({**i, "status": "approved", "ledger_id": f"plan-{i['id']}"})
     change = {"at": at, "kind": "approved", "text": f"{quarter['label']} approved and locked: {sum(1 for i in initiatives if i['quarter'] == q)} initiatives, {len(actions)} monthly and weekly actions generated. It changes only by a recorded exception."}
     new_plan = {**plan, "initiatives": initiatives, "quarters": [{**x, "status": "locked"} if x["q"] == q else x for x in plan["quarters"]], "changelog": [change] + plan["changelog"]}

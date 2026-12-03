@@ -232,6 +232,12 @@ def quantify(*, session_id: str, assumptions: list[dict], options: list[dict], c
     # Rank feasible options by median uplift
     out_options.sort(key=lambda o: (-int(o["feasible"]), -o["uplift"]["p50"]))
 
+    # The chance check ran on the unrounded optimum; report it for the plan actually returned.
+    if chance:
+        shown = next((o for o in out_options if o["option_id"] == "opt-optimal"), None)
+        if shown is not None:
+            chance = {**chance, "breach": shown["floor_breach_prob"], "met": shown["floor_breach_prob"] <= MAX_BREACH}
+
     # Frontier (epsilon-constraint): Protect Cash / Balanced / Push Growth
     frontier = []
     if optimum is not None and optimum.feasible:

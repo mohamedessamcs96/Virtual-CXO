@@ -108,7 +108,9 @@ The advisors only write words. Every number comes from the solver and the simula
 | Speed for one board session | About a minute | Several minutes to 15+ on 2 vCPUs |
 | Instance needed | t4g.small | 8 GB RAM: t4g.large, or m7g.large (Graviton3, about twice as fast). c7g.xlarge for 4 vCPUs |
 
-To move an existing server to a bigger instance: CloudFormation → the `mashura` stack → **Update** → **Use existing template** → change `InstanceType`. The instance restarts with its disk and IP kept.
+To move an existing server to a bigger instance, use the EC2 console: select `mashura-server`, **Instance state → Stop**, then **Actions → Instance settings → Change instance type**, pick the new type, and **Start**. The disk, data and Elastic IP are kept.
+
+Do not resize through a CloudFormation stack update. The template looks up the latest Ubuntu image on every update, and a newer image replaces the server with an empty one.
 
 The first start with `local` downloads the model from Hugging Face (watch with `docker compose --env-file .env.production logs -f llm`). Sessions started before it finishes use pre-written advisor text. `LOCAL_LLM_HF` picks another GGUF model, for example `unsloth/Qwen3-1.7B-GGUF:Q4_K_M` for a faster, weaker model on a 4 GB instance.
 
@@ -122,4 +124,9 @@ The first start with `local` downloads the model from Hugging Face (watch with `
 - **Single server.** If the instance stops, the site is down until it restarts. Containers restart on their own after a reboot.
   - Data survives reboots and stopping the instance.
   - The disk is kept even if the instance is terminated (`DeleteOnTermination: false`), and the nightly S3 backups are a second copy.
-- **Moving the database to RDS later.** Set `DATABASE_URL=postgres://…` in `.env.production` and remove the `db` service. The API reads `DATABASE_URL` first.
+- **Moving the database to RDS later.** Changing the setting doesn't copy your data, so move it first:
+  1. Stop writes: `docker compose --env-file .env.production stop web api`.
+  2. Export: `docker compose --env-file .env.production exec -T db pg_dump -U mashura -Fc mashura > /tmp/mashura.dump`.
+  3. Import into RDS with `pg_restore`, and check that row counts match.
+  4. Set `DATABASE_URL=postgres://…` in `.env.production`. The API reads `DATABASE_URL` first.
+  5. Run `./deploy.sh` and check the app. Remove the `db` service and its volume only once everything is confirmed.

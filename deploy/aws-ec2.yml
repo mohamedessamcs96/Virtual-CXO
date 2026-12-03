@@ -21,7 +21,9 @@ Parameters:
   UbuntuAmi:
     Type: AWS::SSM::Parameter::Value<AWS::EC2::Image::Id>
     Default: /aws/service/canonical/ubuntu/server/24.04/stable/current/arm64/hvm/ebs-gp3/ami-id
-    Description: Latest Ubuntu 24.04 LTS for ARM, resolved automatically.
+    Description: >
+      Latest Ubuntu 24.04 LTS for ARM, resolved when the stack is created. Do not run stack updates
+      afterwards: a newer AMI would replace the server (resize it from the EC2 console instead).
   BackupRetentionDays:
     Type: Number
     Default: 30
@@ -191,6 +193,7 @@ Resources:
           mkdir -p /opt/mashura && chown ubuntu:ubuntu /opt/mashura
           echo "${BackupBucket}" > /opt/mashura/backup-bucket
           cat > /etc/cron.d/mashura-backup <<'CRON'
+          PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/snap/bin
           15 3 * * * ubuntu [ -x /opt/mashura/app/deploy/backup.sh ] && /opt/mashura/app/deploy/backup.sh "$(cat /opt/mashura/backup-bucket)" >> /opt/mashura/backup.log 2>&1
           CRON
           chmod 644 /etc/cron.d/mashura-backup
