@@ -32,6 +32,10 @@ _load_env_files()
 
 ON_VERCEL = bool(os.environ.get("VERCEL"))
 DEBUG = os.environ.get("DJANGO_DEBUG", "0" if ON_VERCEL else "1") == "1"
+# Where a board session runs. By default the request that creates it starts a background thread.
+# Hosts that freeze threads once a response is sent (Vercel, PythonAnywhere) set BOARD_RUN_IN_STREAM=1:
+# the live-stream request, which stays open while the session runs, starts it instead.
+BOARD_RUN_IN_STREAM = ON_VERCEL or os.environ.get("BOARD_RUN_IN_STREAM", "0") == "1"
 
 # AUTH_SECRET signs session cookies. In production there is no fallback: without it nobody can sign in.
 AUTH_SECRET = (os.environ.get("AUTH_SECRET") or os.environ.get("DJANGO_SECRET_KEY") or "").strip()
