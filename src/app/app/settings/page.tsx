@@ -244,7 +244,7 @@ export default function SettingsPage() {
             <CardContent className="flex flex-wrap items-start justify-between gap-4 pt-5">
               <div className="max-w-xl space-y-1">
                 <p className="text-sm font-medium">Guided mode</p>
-                <p className="text-sm text-muted-foreground">A shorter menu and a start-here checklist on the dashboard. The Scenario Lab and Data Health are hidden from the menu. On by default for businesses under 20 people or under EGP 10M revenue.</p>
+                <p className="text-sm text-muted-foreground">A shorter menu and a start-here checklist on the dashboard. Data Health is hidden from the menu. On by default for businesses under 20 people or under EGP 10M revenue.</p>
               </div>
               <Switch checked={s.guided} onCheckedChange={(v) => set("guided", v)} aria-label="Guided mode" />
             </CardContent>

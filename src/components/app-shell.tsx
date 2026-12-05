@@ -46,7 +46,7 @@ const NAV = [
   { href: "/app/settings", label: "Settings", icon: Settings, hint: "Objective, constraints, roster" },
 ];
 /** Advanced tools left out of the menu in guided mode (still reachable, and shown while open). */
-const ADVANCED = ["/app/scenario-lab", "/app/data-health"];
+const ADVANCED = ["/app/data-health"];
 const STAFF_NAV = [{ href: "/app/demo-requests", label: "Demo requests", icon: CalendarDays, hint: "Meetings booked from the website (staff only)" }];
 
 function isActive(pathname: string, href: string) {
@@ -87,7 +87,7 @@ function NavList({ onNavigate, staff }: { onNavigate?: () => void; staff?: boole
       })}
       {guided ? (
         <Link href="/app/settings?tab=region" onClick={onNavigate} className="mt-2 px-3 text-[11px] leading-snug text-muted-foreground hover:text-foreground">
-          Guided mode: advanced tools are hidden. Show them in Settings.
+          Guided mode: Data Health is hidden. Show it in Settings.
         </Link>
       ) : null}
     </nav>
