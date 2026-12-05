@@ -209,8 +209,8 @@ def _status():
 
 
 def _start_in_background(sid: str) -> None:
-    """On a long-running server the session starts now; on serverless the stream request runs it."""
-    if not settings.ON_VERCEL:
+    """On a long-running server the session starts now; otherwise the stream request runs it (BOARD_RUN_IN_STREAM)."""
+    if not settings.BOARD_RUN_IN_STREAM:
         threading.Thread(target=run_session, args=(sid,), daemon=True).start()
 
 
