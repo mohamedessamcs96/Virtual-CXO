@@ -374,7 +374,7 @@ def derive_snapshot(c: dict) -> dict:
     if leads is not None:
         metrics.append(metric("leads.month", "Enquiries per month" if is_consumer(c) else "Qualified leads per month", leads, "count", _num(leads), "cmo"))
     if leads:
-        metrics.append(metric("cost_per_lead", "Marketing cost per qualified lead", total_spend / leads, "money", fmt_money(total_spend / leads, currency=cur, precise=True), "cmo"))
+        metrics.append(metric("cost_per_lead", "Marketing cost per enquiry" if is_consumer(c) else "Marketing cost per qualified lead", total_spend / leads, "money", fmt_money(total_spend / leads, currency=cur, precise=True), "cmo"))
     if com.get("sales_reps") is not None:
         metrics.append(metric("headcount.sales", "Sales reps", com["sales_reps"], "count", _num(com["sales_reps"]), "cso"))
     if com.get("rep_cost") is not None:

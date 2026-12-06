@@ -15,7 +15,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Textarea } from "@/components/ui/input";
 import { EmptyState, PageHeader, Skeleton } from "@/components/ui/misc";
-import { missingInputs, outOfScope, Preflight } from "@/components/preflight";
+import { missingInputs, outOfScope, Preflight, questionKind } from "@/components/preflight";
 
 
 /** Disabled at onboarding: no data in their domain (§7.1, "disabled rather than left to speculate"). */
@@ -81,7 +81,7 @@ export default function DecisionRoomPage() {
   const unsupported = outOfScope(question);
   const preflight = checked === question.trim() && company && (asks.length > 0 || unsupported);
 
-  const submit = (e?: React.FormEvent, force = false) => {
+  const submit = (e?: React.FormEvent, force = false, inputs?: Record<string, number | string>) => {
     e?.preventDefault();
     const seated = participants.filter(allowed);
     if (question.trim().length < 8 || seated.length === 0) return;
@@ -90,7 +90,7 @@ export default function DecisionRoomPage() {
       return;
     }
     create.mutate(
-      { question: question.trim(), horizon_months: horizon, depth, participants: seated },
+      { question: question.trim(), horizon_months: horizon, depth, participants: seated, ...(inputs ? { inputs } : {}) },
       { onSuccess: (s) => router.push(`/app/decision-room/${s.id}`) },
     );
   };
@@ -217,7 +217,7 @@ export default function DecisionRoomPage() {
               </fieldset>
                 </div>
               </details>
-              {preflight ? <Preflight key={checked} asks={asks} company={company} unsupported={unsupported} busy={create.isPending} onContinue={() => submit(undefined, true)} /> : null}
+              {preflight ? <Preflight key={checked} asks={asks} company={company} unsupported={unsupported} kind={questionKind(question)} busy={create.isPending} onContinue={(inputs) => submit(undefined, true, inputs)} /> : null}
             </CardContent>
             <div className="flex flex-wrap items-center justify-between gap-3 border-t px-5 py-4">
               <span className="flex items-center gap-1.5 text-xs text-muted-foreground">

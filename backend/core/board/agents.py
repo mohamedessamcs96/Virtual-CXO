@@ -84,7 +84,7 @@ class ProposedConstraint(BaseModel):
 
 
 class FrameSchema(BaseModel):
-    decision_class: Literal["budget_allocation", "headcount", "pricing", "capacity", "cash", "portfolio", "roadmap", "risk", "strategic_choice", "out_of_scope"]
+    decision_class: Literal["budget_allocation", "headcount", "pricing", "new_location", "capacity", "cash", "portfolio", "roadmap", "risk", "strategic_choice", "out_of_scope"]
     framing: str = Field(description="Two sentences: what is being decided and what the objective is.")
     participants_rationale: str
     missing_inputs: list[str] = Field(description="Only if the decision cannot be quantified with the briefing: what the CEO must provide.")
@@ -142,11 +142,31 @@ class ArbitrationSchema(BaseModel):
 # Built from the company's own metrics, so every number they state passes the groundedness check.
 
 
-def _round5k(v: float) -> int:
-    return max(5000, jround(v / 5000) * 5000)
+def _round5k(v: float, total: float = 1e9) -> int:
+    """Round a scripted amount to a step that fits the company: 5,000 for the sample firm, 50 for a micro one."""
+    step = 5000 if total >= 200_000 else 1000 if total >= 40_000 else 250 if total >= 10_000 else 50
+    return max(step, jround(v / step) * step)
+
+
+BRANCH_RE = re.compile(r"(branch|second (?:location|site|shop|store|gym|clinic|café|cafe)|new (?:location|site|outlet)|open (?:a|another|a second|a new) |فرع|مكان جديد|موقع جديد)", re.I)
+PRICE_RE = re.compile(r"(price|pricing|charge more|raise .*fee|سعر|أسعار|اسعار|تسعير)", re.I)
 
 
 def scripted_frame(question: str) -> dict:
+    if BRANCH_RE.search(question):
+        return {
+            "decision_class": "new_location",
+            "framing": "The question is whether to open an additional location. The objective is net cash over three years without breaking the cash floor.",
+            "participants_rationale": "Finance owns the cash and set-up cost, operations owns running the place, marketing owns filling it.",
+            "missing_inputs": [],
+        }
+    if PRICE_RE.search(question):
+        return {
+            "decision_class": "pricing",
+            "framing": "The question is what to charge. The objective is profit from the product over the horizon, given how customers react to price and any capacity limit.",
+            "participants_rationale": "Finance owns margin, marketing and sales own how customers respond.",
+            "missing_inputs": [],
+        }
     if re.search(r"\b(new market|enter|expand|launch|acquire)\b", question, re.I):
         return {
             "decision_class": "strategic_choice",
@@ -168,11 +188,12 @@ def scripted_proposal(agent: str, metric) -> dict:
     if agent == "cmo":
         meta = (metric("spend.channel.meta") or {}).get("value", 0)
         google = (metric("spend.channel.google") or {}).get("value", 0)
+        tot = (metric("spend.marketing.total") or {}).get("value", 0) or meta + google
         options = []
         if meta > 0 and metric("spend.channel.outbound"):
-            options.append({"title": "Shift 30% of Meta budget to outbound", "rationale": "Move budget from the most saturated paid channel to one with room to grow.", "levers": [{"lever_id": "spend.channel.meta", "delta": -_round5k(meta * 0.3)}, {"lever_id": "spend.channel.outbound", "delta": _round5k(meta * 0.3)}]})
+            options.append({"title": "Shift 30% of Meta budget to outbound", "rationale": "Move budget from the most saturated paid channel to one with room to grow.", "levers": [{"lever_id": "spend.channel.meta", "delta": -_round5k(meta * 0.3, tot)}, {"lever_id": "spend.channel.outbound", "delta": _round5k(meta * 0.3, tot)}]})
         if meta + google > 0:
-            options.append({"title": "Increase ad spend by 40%", "rationale": "Raise Meta and Google together.", "levers": [{"lever_id": "spend.channel.meta", "delta": _round5k(meta * 0.4)}, {"lever_id": "spend.channel.google", "delta": _round5k(google * 0.4)}]})
+            options.append({"title": "Increase ad spend by 40%", "rationale": "Raise Meta and Google together.", "levers": [{"lever_id": "spend.channel.meta", "delta": _round5k(meta * 0.4, tot)}, {"lever_id": "spend.channel.google", "delta": _round5k(google * 0.4, tot) if google > 0 else 0}]})
         claims = []
         if d("spend.marketing.total"):
             claims.append({"text": f"Marketing spend {d('spend.marketing.total')} a month", "metric_ref": "spend.marketing.total"})
@@ -182,7 +203,7 @@ def scripted_proposal(agent: str, metric) -> dict:
         if d("cost_per_lead"):
             position += f" Each qualified lead costs {d('cost_per_lead')}."
         position += " Paid social usually saturates first, so I propose testing a shift toward outbound, and I'm tabling a bigger ad budget for comparison."
-        return {"stance": "propose" if options else "inform", "position": position, "options": options, "claims": claims, "constraint": {"kind": "min_meta_spend", "value": _round5k(meta * 0.15), "reason": "Minimum always-on presence"} if meta > 0 else None}
+        return {"stance": "propose" if options else "inform", "position": position, "options": options, "claims": claims, "constraint": {"kind": "min_meta_spend", "value": _round5k(meta * 0.15, tot), "reason": "Minimum always-on presence"} if meta > 0 else None}
     if agent == "cso":
         reps = metric("headcount.sales")
         if reps:
@@ -203,7 +224,7 @@ def scripted_proposal(agent: str, metric) -> dict:
             "position": f"Cash is {d('cash_balance.latest')} and covers {d('cash_cover_months')} of costs.{floor} so I'm capping net new monthly spend.",
             "options": [],
             "claims": [{"text": f"Cash balance {d('cash_balance.latest')}", "metric_ref": "cash_balance.latest"}, {"text": f"Cash covers {d('cash_cover_months')}", "metric_ref": "cash_cover_months"}],
-            "constraint": {"kind": "cap_total_spend_increase", "value": _round5k(max(50_000, total * 0.4)), "reason": "Keep net new monthly spend within what cash supports"},
+            "constraint": {"kind": "cap_total_spend_increase", "value": _round5k(max(min(50_000, total), total * 0.4), total), "reason": "Keep net new monthly spend within what cash supports"},
         }
     if agent == "chro":
         if d("rep_cost"):
@@ -226,7 +247,14 @@ def scripted_debate(agent: str, option_ids: list[str]) -> dict:
     return {"objection": None}
 
 
-def scripted_challenge() -> dict:
+def scripted_challenge(outbound: bool = True) -> dict:
+    if not outbound:
+        return {"findings": [
+            {"kind": "Weakest assumption", "text": "How each channel responds to more money is an industry estimate until a few months of spend and buyers per channel are recorded.", "material": True, "covered_by_reversal_trigger": True},
+            {"kind": "Case for runner-up", "text": "The runner-up risks less money while the response is still unknown.", "material": False, "covered_by_reversal_trigger": True},
+            {"kind": "Data could mislead", "text": "Monthly sales move for reasons other than ads, such as season and word of mouth.", "material": False, "covered_by_reversal_trigger": True},
+            {"kind": "Failure scenario", "text": "The extra budget reaches people who were never going to buy, so cost per buyer rises.", "material": True, "covered_by_reversal_trigger": True},
+        ]}
     return {
         "findings": [
             {"kind": "Weakest assumption", "text": "Outbound absorption capacity is agent judgment with low confidence. If it fails, the reallocated outbound spend buys nothing.", "material": True, "covered_by_reversal_trigger": True},
@@ -237,7 +265,18 @@ def scripted_challenge() -> dict:
     }
 
 
-def scripted_arbitration() -> dict:
+def scripted_arbitration(outbound: bool = True, hires: bool = True) -> dict:
+    if not outbound:
+        steps = [{"text": "Set the channel budgets to the chosen levels from the next billing cycle", "owner_role": "Marketing lead"},
+                 {"text": "Ask every new customer how they found you and record it", "owner_role": "Sales lead"},
+                 {"text": "Compare cost per buyer by channel at the monthly close", "owner_role": "Finance lead"}]
+        if hires:
+            steps.insert(1, {"text": "Open the approved sales role at the agreed salary", "owner_role": "People lead"})
+        return {
+            "rationale": "The leading plan has the best expected operating profit among the options that keep cash above the floor. The main uncertainty is how each channel responds to more money, which the monthly results will show.",
+            "failure_scenario": "The extra ad budget does not bring more buyers, so cost per buyer rises while sales stay flat.",
+            "steps": steps,
+        }
     return {
         "rationale": "The recommended plan wins on expected operating profit and keeps cash above the floor in every month. It moves money toward the channels with the most room to grow, and the downside case is covered by a reversal trigger.",
         "failure_scenario": "Outbound cannot turn the extra budget into meetings, so the reallocated spend is wasted while paid reach decays.",
@@ -246,5 +285,60 @@ def scripted_arbitration() -> dict:
             {"text": "Open the approved sales requisitions at the agreed band", "owner_role": "People lead"},
             {"text": "Set up a weekly outbound meetings review", "owner_role": "Sales lead"},
             {"text": "Run a geo-holdout on Meta to firm up its response curve", "owner_role": "Marketing lead"},
+        ],
+    }
+
+
+# ---- scripted text for the location and pricing classes ------------------------------------
+
+def scripted_view(agent: str, decision_class: str) -> dict:
+    """A position without levers: in these classes the analyst builds the options."""
+    loc = decision_class == "new_location"
+    text = {
+        "cfo": "The set-up is paid before the first customer arrives, so the cash floor is the binding test. I want the downside case, not only the median.",
+        "cmo": "A new place fills slowly. The ramp-up months matter as much as the final number of customers." if loc else "Customers notice price changes most on their first purchase; existing customers react less.",
+        "cso": "Some current customers will move to the new place rather than adding to it." if loc else "A price change should come with a clear reason customers can see.",
+        "coo": "Fixed costs start on day one; staff and rent don't wait for customers." if loc else "If we are near capacity, a higher price costs us little volume.",
+        "chro": "Hiring and training staff for a second place takes months." if loc else "Sales staff need a script for the new price.",
+        "risk": "A second location doubles the fixed costs we carry through a bad season." if loc else "A price cut is hard to reverse; a price rise can be tested first.",
+    }.get(agent, "No view from this seat.")
+    return {"stance": "inform", "position": text, "options": [], "claims": [], "constraint": None}
+
+
+def scripted_challenge_for(decision_class: str) -> dict:
+    if decision_class == "new_location":
+        return {"findings": [
+            {"kind": "Weakest assumption", "text": "The customers-per-month figure is the CEO's estimate, not a measurement. Everything else depends on it.", "material": True, "covered_by_reversal_trigger": True},
+            {"kind": "Case for runner-up", "text": "The runner-up commits less money before demand is known.", "material": False, "covered_by_reversal_trigger": True},
+            {"kind": "Data could mislead", "text": "The current branch's numbers may not transfer: a different area brings different customers and rent.", "material": False, "covered_by_reversal_trigger": True},
+            {"kind": "Failure scenario", "text": "Customers arrive slower than planned while rent and staff run from day one.", "material": True, "covered_by_reversal_trigger": True},
+        ]}
+    return {"findings": [
+        {"kind": "Weakest assumption", "text": "How strongly customers react to price is estimated, not measured, unless a past price change was entered.", "material": True, "covered_by_reversal_trigger": True},
+        {"kind": "Case for runner-up", "text": "A smaller step is easier to reverse if volume drops.", "material": False, "covered_by_reversal_trigger": True},
+        {"kind": "Data could mislead", "text": "Monthly volume moves for reasons other than price, such as season and competitors.", "material": False, "covered_by_reversal_trigger": True},
+        {"kind": "Failure scenario", "text": "Volume falls more than expected and the higher price no longer covers the lost sales.", "material": True, "covered_by_reversal_trigger": True},
+    ]}
+
+
+def scripted_arbitration_for(decision_class: str) -> dict:
+    if decision_class == "new_location":
+        return {
+            "rationale": "The leading option has the best expected net cash over three years among the options that keep cash above the floor. The main uncertainty is how many customers the new place attracts and how fast.",
+            "failure_scenario": "Customers arrive slower than planned while rent and staff costs run from the first month.",
+            "steps": [
+                {"text": "Confirm set-up quotes and the lease terms in writing", "owner_role": "Finance lead"},
+                {"text": "Collect pre-registrations or deposits in the new area before signing", "owner_role": "Marketing lead"},
+                {"text": "Plan staffing for the opening months", "owner_role": "Operations lead"},
+                {"text": "Review customers per month against break-even every month after opening", "owner_role": "Finance lead"},
+            ],
+        }
+    return {
+        "rationale": "The leading price has the best expected profit across the simulated customer responses. The answer rests on how strongly customers react to price, which a small test can measure.",
+        "failure_scenario": "Volume drops more than expected after the change.",
+        "steps": [
+            {"text": "Apply the new price to new customers first", "owner_role": "Sales lead"},
+            {"text": "Prepare a short explanation of what customers get for the price", "owner_role": "Marketing lead"},
+            {"text": "Track units sold each week against the expected level", "owner_role": "Finance lead"},
         ],
     }

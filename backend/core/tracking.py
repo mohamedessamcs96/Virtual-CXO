@@ -178,7 +178,7 @@ def due_close(company: dict, closes: list[dict]) -> str | None:
     return period
 
 
-NAMES = {"leads.month": "Qualified leads this month"}
+NAMES = {"leads.month": "Qualified leads this month", "location.customers": "Customers at the new location this month", "pricing.units": "Units sold this month"}
 DERIVABLE = {"cash_balance.latest", "revenue.month.latest", "gross_margin_pct.latest", "cost_per_lead"}
 
 

@@ -95,7 +95,7 @@ export const usePackage = (id: string | undefined, enabled = true) =>
 export function useCreateSession() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (body: { question: string; horizon_months: number; depth: "standard" | "deep"; participants: AgentId[] }) =>
+    mutationFn: (body: { question: string; horizon_months: number; depth: "standard" | "deep"; participants: AgentId[]; inputs?: Record<string, number | string> }) =>
       // Idempotent on question text within a window (§13.4): a double click can't start two sessions.
       post<BoardSession>("/board-sessions", { ...body, objective_override: null }, `${body.question}:${Math.floor(Date.now() / 600_000)}`),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["sessions"] }),

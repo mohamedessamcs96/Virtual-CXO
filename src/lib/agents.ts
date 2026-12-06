@@ -72,6 +72,7 @@ export const CLASS_LABEL: Record<DecisionClass, string> = {
   budget_allocation: "Budget allocation",
   headcount: "Headcount & workforce",
   pricing: "Pricing",
+  new_location: "New location",
   capacity: "Capacity & operations",
   cash: "Cash & working capital",
   portfolio: "Customer & product portfolio",
