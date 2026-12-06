@@ -342,9 +342,12 @@ def _run(sid: str, rec: dict) -> None:
     rec["session"]["status"] = "running"
     rec["events"] = []
     seq = [0]
+    step = ["starting the session"]  # what the board was doing, for an error message that says where it stopped
 
     def emit(etype: str, phase: str, payload: dict) -> None:
         seq[0] += 1
+        if etype == "phase.changed" and payload.get("status"):
+            step[0] = str(payload["status"])
         rec["events"].append({"type": etype, "session_id": sid, "phase": phase, "seq": seq[0], "payload": payload})
         store.session_append_event(sid, rec["events"])
 
@@ -402,7 +405,7 @@ def _run(sid: str, rec: dict) -> None:
             emit("phase.changed", "convene", {"status": "Checking the data quality gates"})
             emit("agent.thinking", "convene", {"agent": "quant", "status": "Checking the data quality gates", "focus": [g["label"] for g in failed]})
             pace(900)
-            emit("session.abstained", "convene", {"agent": "quant", "reason": "quality_gates_failed", "text": f"The data fails {'a quality gate' if len(failed) == 1 else 'quality gates'} ({', '.join(g['label'].lower() for g in failed)}), so the board won't give advice on numbers it can't trust.", "needs": [g.get("fix") or f"{g['label']}: {g['observed']}" for g in failed]})
+            emit("session.abstained", "convene", {"agent": "quant", "reason": "quality_gates_failed", "text": "The board stopped before reading your question, because " + "; and ".join(f"the {g['label'].lower()} check failed ({g['observed']}, needs {g['threshold']})" for g in failed) + ". Advice built on these numbers could be wrong, so it won't guess.", "needs": [g.get("fix") or f"{g['label']}: {g['observed']}" for g in failed]})
             rec["session"]["status"] = "abstained"
             store.session_save(rec)
             return
@@ -427,7 +430,7 @@ def _run(sid: str, rec: dict) -> None:
 
         if fr["decision_class"] not in ("budget_allocation", "headcount"):
             emit("phase.changed", "quantification", {"status": "The analyst is checking whether this can be quantified"})
-            emit("session.abstained", "quantification", {"agent": "quant", "reason": "insufficient_evidence", "text": f"This is classified as {fr['decision_class'].replace('_', ' ', 1)}. The quantitative core has no identified model or data for it, so the board won't guess.", "needs": fr["missing_inputs"] or ["Data describing the decision's demand, costs and constraints"]})
+            emit("session.abstained", "quantification", {"agent": "quant", "reason": "insufficient_evidence", "text": f"This question reads as a {fr['decision_class'].replace('_', ' ')} decision. The board can calculate ad budgets, sales hiring, prices and opening a new location, but it has no model for this kind of decision yet, so it won't guess. It lists below what it would need.", "needs": fr["missing_inputs"] or ["Data describing the decision's demand, costs and constraints"]})
             rec["session"]["status"] = "abstained"
             store.session_save(rec)
             return
@@ -580,9 +583,26 @@ def _run(sid: str, rec: dict) -> None:
         store.session_save(rec)
     except Exception as e:  # noqa: BLE001
         log.exception("[board] session %s failed", sid)
-        emit("error", "package", {"message": f"The session failed: {e}"})
+        emit("error", "package", {"message": failure_message(e, step[0], sid)})
         rec["session"]["status"] = "error"
         store.session_save(rec)
+
+
+def failure_message(e: Exception, step: str, sid: str) -> str:
+    """Explain a crashed session in plain words: where it stopped, the likely cause, and what to do."""
+    raw = f"{type(e).__name__}: {e}".lower()
+    where = step[0].lower() + step[1:] if step else "working"
+    if any(k in raw for k in ("429", "quota", "resource_exhausted", "rate limit", "rate_limit")):
+        cause = "The AI provider's usage limit was reached (the free Gemini tier allows only a few requests a minute). Wait a minute, then ask again."
+    elif any(k in raw for k in ("timeout", "timed out", "deadline")):
+        cause = "A step took too long and was cut off, usually because the server or the AI provider was slow. Ask again, or choose a lighter depth."
+    elif any(k in raw for k in ("connection", "unreachable", "name resolution", "ssl")):
+        cause = "The server couldn't reach the AI provider. Check the API key and the server's internet access, then ask again."
+    elif any(k in raw for k in ("database", "operationalerror", "locked")):
+        cause = "Saving to the database failed. Ask again in a moment."
+    else:
+        cause = "An unexpected error in the calculations stopped it. Ask again; if it fails the same way, report it with the session reference at the end of this message."
+    return f"The board stopped while {where}. {cause} Nothing was approved or changed. (Session {sid} · {type(e).__name__})"
 
 
 def rerun_with_overrides(sid: str, overrides: dict) -> dict | None:

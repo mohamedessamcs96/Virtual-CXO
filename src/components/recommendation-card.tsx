@@ -24,7 +24,7 @@ export function RecommendationCard({ r, compact = false }: { r: Recommendation; 
   const [reason, setReason] = React.useState<string | null>(null);
   const [other, setOther] = React.useState("");
   const [added, setAdded] = React.useState(false);
-  const err = [create.error, plan.error, dismiss.error].find(Boolean) as Error | undefined;
+  const err = [plan.error, dismiss.error].find(Boolean) as Error | undefined;
   const Icon = r.kind === "decision" ? Calculator : r.kind === "rule" ? Bell : ShieldQuestion;
 
   const convene = () =>

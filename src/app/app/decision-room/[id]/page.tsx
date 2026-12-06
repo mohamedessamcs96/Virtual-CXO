@@ -3,8 +3,8 @@
 import * as React from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { ArrowLeft, HeartPulse, ListChecks, MessagesSquare, RotateCcw, ShieldCheck, Swords } from "lucide-react";
-import { usePackage, useSession } from "@/lib/api";
+import { ArrowLeft, CalendarCheck, HeartPulse, ListChecks, MessagesSquare, RotateCcw, ShieldCheck, Swords } from "lucide-react";
+import { usePackage, useSession, ApiError, errorText } from "@/lib/api";
 import { useBoardSession } from "@/lib/use-board-session";
 import { AgentColumn, LiveOptions, PhaseStepper, StatusLine, Transcript } from "@/components/board-session";
 import { DecisionPackageView, PackageAudit, PackageWork } from "@/components/decision-package";
@@ -27,11 +27,12 @@ export default function SessionPage() {
   const tab = tabChoice ?? (ready ? "package" : "board");
 
   if (session.isError) {
+    const notFound = session.error instanceof ApiError && session.error.status === 404;
     return (
       <div className="mx-auto max-w-lg space-y-4 py-16">
         <EmptyState
-          title="We couldn't find this session"
-          description="It may belong to another account, or it was removed. Your recent sessions are in the Decision Room."
+          title={notFound ? "We couldn't find this session" : "This session couldn't be loaded"}
+          description={notFound ? "It may belong to another account, or it was removed. Your recent sessions are in the Decision Room." : errorText(session.error)}
           action={
             <Button asChild>
               <Link href="/app/decision-room">
@@ -154,6 +155,8 @@ function ProgressSteps({ state }: { state: ReturnType<typeof useBoardSession>["s
 }
 
 function Abstention({ text, needs }: { text: string; needs: string[] }) {
+  // Stale numbers are fixed in the dashboard's monthly close, not on Data Health (which guided mode hides).
+  const stale = needs.some((n) => n.includes("monthly close"));
   return (
     <Card className="border-danger/30">
       <CardContent className="space-y-4 pt-5">
@@ -175,7 +178,14 @@ function Abstention({ text, needs }: { text: string; needs: string[] }) {
           </ol>
         </div>
         <div className="flex flex-wrap gap-2">
-          <Button asChild>
+          {stale ? (
+            <Button asChild>
+              <Link href="/app#monthly-close">
+                <CalendarCheck /> Enter the latest monthly close
+              </Link>
+            </Button>
+          ) : null}
+          <Button variant={stale ? "secondary" : "primary"} asChild>
             <Link href="/app/data-health">
               <HeartPulse /> Go to Data Health
             </Link>

@@ -17,7 +17,7 @@ from pathlib import Path
 from django.core.management.base import BaseCommand
 
 from core.analytics import derive_snapshot
-from core.board.agents import scripted_challenge, scripted_challenge_for, scripted_frame
+from core.board.agents import OWNERSHIP, PROTOCOL, ROLE, scripted_challenge, scripted_challenge_for, scripted_frame
 from core.board.briefing import metric_facts
 from core.board.groundedness import check_groundedness, grounded_to_string
 from core.board.llm import model_name, provider
@@ -153,6 +153,23 @@ class Command(BaseCommand):
         text = f"Revenue is EGP {REVENUE:,} a month. Doubling the ads would add EGP 9,000 a month."
         g = check_groundedness(text, facts)
         out["grounded"] = {"input": text, "output": grounded_to_string(g), "stripped": g["stripped"]}
+
+        # ---- The board: each member's own prompt (role + levers), the rules they all share, and the task text per phase.
+        lever_names = {"spend.channel.meta": "Meta ads", "spend.channel.google": "Google ads", "spend.channel.outbound": "outbound programme", "headcount.sales": "sales hires"}
+        out["board"] = {
+            "members": [
+                {"id": a, "role": ROLE[a], "levers": [lever_names[x] for x in OWNERSHIP[a]] if a in OWNERSHIP else None}
+                for a in ("chair", "cfo", "cmo", "cso", "chro", "coo", "risk", "challenger")
+            ],
+            "protocol": PROTOCOL.strip(),
+            "tasks": [
+                {"phase": "Frame", "agent": "chair", "text": 'CEO question: """…"""  Horizon: 12 months.  Briefing: …  Classify the decision and frame it. Quantifiable classes: budget_allocation and headcount (channel spend and sales hiring), pricing (changing a price) and new_location (opening a branch, site or additional location). Anything else needs missing_inputs.'},
+                {"phase": "Propose", "agent": "each executive", "text": 'CEO question: """…"""  Briefing: …  Give your independent position.'},
+                {"phase": "Debate", "agent": "each executive", "text": 'CEO question: """…"""  Briefing: …  Quantified options from the Quant Analyst: [table]  Raise at most one objection in a machine-readable form, or none.'},
+                {"phase": "Challenge", "agent": "challenger", "text": 'CEO question: """…"""  Briefing: …  Quantified options (ranked): [table]  Attack the leading option. One finding of each kind.'},
+                {"phase": "Explain", "agent": "chair", "text": 'CEO question: """…"""  Quantified options, ranked by the solver (the ranking is final): [table]  The recommended option is […]. Challenger findings: …  Explain the decision to the CEO. Copy any number exactly from the table above.'},
+            ],
+        }
 
         path = Path(__file__).resolve().parents[4] / "src" / "lib" / "flow-snapshot.json"
         path.write_text(json.dumps(out, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")

@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { ArrowLeft, ArrowRight, Check, CircleCheck, ClipboardPaste, LoaderCircle, ShieldCheck, Sparkles, TriangleExclamationPoint } from "lucide-react";
 import { Area, CartesianGrid, ComposedChart, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { COLLECTION_CYCLES, CONSTRAINT_CHOICES, GROWTH_STAGES, INDUSTRIES, INDUSTRY_INFO, INDUSTRY_TEMPLATES, industryKind, PRICING_MODELS, REVENUE_BANDS, SEASONALITY, SIZE_BANDS, intakeConfidence, missingRequired, periodLabel, sampleCompany, type CompanyState, type MonthRow } from "@/lib/company";
+import { explainError } from "@/lib/api";
 import { cn, fmtMoney } from "@/lib/utils";
 import { LogoMark } from "@/components/logo";
 import { CsvImport } from "@/components/csv-import";
@@ -42,7 +43,7 @@ async function saveError(res: Response): Promise<string[]> {
       return field ? `${field}: ${issue.message ?? "Invalid value"}` : issue.message ?? "Invalid request";
     });
   }
-  return [data.message ?? `Couldn't save (HTTP ${res.status}). Try again.`];
+  return [explainError(res.status, data)];
 }
 
 /** Number input that shows thousands separators and stores a plain number. */

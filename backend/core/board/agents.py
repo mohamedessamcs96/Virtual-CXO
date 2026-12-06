@@ -149,7 +149,7 @@ def _round5k(v: float, total: float = 1e9) -> int:
 
 
 BRANCH_RE = re.compile(r"(branch|second (?:location|site|shop|store|gym|clinic|café|cafe)|new (?:location|site|outlet)|open (?:a|another|a second|a new) |فرع|مكان جديد|موقع جديد)", re.I)
-PRICE_RE = re.compile(r"(price|pricing|charge more|raise .*fee|سعر|أسعار|اسعار|تسعير)", re.I)
+PRICE_RE = re.compile(r"(price|pricing|charge more|raise .*fee|سعر|أسعار|اسعار|تسعير|\d+\s*(?:egp|le|جنيه|ج\.م)?\s*(?:instead of|rather than|بدل|بدلا من|بدلًا من)\s*\d+|cheaper|discount|lower the (?:fee|cost)|خصم|أرخص|ارخص)", re.I)
 
 
 def scripted_frame(question: str) -> dict:

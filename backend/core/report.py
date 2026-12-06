@@ -311,7 +311,9 @@ def build_report(tenant: str, company: dict) -> bytes:
             sev_rows.append(DANGER if f["severity"] == "high" else WARNING)
         for a in snap["alerts"]:
             at_stake = (a.get("value_at_stake") or {}).get("p50")
-            rows.append(["Alert", a["title"], f"{a['trigger']}." + (f" At stake: {money(at_stake, cur)}." if at_stake is not None else "")])
+            # A rule-based alert carries its trigger; a suggested question (no rule fired) has none.
+            why = f"{a['trigger']}." if a.get("trigger") else "Suggested question for the board; no warning rule fired."
+            rows.append(["Alert" if a.get("trigger") else "Question", a["title"], why + (f" At stake: {money(at_stake, cur)}." if at_stake is not None else "")])
             sev_rows.append(MUTED)
         extra = [("TEXTCOLOR", (0, i + 1), (0, i + 1), c) for i, c in enumerate(sev_rows)]
         t = table(rows, [CONTENT_W * f for f in (0.12, 0.33, 0.55)], extra=extra)

@@ -4,6 +4,8 @@ import { ArrowRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { BandChart } from "@/components/charts/charts";
 import { OptionRanges, ResponseCurves } from "@/components/flow/flow-charts";
+import { AGENTS } from "@/lib/agents";
+import type { AgentId } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { k } from "@/lib/flow-format";
 import F from "@/lib/flow-snapshot.json";
@@ -132,6 +134,27 @@ const locSmall = L.options.find((o) => o.option_id === "loc-small")!;
 const locOpen = L.options.find((o) => o.option_id === "loc-open")!;
 const locPilot = L.options.find((o) => o.option_id === "loc-pilot")!;
 
+// Every statistical and optimisation method the engine uses, with where it appears in the example above.
+const METHODS: [string, string, string, string][] = [
+  ["Hill response curve with adstock", "Profit from a channel grows with spend but flattens (diminishing returns); part of each month's ad effect carries into the next.", "Question 1", "gross profit = M × a^α ÷ (a^α + k^α), a = spend ÷ (1 − λ); Meta λ = 0.3, α = 0.9"],
+  ["Mixed-integer linear programming (HiGHS)", "Finds the best monthly budget and hiring plan. Curves are cut into straight segments so an exact solver can use them; hires are whole numbers.", "Question 1", "12 months, cash floor every month, profit discounted at 22% a year"],
+  ["Monte Carlo simulation", "Runs every option through 10,000 possible futures where the inputs are a bit better or worse than expected, to show a range instead of one number.", "Questions 1, 2, 3", "10,000 paired draws, fixed seed (the same question gives the same numbers); lognormal priors"],
+  ["Percentiles (P10, P50, P90)", "Summarise the 10,000 futures: a bad case, the typical case and a good case.", "All tables and bands", "P10 = 1 in 10 futures is worse; P50 = median"],
+  ["Chance constraint with stress tuning", "No plan may push cash below your floor in more than 1 future in 10. The solver is re-run with a tougher stress level until that holds.", "Questions 1 and 3", "breach ≤ 10% of simulations"],
+  ["Bayesian updating (normal–normal)", "Combines what is typical for businesses with what your own history shows, weighting each by how certain it is.", "Question 2", "price sensitivity prior −1.0 ± 0.5, updated with your past price change"],
+  ["Arc elasticity", "Measures how strongly buyers reacted to a past price change.", "Question 2", "% change in units ÷ % change in price"],
+  ["Sample average approximation", "Tries every candidate price in all 10,000 futures and keeps the one with the highest average profit.", "Question 2", "prices 70% to 160% of today's, in round steps"],
+  ["Discounted cash flow and payback", "Adds up 36 months of cash from a new site, valuing later money less, and finds the month it pays back.", "Question 3", "net present value at 22% a year; break-even customers = fixed costs ÷ margin per customer"],
+  ["Real option (pilot)", "Values a 3-month trial that only continues if the trial shows enough customers.", "Question 3", "continue if revealed demand ≥ 1.1 × break-even"],
+  ["Thompson sampling", "Splits a small test budget between channels in proportion to each one's chance of being the best, so the test learns fast without wasting money.", "Question 1", "chance of being best = share of the 10,000 futures a channel wins; under 10% gets nothing"],
+  ["Forecasting with backtest selection", "Linear trend, damped trend (Holt) and, with 24+ months, a seasonal model (Holt–Winters). Each predicts your past months; the one with the smallest error is used.", "Dashboard and report", "lowest mean absolute error on recent months wins; ties go to the simpler model"],
+  ["Robust outlier check (MAD)", "Flags months far from your usual revenue without letting one odd month distort the test.", "Data Health", "beyond 4 median absolute deviations"],
+  ["Calibration with Bayesian shrinkage", "After decisions are scored, response levels and range widths are adjusted toward what actually happened, only part of the way so one lucky result can't swing the model.", "Learning loop", "prior strength 3 decisions; P10–P90 ranges should contain 80% of results"],
+  ["Deterministic groundedness check", "Every number the AI writes is matched against computed values; a sentence with an unmatched number is deleted.", "Every AI answer", "match within display rounding; signs must agree"],
+];
+
+const BOARD_IDS: AgentId[] = ["chair", "cfo", "cmo", "cso", "chro", "coo", "risk", "challenger"];
+
 /* ------------------------------------------------------------------ page */
 
 export default function FlowPage() {
@@ -150,6 +173,8 @@ export default function FlowPage() {
               ["ads", "1 · More students from ads"],
               ["price", "2 · The course price"],
               ["lab", "3 · A second lab"],
+              ["board", "The board and its prompts"],
+              ["methods", "Statistical methods"],
               ["checks", "Safety checks"],
             ].map(([id, label]) => (
               <a key={id} href={`#${id}`} className="rounded-full border bg-card px-3 py-1 hover:underline">
@@ -333,6 +358,96 @@ export default function FlowPage() {
           <Verdict tier={L.tier} reason={L.reason} />
         </Step>
       </Question>
+
+      {/* The board */}
+      <section id="board" className="scroll-mt-20 border-b bg-card">
+        <div className="mx-auto max-w-5xl space-y-5 px-4 py-14 sm:px-6">
+          <h2 className="font-display text-3xl tracking-[-0.01em]">The board and its prompts</h2>
+          <p className="max-w-3xl text-muted-foreground">
+            Each member is the same language model with a different instruction (its prompt), a list of the levers it may propose, and the shared rules below. Open a member to read its exact prompt. The Quant Analyst is not on this
+            list because it is code, not AI: it is the only member that produces numbers.
+          </p>
+          <div className="grid gap-3 sm:grid-cols-2">
+            {BOARD_IDS.map((id) => {
+              const m = F.board.members.find((x) => x.id === id)!;
+              const meta = AGENTS[id];
+              return (
+                <details key={id} className="group rounded-md border bg-background p-4">
+                  <summary className="cursor-pointer list-none space-y-1">
+                    <span className="flex items-center justify-between gap-2">
+                      <span className="font-medium">{meta.name}</span>
+                      <span className="text-xs text-muted-foreground group-open:hidden">Show prompt</span>
+                    </span>
+                    <span className="block text-sm text-muted-foreground">{meta.domain}</span>
+                    <span className="block text-xs text-muted-foreground">
+                      {m.levers === null ? "Proposes no levers" : m.levers.length ? `May propose: ${m.levers.join(", ")}` : "May propose: no levers (constraints and information only)"}
+                    </span>
+                  </summary>
+                  <pre className="mt-3 whitespace-pre-wrap rounded bg-muted/50 p-3 text-xs leading-relaxed" dir="ltr">
+                    {m.role}
+                    {m.levers && m.levers.length ? `\nLevers you may propose: ${m.levers.join(", ")}.` : ""}
+                    {"\n+ the shared rules below"}
+                  </pre>
+                </details>
+              );
+            })}
+          </div>
+          <details className="rounded-md border bg-background p-4">
+            <summary className="cursor-pointer font-medium">Rules every member gets</summary>
+            <pre className="mt-3 whitespace-pre-wrap rounded bg-muted/50 p-3 text-xs leading-relaxed" dir="ltr">
+              {F.board.protocol}
+            </pre>
+          </details>
+          <details className="rounded-md border bg-background p-4">
+            <summary className="cursor-pointer font-medium">What each member is asked, step by step</summary>
+            <ul className="mt-3 space-y-3">
+              {F.board.tasks.map((t) => (
+                <li key={t.phase} className="space-y-1">
+                  <p className="text-sm">
+                    <span className="font-medium">{t.phase}</span> <span className="text-muted-foreground">· {t.agent}</span>
+                  </p>
+                  <pre className="whitespace-pre-wrap rounded bg-muted/50 p-3 text-xs leading-relaxed" dir="ltr">
+                    {t.text}
+                  </pre>
+                </li>
+              ))}
+            </ul>
+            <p className="mt-3 text-xs text-muted-foreground">The briefing is built by code from your numbers. Every answer must fit a fixed JSON shape; an answer that doesn&apos;t is retried once, then that member is left out and the omission is recorded.</p>
+          </details>
+        </div>
+      </section>
+
+      {/* Methods */}
+      <section id="methods" className="scroll-mt-20 border-b">
+        <div className="mx-auto max-w-5xl space-y-5 px-4 py-14 sm:px-6">
+          <h2 className="font-display text-3xl tracking-[-0.01em]">The statistical methods</h2>
+          <p className="max-w-3xl text-muted-foreground">Everything the board says with a number comes from one of these methods, run by code. None of them is AI.</p>
+          <div className="overflow-x-auto rounded-md border">
+            <table className="w-full text-sm">
+              <thead className="bg-muted/50 text-xs text-muted-foreground">
+                <tr>
+                  <th className="px-3 py-2 text-start font-medium">Method</th>
+                  <th className="px-3 py-2 text-start font-medium">What it does here</th>
+                  <th className="px-3 py-2 text-start font-medium">Used in</th>
+                  <th className="px-3 py-2 text-start font-medium">Key settings</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y align-top">
+                {METHODS.map(([name, what, where, how]) => (
+                  <tr key={name}>
+                    <td className="px-3 py-2.5 font-medium">{name}</td>
+                    <td className="px-3 py-2.5 text-muted-foreground">{what}</td>
+                    <td className="whitespace-nowrap px-3 py-2.5">{where}</td>
+                    <td className="num px-3 py-2.5 text-xs text-muted-foreground" dir="ltr">
+                      {how}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
 
       {/* Safety */}
       <section id="checks" className="scroll-mt-20 border-b bg-card">

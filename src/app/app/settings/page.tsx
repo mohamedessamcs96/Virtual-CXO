@@ -6,6 +6,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { isGuided, type CompanyState } from "@/lib/company";
 import { AGENTS, DOMAIN_AGENTS } from "@/lib/agents";
 import type { AgentId } from "@/lib/types";
+import { errorText, explainError } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { AgentAvatar } from "@/components/agent-avatar";
 import { Badge } from "@/components/ui/badge";
@@ -56,7 +57,10 @@ export default function SettingsPage() {
   // Settings are the company's own saved state, not a demo form.
   React.useEffect(() => {
     fetch("/api/v1/company")
-      .then((r) => (r.ok ? r.json() : null))
+      .then(async (r) => {
+        if (!r.ok) throw new Error(explainError(r.status, await r.json().catch(() => null)));
+        return r.json();
+      })
       .then((c: CompanyState | null) => {
         if (!c) return;
         const v: typeof INITIAL = {
@@ -75,7 +79,7 @@ export default function SettingsPage() {
         setS(v);
         setSaved(v);
       })
-      .catch(() => {});
+      .catch((e) => setSaveErr(`Your settings couldn't be loaded. ${errorText(e)}`));
   }, []);
 
   const save = async () => {
@@ -90,12 +94,12 @@ export default function SettingsPage() {
     };
     try {
       const res = await fetch("/api/v1/company", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(next) });
-      if (!res.ok) throw new Error();
+      if (!res.ok) throw new Error(explainError(res.status, await res.json().catch(() => null)));
       setCompany(await res.json());
       setSaved(s);
       qc.invalidateQueries();
-    } catch {
-      setSaveErr("Couldn't save your changes. Try again.");
+    } catch (e) {
+      setSaveErr(`Your changes weren't saved. ${errorText(e)}`);
     }
     setSaving(false);
   };
