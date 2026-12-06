@@ -64,7 +64,9 @@ export default function DashboardPage() {
         }
       />
       {guided ? <StartHere /> : null}
-      <MonthlyCloseCard />
+      <div id="monthly-close" className="scroll-mt-20">
+        <MonthlyCloseCard />
+      </div>
       <KpiBand onOpenNode={setNodeId} />
       <RiskAlerts />
       <TopRecommendations />

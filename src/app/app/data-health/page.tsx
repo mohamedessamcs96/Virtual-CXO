@@ -93,6 +93,15 @@ function NextActions({ data }: { data: DataHealth }) {
   );
 }
 
+// Where each gate's fix is entered: financial months in onboarding step 4, sales figures in step 5, the latest month in the dashboard's monthly close.
+const GATE_FIX: Record<string, string> = {
+  history: "/onboarding?step=3",
+  completeness: "/onboarding?step=4",
+  freshness: "/app#monthly-close",
+  consistency: "/onboarding?step=3",
+  outliers: "/onboarding?step=3",
+};
+
 function Gates({ data }: { data: DataHealth }) {
   const passing = data.gates.filter((g) => g.status === "pass").length;
   return (
@@ -125,8 +134,10 @@ function Gates({ data }: { data: DataHealth }) {
                   {g.fix ? (
                     <div className={cn("mt-2 flex flex-wrap items-center justify-between gap-2 rounded-lg p-2.5 text-[13px]", g.status === "fail" ? "bg-danger-soft/60" : "bg-warning-soft/60")}>
                       <span>{g.fix}</span>
-                      <Button size="sm" variant="secondary">
-                        Fix this <ArrowRight />
+                      <Button size="sm" variant="secondary" asChild>
+                        <Link href={GATE_FIX[g.id] ?? "/onboarding"}>
+                          Fix this <ArrowRight />
+                        </Link>
                       </Button>
                     </div>
                   ) : null}
