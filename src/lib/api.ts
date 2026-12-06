@@ -274,6 +274,8 @@ export function useScoreFromBooks() {
 }
 
 export type CloseInfo = {
+  /** Months still to close, and whether the board refuses to advise until the books reach `unblocks_at`. */
+  catch_up?: { months: string[]; board_blocked: boolean; unblocks_at: string };
   due: { period: string; label: string } | null;
   draft: MonthClose | null;
   prefill: MonthRow | null;
