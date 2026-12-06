@@ -88,3 +88,25 @@ CONSUMER_INDUSTRIES = {"Restaurants & cafés", "Retail", "E-commerce", "Clinics 
 
 def is_consumer(c: dict) -> bool:
     return (c.get("profile") or {}).get("industry") in CONSUMER_INDUSTRIES
+
+
+def monthly_revenue(c: dict) -> float:
+    """Average monthly revenue over the last 3 complete months (currency units)."""
+    last3 = [m for m in c.get("months") or [] if complete(m)][-3:]
+    return sum(m["revenue"] for m in last3) / max(1, len(last3))
+
+
+def size_scale(c: dict) -> float:
+    """1 for a company with 1M+ monthly revenue, smaller below it, so the model's minimum budgets and
+    curve sizes fit a micro business instead of a mid-size firm."""
+    return min(1.0, max(0.002, monthly_revenue(c) / 1_000_000))
+
+
+def money_step(c: dict) -> float:
+    """Rounding step for budgets, in currency units: 5,000 for a large company, down to 50 for a micro one."""
+    spend = sum((c.get("commercial") or {}).get(k) or 0 for k in ("spend_meta", "spend_google", "spend_outbound"))
+    size = max(monthly_revenue(c), spend * 5)
+    for floor, step in ((1_000_000, 5_000), (200_000, 1_000), (50_000, 250), (10_000, 100)):
+        if size >= floor:
+            return step
+    return 50

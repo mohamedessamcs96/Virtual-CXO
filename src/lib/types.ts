@@ -99,6 +99,7 @@ export type DecisionClass =
   | "budget_allocation"
   | "headcount"
   | "pricing"
+  | "new_location"
   | "capacity"
   | "cash"
   | "portfolio"
@@ -178,6 +179,8 @@ export type DecisionCardData = {
   payback_months: number | null;
   /** cash cover now, same definition and inputs as the cockpit */
   cover_today?: number;
+  /** "over 36 months" for a new location; absent means 12 months */
+  horizon_label?: string;
   paths: { month: number; do_nothing: number; plan: number }[];
   warning?: string;
 };
@@ -281,6 +284,21 @@ export type DecisionPackage = {
   constraints_added?: string[];
   qualitative_notes?: string[];
   program_object?: Record<string, unknown>;
+  horizon_label?: string;
+  /** Model-specific results for location and pricing decisions. */
+  analysis?: { title: string; rows: [string, string][]; chart?: { kind: "band"; title: string; x_label: string; y_label: string; points: { x: number; p10: number; p50: number; p90: number }[]; mark?: number } };
+  /** Thompson-sampling ad test, offered when the board can't give a firm answer. */
+  test_plan?: TestPlan | null;
+};
+
+export type TestPlan = {
+  method: "thompson_sampling";
+  budget_month: number;
+  months: number;
+  draws: number;
+  channels: { channel: string; label: string; tried: boolean; p_best: number; test_spend: number; return_p50: number; p_pays: number }[];
+  breakeven_cost_per_buyer: number | null;
+  rule: string;
 };
 
 export type SessionPhase =
@@ -418,5 +436,5 @@ export type DataHealth = {
     fix?: string;
   }[];
   sources: { name: string; kind: "upload" | "manual" | "connector"; last_ingested: string; freshness: GateStatus; rows: number }[];
-  remediation: { id: string; title: string; why: string; confidence_gain: number; effort: "5 min" | "15 min" | "1 hour"; unlocks?: string }[];
+  remediation: { id: string; href?: string; title: string; why: string; confidence_gain: number; effort: string; unlocks?: string }[];
 };

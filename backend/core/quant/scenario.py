@@ -157,7 +157,8 @@ def scenario_presets(company: dict) -> list[dict]:
     reps0 = company["commercial"].get("sales_reps") or 0
 
     def to_levers(plan):
-        out = {c.lever_id: jround((plan.spend[c.id] * 1000) / 5000) * 5000 for c in p.channels}
+        step = p.spendStep * 1000
+        out = {c.lever_id: jround((plan.spend[c.id] * 1000) / step) * step for c in p.channels}
         out["headcount.sales"] = reps0 + plan.hires
         return out
 

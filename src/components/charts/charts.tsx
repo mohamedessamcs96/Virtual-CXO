@@ -204,3 +204,24 @@ export function PathCompareChart({ data, height = 220 }: { data: { month: number
     </div>
   );
 }
+
+/** P10–P90 band with a median line over a numeric x axis (price grid, months). */
+export function BandChart({ data, xLabel, xMoney = false, mark, height = 240 }: { data: { x: number; p10: number; p50: number; p90: number }[]; xLabel: string; xMoney?: boolean; mark?: number; height?: number }) {
+  const rows = data.map((d) => ({ x: d.x, p50: d.p50, band: [d.p10, d.p90] as [number, number] }));
+  return (
+    <div style={{ height }}>
+      <ResponsiveContainer width="100%" height="100%">
+        <ComposedChart data={rows} margin={{ top: 8, right: 8, bottom: 14, left: 0 }}>
+          <CartesianGrid stroke="var(--border)" vertical={false} />
+          <XAxis dataKey="x" type="number" domain={["dataMin", "dataMax"]} tick={AXIS} tickLine={false} axisLine={false} tickFormatter={(v) => (xMoney ? fmtMoney(v) : String(v))} label={{ value: xLabel, position: "insideBottom", offset: -8, fontSize: 11, fill: "var(--muted-foreground)" }} />
+          <YAxis tick={AXIS} tickLine={false} axisLine={false} width={88} tickFormatter={(v) => fmtMoney(v)} />
+          <Tooltip content={<ChartTooltip unit="EGP" />} labelFormatter={(v) => (xMoney ? fmtMoney(Number(v)) : `${xLabel} ${v}`)} />
+          <ReferenceLine y={0} stroke="var(--muted-foreground)" strokeDasharray="4 3" />
+          {mark != null ? <ReferenceLine x={mark} stroke="var(--chart-3)" strokeDasharray="4 3" label={{ value: "Today", position: "insideTopRight", fontSize: 11, fill: "var(--muted-foreground)" }} /> : null}
+          <Area dataKey="band" name="Range (P10 to P90)" stroke="none" fill="var(--chart-band)" isAnimationActive={false} />
+          <Line dataKey="p50" name="Median" stroke="var(--chart-1)" strokeWidth={2} dot={false} isAnimationActive={false} />
+        </ComposedChart>
+      </ResponsiveContainer>
+    </div>
+  );
+}

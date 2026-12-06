@@ -58,6 +58,8 @@ class CreateSession(BaseModel):
     horizon_months: int = Field(default=12, ge=3, le=24)
     depth: Literal["standard", "deep"] = "standard"
     participants: list[Literal["cfo", "cmo", "cso", "coo", "chro", "ctio", "cpo", "risk"]] = Field(min_length=1, max_length=8)
+    # Figures entered for this question only (a branch's set-up cost, a product's price...). kind: location | pricing
+    inputs: Optional[dict[str, float | str | None]] = None
 
     @field_validator("question", mode="before")
     @classmethod
@@ -121,6 +123,7 @@ class Commercial(BaseModel):
     pipeline_coverage: Num
     utilization_pct: Num
     top_client_share_pct: Num
+    ad_sales_share_pct: Num = None
 
 
 class CompanyInput(BaseModel):
@@ -452,6 +455,16 @@ def _post_plan(tenant, company, parts, body, actor):
     return _not_found()
 
 
+def _clean_inputs(raw: dict) -> dict:
+    out: dict = {}
+    for k, v in list(raw.items())[:20]:
+        if k == "kind" and v in ("location", "pricing"):
+            out[k] = v
+        elif isinstance(v, (int, float)) and v >= 0 and k.replace("_", "").isalpha() and len(k) <= 40:
+            out[k] = float(v)
+    return out
+
+
 def _post(request, parts):
     res = parts[0] if parts else ""
     rid = parts[1] if len(parts) > 1 else ""
@@ -483,10 +496,11 @@ def _post(request, parts):
             return _json({"error": "roster_empty", "message": "Every executive you picked is switched off in Settings › Board roster."}, 400)
         participants = allowed[:4] if d.depth == "standard" else allowed
         # Idempotent on question text within a 10-minute window
-        recent = next((s for s in store.sessions_list(tenant) if s["question"] == d.question and now_ms() - parse_ms(s["created_at"]) < 600_000 and s["status"] != "error"), None)
+        inputs = _clean_inputs(d.inputs) if d.inputs else None
+        recent = next((s for s in store.sessions_list(tenant) if s["question"] == d.question and s.get("inputs") == inputs and now_ms() - parse_ms(s["created_at"]) < 600_000 and s["status"] != "error"), None)
         if recent:
             return _json(recent)
-        session = {"id": f"bs_{secrets.token_hex(4)}", "question": d.question, "horizon_months": d.horizon_months, "depth": d.depth, "participants": list(participants), "created_at": now_iso(), "status": "queued"}
+        session = {"id": f"bs_{secrets.token_hex(4)}", "question": d.question, "horizon_months": d.horizon_months, "depth": d.depth, "participants": list(participants), "created_at": now_iso(), "status": "queued", **({"inputs": inputs} if inputs else {})}
         store.session_create(tenant, session)
         _start_in_background(session["id"])
         return _json(session, 201)

@@ -14,6 +14,7 @@ import numpy as np
 
 from ..lib.fmt import jround
 from .milp import SOLVER_NAME, Extra, solve_program
+from .testing import test_plan
 from .calibration import Z80
 from .model import CHANNELS, Draws, ModelParams, Plan, build_params, current_plan, incremental_cost, point_draw, prior_sigma, simulate_plan, simulate_point
 
@@ -195,7 +196,7 @@ def quantify(*, session_id: str, assumptions: list[dict], options: list[dict], c
         is_opt = s["option_id"] == "opt-optimal" and optimum is not None
         plan = optimum.plan.copy() if is_opt else plan_from_levers(p, s["levers"])
         for c in p.channels:  # round to presentable values
-            plan.spend[c.id] = jround(plan.spend[c.id] / 5) * 5
+            plan.spend[c.id] = jround(plan.spend[c.id] / p.spendStep) * p.spendStep
         fixed = solve_program(p, {"kind": "fixed", "plan": plan}, extra)
         shadow = optimum.shadow if is_opt else fixed.shadow
         binding = list(optimum.binding if is_opt else fixed.binding)
@@ -289,6 +290,7 @@ def quantify(*, session_id: str, assumptions: list[dict], options: list[dict], c
         "tornado": tornado,
         "baseline_gp_12m": sum((m.get("revenue") or 0) - (m.get("direct_cost") or 0) for m in company["months"][-12:]),
         "chance_constraint": chance,
+        "test_plan": test_plan(p, draws, company),
         "calibration": company.get("calibration"),
         "solver": {"name": SOLVER_NAME, "gap_pct": 0.01, "seed": SEED, "draws": DRAWS, "runtime_ms": jround((time.perf_counter() - started) * 1000), "variables": variables, "constraints": constraints_n},
         "constraints_applied": [e.as_dict() for e in extra],

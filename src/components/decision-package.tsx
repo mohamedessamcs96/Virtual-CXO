@@ -27,7 +27,7 @@ import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "./ui/card";
 import { Dialog, DialogContent, DialogTrigger } from "./ui/dialog";
-import { PathCompareChart, TornadoChart } from "./charts/charts";
+import { BandChart, PathCompareChart, TornadoChart } from "./charts/charts";
 import { Field, Input } from "./ui/input";
 import { Popover, PopoverClose, PopoverContent, PopoverTrigger } from "./ui/popover";
 import { Slider } from "./ui/slider";
@@ -84,10 +84,13 @@ export function DecisionPackageView({ pkg, onAdjust }: { pkg: DecisionPackage; o
           {card ? (
             <>
               <div className="grid gap-4 sm:grid-cols-3">
-                <HeroStat label="Net gain over 12 months, after the plan's own cost">
+                <HeroStat label={`Net gain ${card.horizon_label ?? "over 12 months"}, after the plan's own cost`}>
                   <EstimateText e={card.net_value} sign className="text-2xl font-semibold" rangeClassName="text-[13px]" />
-                  <span className="mt-0.5 block text-[13px] text-muted-foreground">Spend and hires are already deducted.</span>
+                  <span className="mt-0.5 block text-[13px] text-muted-foreground">{pkg.decision_class === "new_location" ? "Set-up and running costs are already deducted." : pkg.decision_class === "pricing" ? "Sales lost to the price change are already counted." : "Spend and hires are already deducted."}</span>
                 </HeroStat>
+                {pkg.decision_class === "pricing" ? (
+                  <PriceHero card={card} />
+                ) : (
                 <HeroStat label="Return on spend">
                   {card.roi ? (
                     <>
@@ -108,11 +111,14 @@ export function DecisionPackageView({ pkg, onAdjust }: { pkg: DecisionPackage; o
                     </>
                   )}
                 </HeroStat>
-                <HeroStat label="Pays for itself in">
-                  <span className="num text-2xl font-semibold">{card.incremental_cost <= 0 ? "No new spend" : card.payback_months === 0 ? "Immediately" : card.payback_months == null ? "Beyond 12 mo" : `${card.payback_months} months`}</span>
-                  <span className="mt-0.5 block text-[13px] text-muted-foreground">
+                )}
+                <HeroStat label={pkg.decision_class === "pricing" ? "Chance it beats today's price" : "Pays for itself in"}>
+                  <span className="num text-2xl font-semibold">{pkg.decision_class === "pricing" ? `${Math.round(top.p_positive * 100)}%` : card.incremental_cost <= 0 ? "No new spend" : card.payback_months === 0 ? "Immediately" : card.payback_months == null ? (card.horizon_label ? "Not within 36 mo" : "Beyond 12 mo") : `${card.payback_months} months`}</span>
+                  {pkg.decision_class === "pricing" ? (
+                    <span className="mt-0.5 block text-[13px] text-muted-foreground">Share of {fmtNumber(pkg.solver.draws)} simulated customer responses where profit rises</span>
+                  ) : <span className="mt-0.5 block text-[13px] text-muted-foreground">
                     <Num prov={{ kind: "simulation", ref: `${pkg.program_id}.${top.option_id}.p_positive`, label: "Share of simulated futures where this beats today's plan", detail: `${pkg.solver.draws.toLocaleString()} paired draws` }}>{Math.round(top.p_positive * 100)}%</Num> chance it beats doing nothing
-                  </span>
+                  </span>}
                 </HeroStat>
               </div>
 
@@ -142,7 +148,7 @@ export function DecisionPackageView({ pkg, onAdjust }: { pkg: DecisionPackage; o
                     </tbody>
                   </table>
                 </div>
-                <div>
+                {card.paths.length ? <div>
                   <h3 className="mb-1 flex items-center justify-between text-[13px] font-semibold">
                     Cash (EGP): do nothing vs this plan
                     <span className="flex items-center gap-3 text-[11px] font-normal text-muted-foreground">
@@ -151,7 +157,7 @@ export function DecisionPackageView({ pkg, onAdjust }: { pkg: DecisionPackage; o
                     </span>
                   </h3>
                   <PathCompareChart data={card.paths} height={200} />
-                </div>
+                </div> : null}
               </div>
             </>
           ) : null}
@@ -179,6 +185,8 @@ export function DecisionPackageView({ pkg, onAdjust }: { pkg: DecisionPackage; o
         </CardContent>
       </Card>
 
+      {pkg.analysis ? <AnalysisCard pkg={pkg} /> : null}
+      {pkg.test_plan ? <TestPlanCard plan={pkg.test_plan} /> : null}
       <div className="grid gap-6 lg:grid-cols-2">
         <FailureCard pkg={pkg} />
         <WatchCard pkg={pkg} />
@@ -206,8 +214,8 @@ export function PackageWork({ pkg }: { pkg: DecisionPackage }) {
       ) : null}
       <RationaleCard pkg={pkg} dim={recomputing} />
       <OptionsCard pkg={pkg} dim={recomputing} />
-      <FrontierCard pkg={pkg} />
-      <AssumptionsCard pkg={pkg} onEdit={(id, value) => override.mutate({ assumption_id: id, value })} onReset={() => override.mutate({ reset: true })} pending={recomputing} />
+      {pkg.frontier.length > 1 ? <FrontierCard pkg={pkg} /> : null}
+      {pkg.assumptions.length ? <AssumptionsCard pkg={pkg} onEdit={(id, value) => override.mutate({ assumption_id: id, value })} onReset={() => override.mutate({ reset: true })} pending={recomputing} /> : null}
       <ChallengerCard pkg={pkg} />
     </div>
   );
@@ -617,8 +625,8 @@ function AuditCard({ pkg }: { pkg: DecisionPackage }) {
     ["Program size", pkg.solver.variables ? `${pkg.solver.variables} vars · ${pkg.solver.constraints} constraints` : "n/a"],
     ["Agents", pkg.llm ? (pkg.llm.mode === "live" ? `${pkg.llm.model} · ${pkg.llm.calls} calls · ${Math.round((pkg.llm.input_tokens + pkg.llm.output_tokens) / 1000)}K tokens` : "Demo board · scripted text, real solver") : "n/a"],
     ["Cash floor", shadow(pkg, "cash_floor")],
-    ["Outbound capacity", shadow(pkg, "outbound_capacity")],
   ];
+  if (pkg.decision_class === "budget_allocation" || pkg.decision_class === "headcount") rows.push(["Outbound capacity", shadow(pkg, "outbound_capacity")]);
   const cc = pkg.chance_constraint;
   if (cc && cc.breach != null) {
     const pct = (x: number) => `${Math.round(x * 100)}%`;
@@ -834,5 +842,95 @@ function CommitForm({ pkg, onClose }: { pkg: DecisionPackage; onClose: () => voi
           </form>
         )}
       </DialogContent>
+  );
+}
+
+// ---------------------------------------------------------------------------
+
+/** Results specific to the location and pricing models: the key figures and the P10–P90 chart. */
+function AnalysisCard({ pkg }: { pkg: DecisionPackage }) {
+  const a = pkg.analysis!;
+  return (
+    <Card>
+      <CardHeader>
+        <div>
+          <CardTitle>{a.title}</CardTitle>
+          <CardDescription>From the model and {fmtNumber(pkg.solver.draws)} simulations. Ranges are 10th to 90th percentile.</CardDescription>
+        </div>
+      </CardHeader>
+      <CardContent className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]">
+        <dl className="divide-y text-[13px]">
+          {a.rows.map(([k, v]) => (
+            <div key={k} className="flex justify-between gap-4 py-2">
+              <dt className="text-muted-foreground">{k}</dt>
+              <dd className="num text-end font-medium">{v}</dd>
+            </div>
+          ))}
+        </dl>
+        {a.chart ? (
+          <div>
+            <h3 className="mb-1 text-[13px] font-semibold">{a.chart.title}</h3>
+            <BandChart data={a.chart.points} xLabel={a.chart.x_label} xMoney={a.chart.x_label === "Price"} mark={a.chart.mark} height={220} />
+          </div>
+        ) : null}
+      </CardContent>
+    </Card>
+  );
+}
+
+/** A small ad test sized by Thompson sampling: money goes where each channel is most likely to win. */
+function TestPlanCard({ plan }: { plan: NonNullable<DecisionPackage["test_plan"]> }) {
+  return (
+    <Card>
+      <CardHeader>
+        <div>
+          <CardTitle>Run a small test first</CardTitle>
+          <CardDescription>
+            {fmtMoney(plan.budget_month)} a month for {plan.months} months, split by how likely each channel is to be the best place for the next pound (Thompson sampling over {fmtNumber(plan.draws)} simulated futures).
+          </CardDescription>
+        </div>
+      </CardHeader>
+      <CardContent className="space-y-3">
+        <table className="w-full text-[13px]">
+          <thead>
+            <tr className="text-start text-[11px] uppercase tracking-wide text-muted-foreground">
+              <th className="pb-1.5 text-start font-medium">Channel</th>
+              <th className="pb-1.5 text-end font-medium">Chance it&apos;s the best</th>
+              <th className="pb-1.5 text-end font-medium">Test budget / month</th>
+              <th className="pb-1.5 text-end font-medium">Chance it pays back</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y">
+            {plan.channels.map((c) => (
+              <tr key={c.channel}>
+                <th scope="row" className="py-2 text-start font-normal">
+                  {c.label} {c.tried ? null : <Badge className="ms-1">new</Badge>}
+                </th>
+                <td className="num py-2 text-end">{Math.round(c.p_best * 100)}%</td>
+                <td className="num py-2 text-end font-semibold">{c.test_spend > 0 ? fmtMoney(c.test_spend) : "none"}</td>
+                <td className="num py-2 text-end">{Math.round(c.p_pays * 100)}%</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        <p className="rounded-lg bg-muted/60 px-3 py-2 text-[13px]">{plan.rule}</p>
+      </CardContent>
+    </Card>
+  );
+}
+
+/** For a price change the useful headline is the price and the volume it trades, not a return on spend. */
+function PriceHero({ card }: { card: NonNullable<DecisionPackage["card"]> }) {
+  const price = card.kpis.find((k) => k.id === "price");
+  const units = card.kpis.find((k) => k.id === "units");
+  return (
+    <HeroStat label="Price and volume">
+      <span className="num text-2xl font-semibold">{price ? `${fmtMoney(price.before)} → ${fmtMoney(price.after)}` : "n/a"}</span>
+      {units ? (
+        <span className="mt-0.5 block text-[13px] text-muted-foreground">
+          {fmtNumber(Math.round(units.before))} → {fmtNumber(Math.round(units.after))} units a month (median)
+        </span>
+      ) : null}
+    </HeroStat>
   );
 }
