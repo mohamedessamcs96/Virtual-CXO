@@ -86,7 +86,7 @@ type Action = { kind: "event"; e: SessionEvent } | { kind: "reset" } | { kind: "
 
 function reducer(s: SessionState, a: Action): SessionState {
   if (a.kind === "reset") return initial();
-  if (a.kind === "error") return s.status === "complete" || s.status === "abstained" ? s : { ...s, status: "error", statusLine: "Connection to the board was interrupted." };
+  if (a.kind === "error") return s.status === "complete" || s.status === "abstained" ? s : { ...s, status: "error", statusLine: "The live connection to the board dropped (the internet or the server paused). The board may still be working: refresh the page to reconnect." };
 
   const e = a.e;
   const p = e.payload as Record<string, unknown>;
@@ -154,13 +154,16 @@ function reducer(s: SessionState, a: Action): SessionState {
     case "session.abstained":
       next.status = "abstained";
       next.abstain = { text: String(p.text), needs: p.needs as string[] };
-      next.statusLine = "The board abstained: not enough evidence to quantify this decision";
+      next.statusLine =
+        p.reason === "quality_gates_failed"
+          ? "The board stopped: your numbers need updating before it can advise"
+          : "The board stopped: it needs a few more figures to calculate this";
       if (agent) next.agents = { ...s.agents, [agent]: { state: "spoke" } };
       next.transcript = [...s.transcript, e];
       break;
     case "error":
       next.status = "error";
-      next.statusLine = String(p.message ?? "The session failed.");
+      next.statusLine = String(p.message ?? "The board stopped unexpectedly before finishing. Nothing was approved or changed. Ask the question again.");
       break;
   }
   return next;

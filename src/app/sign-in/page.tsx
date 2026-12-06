@@ -1,5 +1,6 @@
 "use client";
 
+import { explainError } from "@/lib/api";
 import * as React from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
@@ -72,8 +73,13 @@ function SignInScreen() {
     const url = demo || mode === "sign-in" ? "/api/auth/sign-in" : "/api/auth/sign-up";
     const body = demo ? { demo: true } : mode === "sign-in" ? { email, password } : { name, email, password };
     const res = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).catch(() => null);
-    if (!res || !res.ok) {
-      setError((await res?.json().catch(() => null))?.message ?? "Something went wrong. Try again.");
+    if (!res) {
+      setError("Couldn't reach the server. Check your internet connection and try again.");
+      setPending(false);
+      return;
+    }
+    if (!res.ok) {
+      setError(explainError(res.status, await res.json().catch(() => null)));
       setPending(false);
       return;
     }

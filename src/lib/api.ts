@@ -24,18 +24,75 @@ import type { CompanyState, MonthRow } from "./company";
 export const API_BASE = process.env.NEXT_PUBLIC_API_BASE ?? "/api";
 
 export class ApiError extends Error {
-  constructor(public status: number, message: string) {
+  constructor(public status: number, message: string, public code?: string) {
     super(message);
   }
 }
 
+// Plain-language explanations for error codes the server sends without a message.
+const CODE_TEXT: Record<string, string> = {
+  unauthorized: "Your sign-in has expired. Sign in again to continue; nothing you saved is lost.",
+  not_found: "This item no longer exists. It may have been deleted, or the link belongs to another account.",
+  session_not_found: "This board session doesn't exist in your account. It may have been deleted, or the link belongs to another account.",
+  method_not_allowed: "The app sent a request the server doesn't accept. Refresh the page to load the latest version.",
+  invalid: "Some figures weren't accepted. Check the highlighted fields and try again.",
+  invalid_request: "Some of what was sent isn't valid. Check what you entered and try again.",
+  question_required: "Type a question for the board first.",
+  already_locked: "This quarter is already locked, so there's nothing to lock.",
+  not_locked: "This quarter isn't locked, so there's nothing to reopen.",
+  note_required: "Add a short note saying why, then try again.",
+  reason_required: "Add a short reason, then try again.",
+  nothing_to_change: "Nothing changed: the new values are the same as the current ones.",
+  already_reversed: "This decision was already reversed.",
+  option_infeasible: "This option breaks one of your limits (most often the cash floor), so it can't be approved. Pick another option, or change your limits in Settings.",
+  onboarding_required: "Finish entering your company numbers first; the board needs them for every answer.",
+  storage_unavailable: "The server can't reach its database right now. Your data is safe; try again in a minute.",
+  unsupported_media_type: "The app sent data in a format the server doesn't accept. Refresh the page and try again.",
+};
+
+/** A useful sentence for any failed request: the server's message, else one for its code, else one for its HTTP status. */
+export function explainError(status: number, body?: { message?: string; error?: string; issues?: unknown; missing?: unknown } | null): string {
+  if (body?.message) return body.message;
+  if (body?.error === "incomplete" && Array.isArray(body.missing) && body.missing.length) return `Some required figures are missing: ${body.missing.join(", ")}.`;
+  if (Array.isArray(body?.issues) && body.issues.length) {
+    const where = (p?: (string | number)[] | string) => (Array.isArray(p) ? p.map((x) => (typeof x === "number" ? `#${x + 1}` : x.replace(/_/g, " "))).join(" › ") : p);
+    const list = (body.issues as { path?: (string | number)[] | string; message?: string }[]).slice(0, 3).map((i) => (i.path?.length ? `${where(i.path)}: ${i.message ?? "invalid value"}` : (i.message ?? String(i))));
+    return `Some figures weren't accepted: ${list.join("; ")}.`;
+  }
+  if (body?.error && CODE_TEXT[body.error]) return CODE_TEXT[body.error];
+  if (status === 401) return CODE_TEXT.unauthorized;
+  if (status === 403) return "Your account doesn't have permission to do this.";
+  if (status === 404) return CODE_TEXT.not_found;
+  if (status === 409) return "This conflicts with a change made in the meantime. Refresh the page and try again.";
+  if (status === 413) return "That's too large to upload. Split the file or remove unused columns, then try again.";
+  if (status === 429) return "Too many requests in a short time. Wait a minute and try again.";
+  if (status === 502 || status === 503 || status === 504) return "The server is unreachable or still starting up. Wait about 30 seconds and try again.";
+  if (status >= 500) return "The server hit an unexpected error. Your data is safe. Try again; if it keeps happening, tell us what you were doing.";
+  return `The request failed (error ${status}). Try again.`;
+}
+
+/** The message for a thrown error: an ApiError's explanation, a lost connection, or a fallback that still says what happened. */
+export function errorText(e: unknown, fallback = "That didn't work, and no reason was given. Try again."): string {
+  if (e instanceof ApiError) return e.message;
+  if (e instanceof TypeError) return NETWORK;
+  if (e instanceof Error && e.message) return e.message;
+  return fallback;
+}
+
+const NETWORK = "Couldn't reach the server. Check your internet connection and try again.";
+
 async function request<T>(path: string, init?: RequestInit & { idempotencyKey?: string }): Promise<T> {
   const headers: Record<string, string> = { "Content-Type": "application/json" };
   if (init?.idempotencyKey) headers["Idempotency-Key"] = init.idempotencyKey;
-  const res = await fetch(`${API_BASE}/v1${path}`, { ...init, headers: { ...headers, ...(init?.headers as object) } });
+  let res: Response;
+  try {
+    res = await fetch(`${API_BASE}/v1${path}`, { ...init, headers: { ...headers, ...(init?.headers as object) } });
+  } catch {
+    throw new ApiError(0, NETWORK, "network");
+  }
   if (!res.ok) {
-    const j = (await res.json().catch(() => null)) as { message?: string } | null;
-    throw new ApiError(res.status, j?.message ?? `${res.status} ${res.statusText}`);
+    const j = (await res.json().catch(() => null)) as { message?: string; error?: string } | null;
+    throw new ApiError(res.status, explainError(res.status, j), j?.error);
   }
   return res.json() as Promise<T>;
 }
@@ -81,7 +138,7 @@ export const useSessions = () =>
   useQuery({ queryKey: ["sessions"], queryFn: () => request<{ sessions: BoardSession[] }>("/board-sessions") });
 
 export const useSession = (id: string) =>
-  useQuery({ queryKey: ["session", id], queryFn: () => request<BoardSession>(`/board-sessions/${id}`) });
+  useQuery({ queryKey: ["session", id], queryFn: () => request<BoardSession>(`/board-sessions/${id}`), meta: { inline: true } });
 
 export const usePackage = (id: string | undefined, enabled = true) =>
   useQuery({
@@ -114,6 +171,7 @@ export function useOverrideAssumption(packageId: string) {
 export function useCommitDecision(packageId: string) {
   const qc = useQueryClient();
   return useMutation({
+    meta: { inline: true }, // the screen shows this error itself
     mutationFn: (body: { option_id: string; planned_start: string }) =>
       post<LedgerEntry>(`/decisions/${packageId}/commit`, body, `commit:${packageId}:${body.option_id}`),
     onSuccess: () => {
@@ -127,6 +185,7 @@ export function useCommitDecision(packageId: string) {
 export function useRejectDecision(packageId: string) {
   const qc = useQueryClient();
   return useMutation({
+    meta: { inline: true }, // the screen shows this error itself
     mutationFn: (body: { reason: string }) => post<DecisionPackage>(`/decision-packages/${packageId}/reject`, body),
     onSuccess: (pkg) => qc.setQueryData(["package", packageId], pkg),
   });
@@ -151,6 +210,7 @@ export const usePlan = () => useQuery({ queryKey: ["plan"], queryFn: () => reque
 export function usePlanAction() {
   const qc = useQueryClient();
   return useMutation({
+    meta: { inline: true }, // the screen shows this error itself
     mutationFn: async (b: { path: string; body?: unknown }) => {
       const r = await post<StandingPlan | { plan: StandingPlan; question: string }>(`/plan/${b.path}`, b.body ?? {});
       return r;
@@ -172,6 +232,7 @@ export type ActionPatch = { id: string; status?: Exclude<TrackedAction["status"]
 export function useUpdateAction() {
   const qc = useQueryClient();
   return useMutation({
+    meta: { inline: true }, // the screen shows this error itself
     mutationFn: ({ id, ...b }: ActionPatch) => post<TrackedAction>(`/actions/${id}`, b),
     onMutate: async (b) => {
       await qc.cancelQueries({ queryKey: ["actions"] });
@@ -190,6 +251,7 @@ export function useUpdateAction() {
 export function useReverseDecision() {
   const qc = useQueryClient();
   return useMutation({
+    meta: { inline: true }, // the screen shows this error itself
     mutationFn: (b: { id: string; metric_id?: string; note?: string }) => post<LedgerEntry>(`/decisions/${b.id}/reverse`, b),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["ledger"] });
@@ -202,6 +264,7 @@ export function useReverseDecision() {
 export function useScoreFromBooks() {
   const qc = useQueryClient();
   return useMutation({
+    meta: { inline: true }, // the screen shows this error itself
     mutationFn: (id: string) => post<LedgerEntry>(`/decisions/${id}/outcomes`, { use_books: true }),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["ledger"] });
@@ -225,6 +288,7 @@ export const useClose = () => useQuery({ queryKey: ["close"], queryFn: () => req
 export function useSaveClose() {
   const qc = useQueryClient();
   return useMutation({
+    meta: { inline: true }, // the screen shows this error itself
     mutationFn: (b: { period: string; figures?: Partial<MonthClose["figures"]>; watch?: Record<string, number | null>; judgement?: MonthClose["judgement"]; skipped?: boolean }) => post<MonthClose>("/close", b),
     onSuccess: (r) => {
       qc.invalidateQueries({ queryKey: ["close"] });
@@ -239,6 +303,7 @@ export const useRecommendations = () =>
 export function useDismissRecommendation() {
   const qc = useQueryClient();
   return useMutation({
+    meta: { inline: true }, // the screen shows this error itself
     mutationFn: (b: { key: string; title: string; reason: string }) => post<{ ok: true }>(`/recommendations/${encodeURIComponent(b.key)}/dismiss`, b),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["recommendations"] }),
   });

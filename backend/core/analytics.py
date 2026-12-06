@@ -9,7 +9,7 @@ from __future__ import annotations
 import math
 
 from .lib.company import complete, is_consumer, money_step
-from .lib.fmt import add_months, fixed, fmt_money, now_iso, period_label, period_of, utc_now
+from .lib.fmt import add_months, fixed, fmt_money, long_label, now_iso, period_label, period_of, utc_now
 from .lib.forecast import forecast
 from .lib.metrics import cash_cover_months, cover_target as cover_target_for, runway_months
 
@@ -49,6 +49,11 @@ def _series(months: list[dict], values: list[float], h: int = 3) -> list[dict]:
 def _num(v) -> str:
     """String(number) as the frontend shows entered values (e.g. 21.5, 4)."""
     return str(int(v)) if float(v).is_integer() else str(v)
+
+
+def _next(p: str) -> str:
+    y, m = (int(x) for x in p.split("-"))
+    return period_of(*add_months(y, m, 1))
 
 
 def derive_snapshot(c: dict) -> dict:
@@ -300,12 +305,37 @@ def derive_snapshot(c: dict) -> dict:
             g["fix"] = fix
         return g
 
+    # Each fix says what is wrong with the actual months and figures, and what to do about it.
+    first = months[0]["period"]
+    last_ended = period_of(*add_months(now.year, now.month, -1))
+    worst_i = max(range(len(cash_gaps)), key=lambda i: cash_gaps[i]) + 1 if cash_gaps else None
+    history_fix = (
+        f"You have {n} month{'s' if n != 1 else ''} of financials ({long_label(first)} to {long_label(latest)}). Add the {12 - n} months before {long_label(first)} so forecasts can see a full year of seasonality and give narrower ranges."
+        if n < 12
+        else None
+    )
+    if optional_share >= 0.6:
+        completeness_fix = None
+    elif is_consumer(c):
+        completeness_fix = "Enquiries per month, the share of enquiries that buy, or capacity use are missing. Add them in your sales numbers so ad and staffing answers use your figures instead of industry averages."
+    else:
+        completeness_fix = "Leads per month, win rate, or billable utilization are missing. Add them in your sales numbers so sales and capacity answers use your figures instead of industry averages."
+    freshness_fix = (
+        f"Your newest month is {long_label(latest)}, {months_old} months ago. The board only advises on numbers at most 2 months old. Enter {long_label(_next(latest))}{'' if _next(latest) == last_ended else ' to ' + long_label(last_ended)}."
+        if months_old > 2
+        else None
+    )
+    consistency_fix = (
+        f"In {long_label(months[worst_i]['period'])}, cash changed by {fmt_money(months[worst_i]['cash'] - months[worst_i - 1]['cash'])} but operating profit was {fmt_money(op[worst_i])}, a gap of {fixed(worst_gap * 100, 1)}% of revenue. If a loan, owner money, an equipment purchase or late customer payments explain it, that's fine; otherwise correct that month's cash figure."
+        if worst_gap > 0.005 and worst_i is not None
+        else None
+    )
     gates = [
-        gate("history", "History depth", "Months of continuous history", "12 months (6 with a visible warning)", f"{n} months", "pass" if n >= 12 else ("warn" if n >= 6 else "fail"), f"Add the remaining {12 - n} months of financials so forecasts can use seasonality and narrower intervals." if n < 12 else None),
-        gate("completeness", "Completeness", "Required fields present; optional fields improve confidence", "100% required · 60% optional", f"100% required · {round_js(optional_share * 100)}% optional", "pass" if optional_share >= 0.6 else "warn", "Add enquiries, the share that buy and utilization in your sales numbers to firm up sales and capacity decisions." if is_consumer(c) else "Add leads, win rate and utilization in your sales numbers to firm up sales and capacity decisions." if optional_share < 0.6 else None),
-        gate("freshness", "Freshness", "Newest month entered vs today", "within 2 months", f"latest is {period_label(latest)}", "pass" if months_old <= 2 else "fail", "Enter the most recent monthly close so the board isn't advising on stale numbers." if months_old > 2 else None),
-        gate("consistency", "Internal consistency", "Month-to-month cash change matches operating profit", "within 0.5% of revenue", f"largest gap {fixed(worst_gap * 100, 2)}% of revenue", "pass" if worst_gap <= 0.005 else "warn", "Cash moved differently from the P&L in some months. Financing, capex or collections timing usually explain it; note it so forecasts don't misread it." if worst_gap > 0.005 else None),
-        gate("outliers", "Outlier review", "Months beyond 4 median absolute deviations", "confirmed by you, never auto-dropped", ", ".join(outliers) if outliers else "none", "warn" if outliers else "pass", f"Confirm the revenue in {', '.join(outliers)} is real or mark it one-off." if outliers else None),
+        gate("history", "History depth", "Months of continuous history", "12 months (6 with a visible warning)", f"{n} months", "pass" if n >= 12 else ("warn" if n >= 6 else "fail"), history_fix),
+        gate("completeness", "Completeness", "Required fields present; optional fields improve confidence", "100% required · 60% optional", f"100% required · {round_js(optional_share * 100)}% optional", "pass" if optional_share >= 0.6 else "warn", completeness_fix),
+        gate("freshness", "Freshness", "Newest month entered vs today", "within 2 months", f"latest is {period_label(latest)}", "pass" if months_old <= 2 else "fail", freshness_fix),
+        gate("consistency", "Internal consistency", "Month-to-month cash change matches operating profit", "within 0.5% of revenue", f"largest gap {fixed(worst_gap * 100, 2)}% of revenue", "pass" if worst_gap <= 0.005 else "warn", consistency_fix),
+        gate("outliers", "Outlier review", "Months beyond 4 median absolute deviations", "confirmed by you, never auto-dropped", ", ".join(outliers) if outliers else "none", "warn" if outliers else "pass", f"Revenue in {', '.join(outliers)} is far from your usual months. Confirm it is real, or mark it as one-off so forecasts don't treat it as normal." if outliers else None),
     ]
 
     # Zero spend is an answer (many small firms run no ads): the board can still weigh starting.

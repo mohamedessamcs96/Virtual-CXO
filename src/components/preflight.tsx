@@ -4,6 +4,7 @@ import * as React from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { ClipboardList, Info, LoaderCircle, MessagesSquare } from "lucide-react";
 import { industryKind, type CompanyState } from "@/lib/company";
+import { errorText, explainError } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import { Field, Input } from "@/components/ui/input";
 
@@ -16,7 +17,7 @@ export type QuestionKind = "location" | "pricing" | null;
 const MARKETING = /(\bads?\b|advert|marketing|budget|channel|spend|campaign|meta|facebook|instagram|google|leads?|sales|customers?|students?|registr|grow|increase|more (?:sales|clients)|إعلان|اعلان|تسويق|ميزاني|مبيعات|عملاء|طلاب|زياد|ازود|أزود|نمو|فيسبوك|جوجل)/i;
 const HIRING = /(\breps?\b|salesperson|sales staff|hire|hiring|headcount|توظيف|موظف|مندوب|بياع)/i;
 const BRANCH = /(branch|second (?:location|site|shop|store|gym|clinic|café|cafe)|new (?:location|site|outlet)|open (?:a|another|a second|a new) |فرع|مكان جديد|موقع جديد)/i;
-const PRICE = /(price|pricing|charge more|raise .*fee|سعر|أسعار|اسعار|تسعير)/i;
+const PRICE = /(price|pricing|charge more|raise .*fee|سعر|أسعار|اسعار|تسعير|\d+\s*(?:egp|le|جنيه|ج\.م)?\s*(?:instead of|rather than|بدل|بدلا من|بدلًا من)\s*\d+|cheaper|discount|lower the (?:fee|cost)|خصم|أرخص|ارخص)/i;
 const UNSUPPORTED = /(new product|franchise|acquire|merger|منتج جديد|امتياز|استحواذ)/i;
 
 export function questionKind(question: string): QuestionKind {
@@ -95,14 +96,14 @@ export function Preflight({ asks, company, unsupported, kind, busy, onContinue }
         const commercial: Record<string, unknown> = { ...company.commercial };
         for (const a of companyAsks) commercial[a.key] = num(a.key);
         const res = await fetch("/api/v1/company", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...company, commercial }) });
-        if (!res.ok) throw new Error();
+        if (!res.ok) throw new Error(explainError(res.status, await res.json().catch(() => null)));
         await qc.invalidateQueries();
       }
       const inputs: Record<string, number | string> = {};
       for (const a of filled) if (a.scope === "question") inputs[a.key] = num(a.key)!;
       onContinue(questionAsks.length && kind ? { kind, ...inputs } : undefined);
-    } catch {
-      setError("Couldn't save. Try again, or ask without them.");
+    } catch (e) {
+      setError(`Your figures weren't saved. ${errorText(e)} You can also ask without them.`);
     } finally {
       setSaving(false);
     }

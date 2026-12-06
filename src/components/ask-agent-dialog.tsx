@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import { useMutation } from "@tanstack/react-query";
+import { errorText } from "@/lib/api";
 import { LoaderCircle, Send, ShieldCheck } from "lucide-react";
 import { AGENTS } from "@/lib/agents";
 import { askAgent } from "@/lib/api";
@@ -31,7 +32,7 @@ export function AskAgentDialog() {
 function AskForm({ initialAgent }: { initialAgent: AgentId }) {
   const [agent, setAgent] = React.useState<AgentId>(initialAgent);
   const [q, setQ] = React.useState("");
-  const m = useMutation({ mutationFn: ({ a, question }: { a: AgentId; question: string }) => askAgent(a, question) });
+  const m = useMutation({ meta: { inline: true }, mutationFn: ({ a, question }: { a: AgentId; question: string }) => askAgent(a, question) });
 
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -119,7 +120,7 @@ function AskForm({ initialAgent }: { initialAgent: AgentId }) {
                 </div>
               </div>
             ) : m.isError ? (
-              <p className="text-sm text-danger">Couldn&apos;t reach the agent. Try again.</p>
+              <p role="alert" className="text-sm text-danger">The advisor couldn&apos;t answer. {errorText(m.error)}</p>
             ) : null}
           </div>
         </form>

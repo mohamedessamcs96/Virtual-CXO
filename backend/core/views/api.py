@@ -6,6 +6,7 @@ session, never from the request body) and computed from that company's state.
 from __future__ import annotations
 
 import json
+import logging
 import re
 from datetime import date, datetime, timedelta, timezone
 import secrets
@@ -276,7 +277,11 @@ def _get(request, parts):
 
     if res == "report":
         store.audit_log(tenant, "report", "Board report (PDF)")
-        pdf = build_report(tenant, company)
+        try:
+            pdf = build_report(tenant, company)
+        except Exception as e:  # noqa: BLE001
+            logging.getLogger("mashura.report").exception("[report] %s failed", tenant)
+            return _json({"error": "report_failed", "message": f"The board report couldn't be built from your current numbers ({type(e).__name__} while laying out a section). Your data is safe and the dashboard still works. The problem has been logged; try again after your next update, or tell us so we can fix it."}, 500)
         resp = HttpResponse(pdf, content_type="application/pdf")
         slug = re.sub(r"[^A-Za-z0-9]+", "-", company["profile"].get("name") or "company").strip("-").lower() or "company"
         resp["Content-Disposition"] = f'attachment; filename="mashura-board-report-{slug}-{now_iso()[:10]}.pdf"'

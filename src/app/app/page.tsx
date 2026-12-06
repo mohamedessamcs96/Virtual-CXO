@@ -15,7 +15,7 @@ import {
   TriangleExclamationPoint,
 } from "lucide-react";
 import { AGENTS } from "@/lib/agents";
-import { useCompany, useCreateSession, useDriverTree, useKpis, useLevers, useRecommendations } from "@/lib/api";
+import { errorText, explainError, useCompany, useCreateSession, useDriverTree, useKpis, useLevers, useRecommendations } from "@/lib/api";
 import { isGuided } from "@/lib/company";
 import { StartHere } from "@/components/start-here";
 import { MonthlyCloseCard } from "@/components/monthly-close";
@@ -78,13 +78,13 @@ export default function DashboardPage() {
 /** Downloads the board report PDF the backend builds with ReportLab (takes a few seconds). */
 function ReportButton() {
   const [busy, setBusy] = React.useState(false);
-  const [failed, setFailed] = React.useState(false);
+  const [failed, setFailed] = React.useState<string | null>(null);
   const download = async () => {
     setBusy(true);
-    setFailed(false);
+    setFailed(null);
     try {
       const res = await fetch("/api/v1/report", { cache: "no-store" });
-      if (!res.ok) throw new Error(String(res.status));
+      if (!res.ok) throw new Error(explainError(res.status, await res.json().catch(() => null)));
       const name = /filename="([^"]+)"/.exec(res.headers.get("content-disposition") ?? "")?.[1] ?? "mashura-board-report.pdf";
       const url = URL.createObjectURL(await res.blob());
       const a = document.createElement("a");
@@ -92,17 +92,24 @@ function ReportButton() {
       a.download = name;
       a.click();
       setTimeout(() => URL.revokeObjectURL(url), 10_000);
-    } catch {
-      setFailed(true);
+    } catch (e) {
+      setFailed(errorText(e, "The report couldn't be created. Try again."));
     } finally {
       setBusy(false);
     }
   };
   return (
-    <Button variant="secondary" onClick={download} disabled={busy} title={failed ? "Couldn't create the report. Try again." : undefined}>
-      {busy ? <LoaderCircle className="animate-spin" /> : <FileDown />}
-      {busy ? "Preparing report…" : failed ? "Try the report again" : "Board report (PDF)"}
-    </Button>
+    <span className="inline-flex flex-col items-end gap-1">
+      <Button variant="secondary" onClick={download} disabled={busy}>
+        {busy ? <LoaderCircle className="animate-spin" /> : <FileDown />}
+        {busy ? "Preparing report…" : failed ? "Try the report again" : "Board report (PDF)"}
+      </Button>
+      {failed ? (
+        <span role="alert" className="max-w-xs text-end text-xs text-danger">
+          {failed}
+        </span>
+      ) : null}
+    </span>
   );
 }
 
