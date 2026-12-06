@@ -170,9 +170,7 @@ def due_close(company: dict, closes: list[dict]) -> str | None:
     period = _next_period(months[-1]["period"])
     now = utc_now()
     current = period_of(now.year, now.month)
-    # skip months the CEO already marked "nothing changed"
-    while any(c["period"] == period and c.get("skipped") for c in closes) and period < current:
-        period = _next_period(period)
+    # "Nothing changed" now files the month with last month's figures, so every month after the latest on file is due.
     if period >= current:
         return None
     return period

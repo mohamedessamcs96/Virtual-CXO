@@ -72,6 +72,14 @@ export function MonthlyCloseCard() {
               {due.label} close: {FIGS.length + data.watch.length} numbers to confirm · 2 minutes
             </h2>
             <p className="max-w-2xl text-[13px] text-muted-foreground">{data.buys}</p>
+            {data.catch_up && data.catch_up.months.length > 1 ? (
+              <p role="status" className={`max-w-2xl text-[13px] ${data.catch_up.board_blocked ? "font-medium text-danger" : "text-muted-foreground"}`}>
+                {`You're ${data.catch_up.months.length} months behind: ${data.catch_up.months.join(", ")}. `}
+                {data.catch_up.board_blocked
+                  ? `The board won't advise until ${data.catch_up.unblocks_at} is in. Close each month in turn; if a month looked like the one before, use "Nothing changed" to copy it.`
+                  : "Close each month in turn; the next one appears after you save."}
+              </p>
+            ) : null}
           </div>
           <div className="w-48 space-y-1">
             <div className="flex justify-between text-xs text-muted-foreground">
@@ -141,7 +149,7 @@ export function MonthlyCloseCard() {
           </p>
           <div className="flex flex-wrap gap-2">
             <Button variant="ghost" onClick={() => save.mutate({ period: due.period, skipped: true })} disabled={save.isPending}>
-              Nothing changed this month
+              Nothing changed: copy last month
             </Button>
             <Button onClick={submit} disabled={save.isPending || done === 0}>
               {save.isPending ? <LoaderCircle className="animate-spin" /> : <Check />} {missing.length ? "Save" : "Save the close"}

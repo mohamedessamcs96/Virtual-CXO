@@ -25,7 +25,7 @@ from ..board.ask import ask_agent
 from ..board.llm import llm_enabled, model_name, provider, scripted_reason
 from ..board.orchestrator import rerun_with_overrides, run_session
 from ..lib.company import empty_company, missing_required
-from ..lib.fmt import long_label, now_iso, now_ms, parse_ms
+from ..lib.fmt import add_months, long_label, now_iso, now_ms, parse_ms, period_of, utc_now
 from ..plan.engine import PlanError, add_initiative, approve_quarter, drop_initiative, generate_plan, reforecast, replan
 from ..quant.calibration import stamp
 from ..quant.milp import SOLVER_NAME
@@ -311,7 +311,17 @@ def _get(request, parts):
         filled = [m for m in company["months"] if m.get("revenue") is not None]
         last_close = next((c for c in cl if c.get("complete") or c.get("skipped")), None)
         draft = next((c for c in cl if c["period"] == period), None) if period else None
-        return _json({"due": {"period": period, "label": long_label(period)} if period else None, "draft": draft, "prefill": filled[-1] if filled else None, "last_close": last_close, **close_questions(company, entries, acts, cl)})
+        # How far behind the books are, and which month lifts the board's freshness block (newest month at most 2 months old).
+        now = utc_now()
+        last_ended = period_of(*add_months(now.year, now.month, -1))
+        behind, p = [], period
+        while p and p <= last_ended and len(behind) < 24:
+            behind.append(p)
+            y, m = (int(x) for x in p.split("-"))
+            p = period_of(*add_months(y, m, 1))
+        unblock = period_of(*add_months(now.year, now.month, -2))
+        catch_up = {"months": [long_label(x) for x in behind], "board_blocked": bool(filled) and filled[-1]["period"] < unblock, "unblocks_at": long_label(unblock)}
+        return _json({"catch_up": catch_up, "due": {"period": period, "label": long_label(period)} if period else None, "draft": draft, "prefill": filled[-1] if filled else None, "last_close": last_close, **close_questions(company, entries, acts, cl)})
     if res == "recommendations":
         plan = store.plan_get(tenant)
         in_plan = {i["key"] for i in (plan or {}).get("initiatives", []) if i["status"] not in ("dropped", "reversed")}
@@ -565,7 +575,13 @@ def _post(request, parts):
             return _json({"error": "invalid_request"}, 400)
         existing = next((c for c in store.closes_list(tenant) if c["period"] == d.period), None)
         figures = {"revenue": None, "direct_cost": None, "opex": None, "cash": None, **((existing or {}).get("figures") or {}), **{k: v for k, v in (d.figures or {}).items()}}
-        complete = not d.skipped and all(v is not None for v in figures.values())
+        if d.skipped:
+            # "Nothing changed" means the same figures as the month before: it becomes a month on file, so the
+            # Dashboard and the freshness check move forward instead of staying stuck on the old month.
+            prev = [m for m in company["months"] if m["period"] < d.period and m.get("revenue") is not None]
+            if prev:
+                figures = {k: prev[-1].get(k) for k in ("revenue", "direct_cost", "opex", "cash")}
+        complete = all(v is not None for v in figures.values())
         rec = {"period": d.period, "figures": figures, "watch": {**((existing or {}).get("watch") or {}), **(d.watch or {})}, "saved_at": now_iso(), "complete": complete}
         judgement = d.judgement or (existing or {}).get("judgement")
         if judgement:
