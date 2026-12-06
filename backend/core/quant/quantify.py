@@ -195,7 +195,7 @@ def quantify(*, session_id: str, assumptions: list[dict], options: list[dict], c
         is_opt = s["option_id"] == "opt-optimal" and optimum is not None
         plan = optimum.plan.copy() if is_opt else plan_from_levers(p, s["levers"])
         for c in p.channels:  # round to presentable values
-            plan.spend[c.id] = jround(plan.spend[c.id] / 5) * 5
+            plan.spend[c.id] = jround(plan.spend[c.id] / p.spendStep) * p.spendStep
         fixed = solve_program(p, {"kind": "fixed", "plan": plan}, extra)
         shadow = optimum.shadow if is_opt else fixed.shadow
         binding = list(optimum.binding if is_opt else fixed.binding)

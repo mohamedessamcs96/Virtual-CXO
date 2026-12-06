@@ -418,5 +418,5 @@ export type DataHealth = {
     fix?: string;
   }[];
   sources: { name: string; kind: "upload" | "manual" | "connector"; last_ingested: string; freshness: GateStatus; rows: number }[];
-  remediation: { id: string; title: string; why: string; confidence_gain: number; effort: "5 min" | "15 min" | "1 hour"; unlocks?: string }[];
+  remediation: { id: string; href?: string; title: string; why: string; confidence_gain: number; effort: string; unlocks?: string }[];
 };

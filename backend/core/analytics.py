@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import math
 
-from .lib.company import complete, is_consumer
+from .lib.company import complete, is_consumer, money_step
 from .lib.fmt import add_months, fixed, fmt_money, now_iso, period_label, period_of, utc_now
 from .lib.forecast import forecast
 from .lib.metrics import cash_cover_months, cover_target as cover_target_for, runway_months
@@ -260,11 +260,12 @@ def derive_snapshot(c: dict) -> dict:
         return {"lever_id": lid, "label": label, "type": typ, "lb": lb, "ub": ub if ub is not None else max(step * 10, round_js((v * 2) / step) * step), "step": step, "current_value": v, "unit": unit, "owner_agent": owner, "lead_time_days": lead, "reversibility": revers}
 
     reps = com.get("sales_reps") or 0
+    spend_step = money_step(c)
     days0 = COLLECTION_DAYS.get((c.get("business") or {}).get("collection_days") or "", 60)
     levers = [
-        lever("spend.channel.meta", "Meta ads spend", com.get("spend_meta") or 0, f"{cur}/mo", "cmo", "continuous", 7, "free", 5000),
-        lever("spend.channel.google", "Google ads spend", com.get("spend_google") or 0, f"{cur}/mo", "cmo", "continuous", 7, "free", 5000),
-        lever("spend.channel.outbound", "Outbound programme", com.get("spend_outbound") or 0, f"{cur}/mo", "cmo", "continuous", 21, "free", 5000),
+        lever("spend.channel.meta", "Meta ads spend", com.get("spend_meta") or 0, f"{cur}/mo", "cmo", "continuous", 7, "free", spend_step),
+        lever("spend.channel.google", "Google ads spend", com.get("spend_google") or 0, f"{cur}/mo", "cmo", "continuous", 7, "free", spend_step),
+        lever("spend.channel.outbound", "Outbound programme", com.get("spend_outbound") or 0, f"{cur}/mo", "cmo", "continuous", 21, "free", spend_step),
         lever("headcount.sales", "Sales reps", reps, "reps", "cso", "integer", 45, "costly", 1, ub=reps + 3, lb=max(0, reps - 2)),
         lever("price.list", "List price change", 0, "%", "cfo", "continuous", 30, "costly", 1, ub=15, lb=-10),
         # Levers from the business profile (Scenario Lab): simple, stated rules until their decision classes ship.
@@ -315,14 +316,17 @@ def derive_snapshot(c: dict) -> dict:
 
     remediation = []
     if com.get("leads_per_month") is None:
-        remediation.append({"id": "r-leads", "title": "Add qualified leads per month", "why": "Lets the board relate spend to pipeline instead of relying on industry priors.", "confidence_gain": 0.15, "effort": "5 min", "unlocks": "Budget allocation → Recommended"})
+        remediation.append({"id": "r-leads", "href": "/onboarding?step=4", "title": "Add enquiries per month" if is_consumer(c) else "Add qualified leads per month", "why": "Lets the board relate spend to pipeline instead of relying on industry priors.", "confidence_gain": 0.15, "effort": "5 min", "unlocks": "Budget allocation → Recommended"})
     if n < 12:
-        remediation.append({"id": "r-history", "title": f"Add {12 - n} more months of financials", "why": "Twelve months lets forecasts use the full trend.", "confidence_gain": 0.12, "effort": "15 min"})
+        remediation.append({"id": "r-history", "href": "/onboarding?step=3", "title": f"Add {12 - n} more months of financials", "why": "Twelve months lets forecasts use the full trend.", "confidence_gain": 0.12, "effort": "15 min"})
     if com.get("win_rate_pct") is None:
-        remediation.append({"id": "r-win", "title": "Add your win rate", "why": "Sales hiring decisions use it to size what a new rep can close.", "confidence_gain": 0.1, "effort": "5 min", "unlocks": "Headcount → Recommended"})
+        remediation.append({"id": "r-win", "href": "/onboarding?step=4", "title": "Add the share of enquiries that buy" if is_consumer(c) else "Add your win rate", "why": "Sales hiring decisions use it to size what a new rep can close.", "confidence_gain": 0.1, "effort": "5 min", "unlocks": "Headcount → Recommended"})
     if util is None and not is_consumer(c):
-        remediation.append({"id": "r-util", "title": "Add billable utilization", "why": "Unlocks capacity and contractor decisions.", "confidence_gain": 0.08, "effort": "5 min"})
-    remediation.append({"id": "r-upload", "title": "Upload ledger exports for exact reconciliation", "why": "Manual totals work; ledger detail lets the board reconcile to the account level.", "confidence_gain": 0.06, "effort": "1 hour"})
+        remediation.append({"id": "r-util", "href": "/onboarding?step=4", "title": "Add billable utilization", "why": "Unlocks capacity and contractor decisions.", "confidence_gain": 0.08, "effort": "5 min"})
+    if com.get("spend_meta") is None and com.get("spend_google") is None and com.get("spend_outbound") is None:
+        remediation.append({"id": "r-spend", "href": "/onboarding?step=4", "title": "Add your monthly ad spend (or say you run none)", "why": "Marketing questions need today's budget per channel to compare against.", "confidence_gain": 0.12, "effort": "2 min", "unlocks": "Budget allocation"})
+    if months_old > 2:
+        remediation.append({"id": "r-fresh", "href": "/app", "title": "Enter your latest monthly close", "why": "The board is advising on old numbers until the recent months are in.", "confidence_gain": 0.1, "effort": "2 min"})
 
     data_health = {
         "overall": "directional" if any(g["status"] == "fail" for g in gates) else "recommended",
@@ -368,7 +372,7 @@ def derive_snapshot(c: dict) -> dict:
     metrics.append(metric("spend.marketing.total", "Total marketing spend per month", total_spend, "money", money(total_spend), "cmo"))
     leads = com.get("leads_per_month")
     if leads is not None:
-        metrics.append(metric("leads.month", "Qualified leads per month", leads, "count", _num(leads), "cmo"))
+        metrics.append(metric("leads.month", "Enquiries per month" if is_consumer(c) else "Qualified leads per month", leads, "count", _num(leads), "cmo"))
     if leads:
         metrics.append(metric("cost_per_lead", "Marketing cost per qualified lead", total_spend / leads, "money", fmt_money(total_spend / leads, currency=cur, precise=True), "cmo"))
     if com.get("sales_reps") is not None:

@@ -202,11 +202,12 @@ def build_package(rec: dict, q: dict, inputs: dict, assumptions: list[dict], rat
     cur = company["profile"].get("currency") or "EGP"
     metric = lambda mid: next((m for m in snapshot["metrics"] if m["id"] == mid), None)  # noqa: E731
     leads = metric("leads.month")
-    outbound_now = company["commercial"].get("spend_outbound") or 0
-    outbound_plan = lead["plan"]["spend"]["outbound"] * 1000
-    total = (metric("spend.marketing.total") or {}).get("value") or 1
-    extra_share = max(0, outbound_plan - outbound_now) / max(1, total) if outbound_now > 0 else 0
-    leads_target = jround(leads["value"] * (1 + 0.6 * extra_share)) if leads else None
+    # The leads the plan needs scale with the extra spend it adds across every channel, not only outbound.
+    com = company["commercial"]
+    spend_now = sum(com.get(f"spend_{ch}") or 0 for ch in ("meta", "google", "outbound"))
+    spend_plan = sum(v * 1000 for v in lead["plan"]["spend"].values())
+    extra_share = max(0, spend_plan - spend_now) / max(1, spend_now) if spend_now > 0 else 0
+    leads_target = jround(leads["value"] * (1 + 0.6 * min(extra_share, 2))) if leads and extra_share > 0 else None
     if leads_target:
         facts.append({"value": leads_target, "kind": "count", "prov": {"kind": "derived", "ref": "trigger.leads", "label": "Qualified leads the plan needs per month"}})
     rationale = check_groundedness(rationale_text, facts)
@@ -224,7 +225,7 @@ def build_package(rec: dict, q: dict, inputs: dict, assumptions: list[dict], rat
     floor = company["objective"].get("cash_floor")
 
     if leads and leads_target:
-        w1 = {"metric": "Qualified leads / month", "current": leads["display"], "trigger": f"< {leads_target} within 60 days → revert outbound budget", "prov": {"kind": "metric", "ref": "leads.month", "label": leads["label"], "snapshot": snap}, "metric_id": "leads.month", "value": leads["value"], "threshold": leads_target, "direction": "below", "action": "revert", "kind": "count"}
+        w1 = {"metric": leads["label"], "current": leads["display"], "trigger": f"< {leads_target} within 60 days → undo the budget change", "prov": {"kind": "metric", "ref": "leads.month", "label": leads["label"], "snapshot": snap}, "metric_id": "leads.month", "value": leads["value"], "threshold": leads_target, "direction": "below", "action": "revert", "kind": "count"}
     else:
         w1 = {"metric": "Revenue / month", "current": rev_m["display"], "trigger": "Below trend two months running → reconvene the board", "prov": {"kind": "metric", "ref": "revenue.month.latest", "label": rev_m["label"], "snapshot": snap}, "metric_id": "revenue.month.latest", "value": rev_m["value"], "threshold": rev_m["value"] * 0.95, "direction": "below", "action": "reconvene", "kind": "money"}
     if cpl:
@@ -260,7 +261,7 @@ def build_package(rec: dict, q: dict, inputs: dict, assumptions: list[dict], rat
         "tradeoff_statement": tradeoff,
         "assumptions": assumptions,
         "failure_scenario": {
-            "text": grounded_to_string(failure) or "Outbound cannot convert the extra budget into meetings.",
+            "text": grounded_to_string(failure) or "The extra spend does not turn into more leads and customers.",
             "trigger": f"Qualified leads below {leads_target} a month within 60 days" if leads_target else "Revenue below its trend for two consecutive months",
             "prov": {"kind": "derived", "ref": "trigger.leads", "label": "Qualified leads the plan needs per month", "detail": f"Today's {leads['display']} a month scaled by the plan's extra outbound spend"} if leads_target else {"kind": "metric", "ref": "revenue.month.latest", "label": "Monthly revenue vs trend", "snapshot": snap},
         },

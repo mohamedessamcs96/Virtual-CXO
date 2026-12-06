@@ -121,6 +121,7 @@ class Commercial(BaseModel):
     pipeline_coverage: Num
     utilization_pct: Num
     top_client_share_pct: Num
+    ad_sales_share_pct: Num = None
 
 
 class CompanyInput(BaseModel):

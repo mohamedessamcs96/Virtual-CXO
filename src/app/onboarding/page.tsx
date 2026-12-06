@@ -96,7 +96,9 @@ export default function OnboardingPage() {
       .then((d: CompanyState | null) => {
         if (d) {
           loaded.current = true;
-          setC(d);
+          // ?step=N opens a given step directly (links from Data Health and the Decision Room).
+          const want = Number(new URLSearchParams(window.location.search).get("step"));
+          setC(Number.isInteger(want) && want >= 0 && want <= 5 && new URLSearchParams(window.location.search).has("step") ? { ...d, step: want } : d);
         }
       });
   }, [router]);
@@ -586,14 +588,25 @@ function StepCommercial({ c, set }: StepProps) {
             <Field label={kind === "consumer" ? "Direct selling spend / month" : "Outbound spend / month"} htmlFor="outbound" hint={kind === "consumer" ? "Promoters, flyers, partnerships, B2B outreach" : "Tools, lists, events, SDRs"}>
               <NumInput id="outbound" value={com.spend_outbound} onChange={up("spend_outbound")} suffix={cur} />
             </Field>
-            <Field label={kind === "consumer" ? "Share of offers that close" : "Win rate"} htmlFor="win" hint="Optional">
-              <NumInput id="win" value={com.win_rate_pct} onChange={up("win_rate_pct")} suffix="%" />
-            </Field>
-            <Field label={kind === "consumer" ? "Enquiries / month" : "Qualified leads / month"} htmlFor="leads" hint="Optional">
-              <NumInput id="leads" value={com.leads_per_month} onChange={up("leads_per_month")} />
-            </Field>
           </div>
         )}
+      </section>
+      {/* Asked of every business, with or without sales staff: the board relates spend to these. */}
+      <section className="space-y-3">
+        <h2 className="text-sm font-semibold">{kind === "consumer" ? "Enquiries and buyers" : "Leads and deals"}</h2>
+        <div className="grid gap-4 sm:grid-cols-3">
+          <Field label={kind === "consumer" ? "Enquiries / month" : "Qualified leads / month"} htmlFor="leads" hint="Optional">
+            <NumInput id="leads" value={com.leads_per_month} onChange={up("leads_per_month")} />
+          </Field>
+          <Field label={kind === "consumer" ? "Share of enquiries that buy" : "Win rate"} htmlFor="win" hint="Optional">
+            <NumInput id="win" value={com.win_rate_pct} onChange={up("win_rate_pct")} suffix="%" />
+          </Field>
+          {noAds ? null : (
+            <Field label="Share of sales that come from ads" htmlFor="adshare" hint="Optional, a rough guess is fine">
+              <NumInput id="adshare" value={com.ad_sales_share_pct ?? null} onChange={up("ad_sales_share_pct")} suffix="%" />
+            </Field>
+          )}
+        </div>
       </section>
       <section className="space-y-3">
         <h2 className="text-sm font-semibold">

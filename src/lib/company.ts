@@ -61,6 +61,8 @@ export type CompanyState = {
     pipeline_coverage: number | null;
     utilization_pct: number | null;
     top_client_share_pct: number | null;
+    /** Rough share of sales that come from paid ads; anchors the ad response curve. */
+    ad_sales_share_pct?: number | null;
   };
 };
 

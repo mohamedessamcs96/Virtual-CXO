@@ -13,7 +13,7 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
-from ..lib.company import complete
+from ..lib.company import complete, money_step, size_scale
 from ..lib.fmt import jround
 from ..lib.metrics import cash_cover_months
 from .calibration import NEUTRAL
@@ -63,6 +63,7 @@ class ModelParams:
     monthlyDiscount: float
     grossMargin: float
     annualRevenue: float
+    spendStep: float = 5  # budget rounding step, in thousands
 
     def channel(self, cid: str) -> Channel:
         return next(c for c in self.channels if c.id == cid)
@@ -127,15 +128,19 @@ def assumptions_for(c: dict) -> list[dict]:
     win = com.get("win_rate_pct")
     floor = c["objective"].get("cash_floor") or 0
     rev_m = _monthly_revenue(c)
+    # Minimums and rounding scale with the company: a 1,000/month ad budget must not round to zero.
+    sc, st = size_scale(c), money_step(c)
     # Channels the company has never used get defaults sized to the company, not to a mid-size firm.
-    absorb0 = _round_to(max(20_000, outbound * 0.75), 5_000) if outbound else _round_to(max(5_000, rev_m * 0.01), 5_000)
-    halfsat0 = _round_to(max(30_000, meta * 0.95), 5_000) if meta else _round_to(max(5_000, rev_m * UNTRIED_HALF_SAT), 5_000)
-    return [
-        {"id": "a-absorb", "text": "Outbound team can absorb extra budget each month without new hires", "value": absorb0, "unit": f"{cur}/mo", "min": 0, "max": _round_to(max(90_000, outbound * 2), 5_000), "step": 5_000, "source": "agent_judgment", "confidence": 0.6, "owner_agent": "cso", "expires": "2027-02-28", "editable": True},
+    absorb0 = _round_to(max(20_000 * sc, outbound * 0.75), st) if outbound else _round_to(max(5_000 * sc, rev_m * 0.01), st)
+    halfsat0 = _round_to(max(30_000 * sc, meta * 0.95), st) if meta else _round_to(max(5_000 * sc, rev_m * UNTRIED_HALF_SAT), st)
+    share = com.get("ad_sales_share_pct")
+    extra = [{"id": "a-adshare", "text": "Share of sales that come from paid ads (anchors the ad response curves)", "value": max(0, min(100, share)), "unit": "%", "min": 0, "max": 100, "step": 5, "source": "ceo_stated", "confidence": 0.7, "owner_agent": "cmo", "expires": "2027-03-31", "editable": True}] if share is not None and (meta or com.get("spend_google")) else []
+    return extra + [
+        {"id": "a-absorb", "text": "Outbound team can absorb extra budget each month without new hires", "value": absorb0, "unit": f"{cur}/mo", "min": 0, "max": _round_to(max(90_000 * sc, outbound * 2), st), "step": st, "source": "agent_judgment", "confidence": 0.6, "owner_agent": "cso", "expires": "2027-02-28", "editable": True},
         {"id": "a-winrate", "text": "Win rate on new deals", "value": win if win is not None else 20, "unit": "%", "min": 5, "max": 50, "step": 1, "source": "ceo_stated" if win is not None else "benchmark", "confidence": 0.8 if win is not None else 0.5, "owner_agent": "cso", "expires": "2027-01-31", "editable": True},
         {"id": "a-ramp", "text": "Months for a new sales rep to reach full productivity", "value": 4, "unit": "months", "min": 2, "max": 8, "step": 1, "source": "benchmark", "confidence": 0.7, "owner_agent": "chro", "expires": "2027-05-31", "editable": True},
         {"id": "a-repcost", "text": "Fully loaded monthly cost per sales rep", "value": rep_cost if rep_cost is not None else 35_000, "unit": f"{cur}/mo", "min": 5_000, "max": _round_to(max(120_000, (rep_cost if rep_cost is not None else 35_000) * 2), 1_000), "step": 1_000, "source": "ceo_stated" if rep_cost is not None else "benchmark", "confidence": 0.95 if rep_cost is not None else 0.5, "owner_agent": "chro", "expires": "2027-06-30", "editable": True},
-        {"id": "a-halfsat", "text": "Meta spend at which returns halve (half-saturation)", "value": halfsat0, "unit": f"{cur}/mo", "min": 10_000, "max": _round_to(max(250_000, meta * 3), 5_000), "step": 5_000, "source": "benchmark", "confidence": 0.55, "owner_agent": "cmo", "expires": "2027-01-31", "editable": True},
+        {"id": "a-halfsat", "text": "Meta spend at which returns halve (half-saturation)", "value": halfsat0, "unit": f"{cur}/mo", "min": _round_to(10_000 * sc, st), "max": _round_to(max(250_000 * sc, meta * 3), st), "step": st, "source": "benchmark", "confidence": 0.55, "owner_agent": "cmo", "expires": "2027-01-31", "editable": True},
         {"id": "a-floor", "text": "Cash floor (hard constraint, change in Settings)", "value": floor, "unit": cur, "min": 0, "max": max(10_000_000, floor * 3), "step": 100_000, "source": "ceo_stated", "confidence": 1, "owner_agent": "cfo", "expires": "2027-12-31", "editable": False},
     ]
 
@@ -163,17 +168,18 @@ UNTRIED_CEILING = 0.12
 UNTRIED_SIGMA = 0.6
 
 
-def _channel(cid: str, lever_id: str, label: str, current_k: float, lam: float, half_sat_k: float, sigma_m: float, untried_M: float | None = None) -> Channel:
+def _channel(cid: str, lever_id: str, label: str, current_k: float, lam: float, half_sat_k: float, sigma_m: float, untried_M: float | None = None, sc: float = 1.0) -> Channel:
+    """Values in thousands. sc (size_scale) shrinks the minimums for small companies; 1 leaves them unchanged."""
     alpha = 0.9
     if current_k <= 0 and untried_M is not None:
-        k = max(5, half_sat_k / (1 - lam))
-        return Channel(cid, lever_id, label, max(1.0, untried_M), k, alpha, lam, 0, 0, max(10, half_sat_k * 2), max(sigma_m, UNTRIED_SIGMA))
-    k = max(15, half_sat_k / (1 - lam))
-    a0 = max(1, current_k / (1 - lam))
+        k = max(5 * sc, half_sat_k / (1 - lam))
+        return Channel(cid, lever_id, label, max(sc, untried_M), k, alpha, lam, 0, 0, max(10 * sc, half_sat_k * 2), max(sigma_m, UNTRIED_SIGMA))
+    k = max(15 * sc, half_sat_k / (1 - lam))
+    a0 = max(sc, current_k / (1 - lam))
     # marginal dy/dx at steady state = M·h'(a0)/(1-λ); solve for M from the prior
     h1 = (alpha * a0 ** (alpha - 1) * k**alpha) / (a0**alpha + k**alpha) ** 2
     M = (MARGINAL_PRIOR[cid] * (1 - lam)) / h1 if current_k > 0 else MARGINAL_PRIOR[cid] * k * 2.2
-    return Channel(cid, lever_id, label, M, k, alpha, lam, current_k, 0, max(60, current_k * 2.2), sigma_m)
+    return Channel(cid, lever_id, label, M, k, alpha, lam, current_k, 0, max(60 * sc, current_k * 2.2), sigma_m)
 
 
 def build_params(assumptions: list[dict], c: dict) -> ModelParams:
@@ -193,18 +199,31 @@ def build_params(assumptions: list[dict], c: dict) -> ModelParams:
     google = (com.get("spend_google") or 0) / 1000
     outbound = (com.get("spend_outbound") or 0) / 1000
     rev_m = avg(lambda m: m["revenue"]) / 1000
-    new_half = max(5, rev_m * UNTRIED_HALF_SAT)
+    sc = size_scale(c)
+    # An untried channel's half-saturation: 2.5% of revenue, or half of today's total ad budget when a
+    # small company already spends a large share of its revenue on ads.
+    new_half = max(5 * sc, rev_m * UNTRIED_HALF_SAT, 0.5 * (meta + google + outbound))
     new_M = UNTRIED_CEILING * max(0, avg(lambda m: m["revenue"] - m["direct_cost"])) / 1000
-    ob = _channel("outbound", "spend.channel.outbound", "Outbound", outbound, 0.4, max(40, outbound * 1.8) if outbound > 0 else new_half, 0.15 + (1 - conf["a-winrate"]) * 0.35, new_M)
+    ob = _channel("outbound", "spend.channel.outbound", "Outbound", outbound, 0.4, max(40 * sc, outbound * 1.8) if outbound > 0 else new_half, 0.15 + (1 - conf["a-winrate"]) * 0.35, new_M, sc)
     ob.M *= win_scale
     rep_k = v["a-repcost"] / 1000
     # Learning loop: scored decisions shift response levels and rescale prior widths (see calibration.py).
     cal = c.get("calibration") or NEUTRAL
     channels = [
-        _channel("meta", "spend.channel.meta", "Meta ads", meta, 0.3, v["a-halfsat"] / 1000, 0.15 + (1 - conf["a-halfsat"]) * 0.25, new_M),
-        _channel("google", "spend.channel.google", "Google ads", google, 0.25, max(30, google * 1.05) if google > 0 else new_half, 0.2, new_M),
+        _channel("meta", "spend.channel.meta", "Meta ads", meta, 0.3, v["a-halfsat"] / 1000, 0.15 + (1 - conf["a-halfsat"]) * 0.25, new_M, sc),
+        _channel("google", "spend.channel.google", "Google ads", google, 0.25, max(30 * sc, google * 1.05) if google > 0 else new_half, 0.2, new_M, sc),
         ob,
     ]
+    # Anchor: when the CEO says roughly what share of sales comes from ads, scale the ad channels in use so
+    # today's spend produces that share of gross profit, instead of a benchmark return per pound.
+    if v.get("a-adshare") is not None:
+        used = [ch for ch in channels if ch.id in ("meta", "google") and ch.current > 0]
+        target = v["a-adshare"] / 100 * max(0, avg(lambda m: m["revenue"] - m["direct_cost"])) / 1000
+        modelled = sum(ch.M * hill_scalar(ch.current / (1 - ch.lam), ch.k, ch.alpha) for ch in used)
+        if used and target > 0 and modelled > 0:
+            for ch in used:
+                ch.M *= target / modelled
+                ch.sigmaM *= 0.7
     for ch in channels:
         ch.M *= cal["channel_mult"]
         ch.sigmaM *= cal["sigma_scale"]
@@ -213,7 +232,7 @@ def build_params(assumptions: list[dict], c: dict) -> ModelParams:
         channels=channels,
         rep=Rep(gpPerMonth=rep_k * 1.85 * win_scale * cal["rep_mult"], decay=0.8, cost=rep_k, hireCost=jround(rep_k * 0.8), rampMonths=v["a-ramp"], startDelay=1, maxHires=3, sigma=0.25 * cal["sigma_scale"]),
         outboundAbsorb=v["a-absorb"] / 1000,
-        absorbPerRep=max(15, rep_k * 0.65),
+        absorbPerRep=max(15 * sc, rep_k * 0.65),
         absorbSigma=(0.15 + (1 - conf["a-absorb"]) * 0.6) * cal["sigma_scale"],
         cash0=(months[-1]["cash"] if months else 0) / 1000,
         baseNet=avg(lambda m: m["revenue"] - m["direct_cost"] - m["opex"]) / 1000,
@@ -222,6 +241,7 @@ def build_params(assumptions: list[dict], c: dict) -> ModelParams:
         monthlyDiscount=1.22 ** (-1 / 12),
         grossMargin=max(0.05, gp12 / revenue12) if revenue12 else 0.35,
         annualRevenue=max(1, revenue12 / 1000),
+        spendStep=money_step(c) / 1000,
     )
 
 

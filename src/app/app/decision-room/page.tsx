@@ -15,6 +15,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Textarea } from "@/components/ui/input";
 import { EmptyState, PageHeader, Skeleton } from "@/components/ui/misc";
+import { missingInputs, outOfScope, Preflight } from "@/components/preflight";
 
 
 /** Disabled at onboarding: no data in their domain (§7.1, "disabled rather than left to speculate"). */
@@ -74,10 +75,20 @@ export default function DecisionRoomPage() {
     if (!touched) setParticipants(suggest(q).filter(allowed));
   };
 
-  const submit = (e?: React.FormEvent) => {
+  // Asked once per question: missing inputs it needs, or a warning that it can't be sized yet.
+  const [checked, setChecked] = React.useState<string | null>(null);
+  const asks = missingInputs(question, company);
+  const unsupported = outOfScope(question);
+  const preflight = checked === question.trim() && company && (asks.length > 0 || unsupported);
+
+  const submit = (e?: React.FormEvent, force = false) => {
     e?.preventDefault();
     const seated = participants.filter(allowed);
     if (question.trim().length < 8 || seated.length === 0) return;
+    if (!force && checked !== question.trim() && (asks.length > 0 || unsupported)) {
+      setChecked(question.trim());
+      return;
+    }
     create.mutate(
       { question: question.trim(), horizon_months: horizon, depth, participants: seated },
       { onSuccess: (s) => router.push(`/app/decision-room/${s.id}`) },
@@ -206,6 +217,7 @@ export default function DecisionRoomPage() {
               </fieldset>
                 </div>
               </details>
+              {preflight ? <Preflight key={checked} asks={asks} company={company} unsupported={unsupported} busy={create.isPending} onContinue={() => submit(undefined, true)} /> : null}
             </CardContent>
             <div className="flex flex-wrap items-center justify-between gap-3 border-t px-5 py-4">
               <span className="flex items-center gap-1.5 text-xs text-muted-foreground">

@@ -10,7 +10,7 @@ import { TierBadge } from "@/components/tier-badge";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { PageHeader, Progress, Skeleton } from "@/components/ui/misc";
+import { PageHeader, Skeleton } from "@/components/ui/misc";
 
 const GATE: Record<GateStatus, { icon: typeof CircleCheck; className: string; label: string }> = {
   pass: { icon: CircleCheck, className: "text-success", label: "Passing" },
@@ -20,7 +20,6 @@ const GATE: Record<GateStatus, { icon: typeof CircleCheck; className: string; la
 
 export default function DataHealthPage() {
   const { data, isLoading } = useDataHealth();
-  const [done, setDone] = React.useState<Set<string>>(new Set());
 
   return (
     <div className="space-y-6">
@@ -32,7 +31,7 @@ export default function DataHealthPage() {
         </div>
       ) : (
         <>
-          <NextActions data={data} done={done} onDone={(id) => setDone((s) => new Set(s).add(id))} />
+          <NextActions data={data} />
           <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_400px]">
             <Gates data={data} />
             <div className="space-y-6">
@@ -47,53 +46,48 @@ export default function DataHealthPage() {
   );
 }
 
-function NextActions({ data, done, onDone }: { data: DataHealth; done: Set<string>; onDone: (id: string) => void }) {
-  const total = data.remediation.reduce((a, r) => a + r.confidence_gain, 0);
-  const gained = data.remediation.filter((r) => done.has(r.id)).reduce((a, r) => a + r.confidence_gain, 0);
+function NextActions({ data }: { data: DataHealth }) {
+  // Each item is listed only while that data is missing; it drops off by itself once you save it.
+  const items = data.remediation;
   return (
     <Card className="overflow-hidden">
       <div className="grid gap-0 lg:grid-cols-[320px_minmax(0,1fr)]">
         <div className="space-y-3 border-b bg-primary-soft/40 p-5 lg:border-b-0 lg:border-e">
           <h2 className="text-lg font-semibold leading-snug text-primary">Next best actions</h2>
-          <p className="text-[13px] leading-relaxed text-muted-foreground">The quickest ways to firm up your board&apos;s answers, ranked by how much confidence each adds.</p>
-          <div className="space-y-1.5 pt-1">
-            <div className="flex justify-between text-xs text-muted-foreground">
-              <span>Confidence gained</span>
-              <span className="num">
-                +{Math.round(gained * 100)} of +{Math.round(total * 100)} pts
-              </span>
-            </div>
-            <Progress value={(gained / total) * 100} tone="success" label="Confidence gained" />
-          </div>
+          <p className="text-[13px] leading-relaxed text-muted-foreground">
+            {items.length
+              ? "Data the board is missing, most useful first. Each button opens the screen where you enter it; the item disappears once it's saved."
+              : "Nothing missing. The board has every input it uses."}
+          </p>
         </div>
-        <ol className="divide-y">
-          {data.remediation.map((r, i) => {
-            const isDone = done.has(r.id);
-            return (
-              <li key={r.id} className={cn("flex flex-wrap items-center gap-4 px-5 py-4", isDone && "bg-success-soft/30")}>
-                <span className={cn("num flex size-6 shrink-0 items-center justify-center rounded-full text-xs font-semibold", isDone ? "bg-success text-white" : "bg-muted")}>
-                  {isDone ? <CircleCheck className="size-4" /> : i + 1}
-                </span>
+        {items.length ? (
+          <ol className="divide-y">
+            {items.map((r, i) => (
+              <li key={r.id} className="flex flex-wrap items-center gap-4 px-5 py-4">
+                <span className="num flex size-6 shrink-0 items-center justify-center rounded-full bg-muted text-xs font-semibold">{i + 1}</span>
                 <div className="min-w-0 flex-1 space-y-0.5">
-                  <p className={cn("text-sm font-medium", isDone && "line-through decoration-muted-foreground/50")}>{r.title}</p>
+                  <p className="text-sm font-medium">{r.title}</p>
                   <p className="text-xs text-muted-foreground">{r.why}</p>
                   <div className="flex flex-wrap gap-1.5 pt-1">
-                    <Badge tone="success">+{Math.round(r.confidence_gain * 100)} pts confidence</Badge>
                     <Badge>{r.effort}</Badge>
                     {r.unlocks ? <Badge tone="primary">{r.unlocks}</Badge> : null}
                   </div>
                 </div>
-                <Button size="sm" variant={i === 0 && !isDone ? "primary" : "secondary"} disabled={isDone} onClick={() => onDone(r.id)}>
-                  {isDone ? "Done" : r.id === "r-outliers" ? "Review rows" : (
-                    <>
-                      <Upload /> Upload
-                    </>
-                  )}
-                </Button>
+                {r.href ? (
+                  <Button size="sm" variant={i === 0 ? "primary" : "secondary"} asChild>
+                    <Link href={r.href}>
+                      Add it <ArrowRight />
+                    </Link>
+                  </Button>
+                ) : null}
               </li>
-            );
-          })}
-        </ol>
+            ))}
+          </ol>
+        ) : (
+          <div className="flex items-center gap-3 p-5 text-sm text-muted-foreground">
+            <CircleCheck className="size-5 text-success" /> All set.
+          </div>
+        )}
       </div>
     </Card>
   );
