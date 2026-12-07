@@ -6,6 +6,7 @@ import Link from "next/link";
 import { useConnectors, useDataHealth } from "@/lib/api";
 import type { DataHealth, GateStatus } from "@/lib/types";
 import { cn, fmtDate, fmtNumber } from "@/lib/utils";
+import { DataFix, GATE_FIX_KIND, REMEDIATION_FIX_KIND } from "@/components/data-fix";
 import { TierBadge } from "@/components/tier-badge";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -56,7 +57,7 @@ function NextActions({ data }: { data: DataHealth }) {
           <h2 className="text-lg font-semibold leading-snug text-primary">Next best actions</h2>
           <p className="text-[13px] leading-relaxed text-muted-foreground">
             {items.length
-              ? "Data the board is missing, most useful first. Each button opens the screen where you enter it; the item disappears once it's saved."
+              ? "Data the board is missing, most useful first. Each button opens a panel right here to type it in or upload it; the item disappears once it's saved."
               : "Nothing missing. The board has every input it uses."}
           </p>
         </div>
@@ -73,7 +74,13 @@ function NextActions({ data }: { data: DataHealth }) {
                     {r.unlocks ? <Badge tone="primary">{r.unlocks}</Badge> : null}
                   </div>
                 </div>
-                {r.href ? (
+                {REMEDIATION_FIX_KIND[r.id] ? (
+                  <DataFix kind={REMEDIATION_FIX_KIND[r.id]}>
+                    <Button size="sm" variant={i === 0 ? "primary" : "secondary"}>
+                      Add it here <ArrowRight />
+                    </Button>
+                  </DataFix>
+                ) : r.href ? (
                   <Button size="sm" variant={i === 0 ? "primary" : "secondary"} asChild>
                     <Link href={r.href}>
                       Add it <ArrowRight />
@@ -92,15 +99,6 @@ function NextActions({ data }: { data: DataHealth }) {
     </Card>
   );
 }
-
-// Where each gate's fix is entered: financial months in onboarding step 4, sales figures in step 5, the latest month in the dashboard's monthly close.
-const GATE_FIX: Record<string, string> = {
-  history: "/onboarding?step=3",
-  completeness: "/onboarding?step=4",
-  freshness: "/app#monthly-close",
-  consistency: "/onboarding?step=3",
-  outliers: "/onboarding?step=3",
-};
 
 function Gates({ data }: { data: DataHealth }) {
   const passing = data.gates.filter((g) => g.status === "pass").length;
@@ -134,11 +132,11 @@ function Gates({ data }: { data: DataHealth }) {
                   {g.fix ? (
                     <div className={cn("mt-2 flex flex-wrap items-center justify-between gap-2 rounded-lg p-2.5 text-[13px]", g.status === "fail" ? "bg-danger-soft/60" : "bg-warning-soft/60")}>
                       <span>{g.fix}</span>
-                      <Button size="sm" variant="secondary" asChild>
-                        <Link href={GATE_FIX[g.id] ?? "/onboarding"}>
-                          Fix this <ArrowRight />
-                        </Link>
-                      </Button>
+                      <DataFix kind={GATE_FIX_KIND[g.id] ?? "months"}>
+                        <Button size="sm" variant="secondary">
+                          Fix it here <ArrowRight />
+                        </Button>
+                      </DataFix>
                     </div>
                   ) : null}
                 </div>
@@ -205,11 +203,11 @@ function Sources({ data }: { data: DataHealth }) {
             );
           })}
         </ul>
-        <Button variant="secondary" className="mt-4 w-full" asChild>
-          <Link href="/onboarding">
+        <DataFix kind="months">
+          <Button variant="secondary" className="mt-4 w-full">
             <Upload /> Upload a file or update numbers
-          </Link>
-        </Button>
+          </Button>
+        </DataFix>
       </CardContent>
     </Card>
   );

@@ -100,6 +100,8 @@ async function request<T>(path: string, init?: RequestInit & { idempotencyKey?: 
 const post = <T,>(path: string, body: unknown, idempotencyKey?: string) =>
   request<T>(path, { method: "POST", body: JSON.stringify(body), idempotencyKey });
 
+export type RunwayCross = { months: number | null; period: string | null; label: string | null; extrapolated: boolean };
+
 /** The Scenario Lab's result, as the Django backend returns it (backend/core/quant/scenario.py). */
 export type SimResult = {
   op_profit: Estimate;
@@ -110,6 +112,9 @@ export type SimResult = {
   cash_floor: number;
   floor_breach_month: string | null;
   cash_path: { period: string; p50: number; p10: number; p90: number; band: [number, number] }[];
+  /** When the median cash path crosses the floor and zero; past month 12 it extrapolates month 12's pace. */
+  lasts?: { floor: RunwayCross; zero: RunwayCross; monthly_change_m12: number; lookahead: number };
+  cash_in?: { amount: number; month: number; label: string } | null;
   tornado: { param: string; low: number; high: number; swing: number }[];
   components: Record<"meta" | "google" | "outbound" | "reps" | "price" | "utilization" | "opex" | "hires" | "discount" | "client", number>;
   collection_cash: number;
@@ -327,5 +332,8 @@ export const uploadFile = (name: string) =>
     rows: number;
     mapping: { source: string; sample: string; target: string; confidence: number }[];
   }>("/ingest/files", { name });
+
+/** Save the whole company record (the same one onboarding fills in). */
+export const saveCompany = (c: CompanyState) => request<CompanyState>("/company", { method: "PUT", body: JSON.stringify(c) });
 
 export const saveOnboarding = (answers: unknown) => post<{ ok: boolean }>("/onboarding/current/answers", answers);

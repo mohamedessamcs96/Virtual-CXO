@@ -3,12 +3,13 @@
 import * as React from "react";
 import { useRouter } from "next/navigation";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { Bookmark, LoaderCircle, MessagesSquare, RotateCcw, Trash2, TriangleExclamationPoint } from "lucide-react";
+import { Bookmark, Banknote, Hourglass, LoaderCircle, MessagesSquare, RotateCcw, SquarePen, Trash2, TriangleExclamationPoint } from "lucide-react";
 import { AGENTS } from "@/lib/agents";
-import { simulateScenario, useLevers, usePresets } from "@/lib/api";
+import { errorText, simulateScenario, useDataHealth, useLevers, usePresets, type RunwayCross, type SimResult } from "@/lib/api";
 import type { Lever } from "@/lib/types";
 import { cn, fmtMoney, fmtValue } from "@/lib/utils";
 import { AgentAvatar } from "@/components/agent-avatar";
+import { DataFix, GATE_FIX_KIND } from "@/components/data-fix";
 import { CashFanChart, TornadoChart } from "@/components/charts/charts";
 import { EstimateText, Num } from "@/components/num";
 import { Badge } from "@/components/ui/badge";
@@ -73,10 +74,16 @@ export default function ScenarioLabPage() {
   });
 
   const changed = levers.data?.levers.filter((l) => values[l.lever_id] !== l.current_value) ?? [];
+  const raise = values["cash.raise"] ?? 0;
+  const anyChange = changed.length > 0 || raise > 0;
   const reset = () => setValues({});
+  // Today's plan, for the "without these changes" comparison. Same query key as an untouched Lab, so it's cached.
+  const baseSim = useQuery({ queryKey: ["simulate", base], queryFn: () => simulateScenario(base), enabled: anyChange && Object.keys(base).length > 0 });
 
   const bringToBoard = () => {
-    const desc = changed.map((l) => `${l.label} to ${fmtLever(l, values[l.lever_id])}`).join(", ");
+    const parts = changed.map((l) => `${l.label} to ${fmtLever(l, values[l.lever_id])}`);
+    if (raise > 0 && sim.data?.cash_in) parts.push(`with ${fmtMoney(raise)} of new money arriving in ${sim.data.cash_in.label}`);
+    const desc = parts.join(", ");
     try {
       sessionStorage.setItem("vcxo-prefill", `Should we change ${desc || "nothing"}? I've modelled it in the Scenario Lab.`);
     } catch {}
@@ -93,15 +100,27 @@ export default function ScenarioLabPage() {
         description="Move any lever and watch the model respond. Nothing here is committed, so use it to check the model behaves sensibly before you take it to the board."
         actions={
           <>
-            <Button variant="secondary" onClick={reset} disabled={!changed.length}>
+            <DataFix kind="months">
+              <Button variant="secondary">
+                <SquarePen /> Update numbers
+              </Button>
+            </DataFix>
+            <Button variant="secondary" onClick={reset} disabled={!anyChange}>
               <RotateCcw /> Reset to today
             </Button>
-            <Button onClick={bringToBoard} disabled={!changed.length}>
+            <Button onClick={bringToBoard} disabled={!anyChange}>
               <MessagesSquare /> Take to the board
             </Button>
           </>
         }
       />
+
+      <DataProblems />
+      {levers.error ? (
+        <p role="alert" className="rounded-xl border border-danger/40 bg-danger-soft/50 p-4 text-sm">
+          The Lab couldn&apos;t load your levers, so there is nothing to simulate yet. {errorText(levers.error)}
+        </p>
+      ) : null}
 
       <Presets onPick={(levers) => setValues(levers)} />
 
@@ -163,6 +182,13 @@ export default function ScenarioLabPage() {
             </CardContent>
           </Card>
 
+          <MoneyIn
+            amount={raise}
+            month={values["cash.raise_month"] ?? 1}
+            labels={r?.cash_path.map((c) => c.period) ?? []}
+            onChange={(amount, month) => setValues((s) => ({ ...s, "cash.raise": amount, "cash.raise_month": month }))}
+          />
+
           <Card>
             <CardHeader>
               <div>
@@ -208,6 +234,8 @@ export default function ScenarioLabPage() {
         </div>
 
         <div className="min-w-0 space-y-6">
+          <RunwayAnswer r={r} base={anyChange ? baseSim.data : undefined} computing={computing} />
+
           <section aria-label="Scenario outcome" aria-busy={computing} className="grid gap-4 sm:grid-cols-3">
             <OutcomeTile label="12-month operating profit" loading={!r}>
               {r ? (
@@ -241,7 +269,11 @@ export default function ScenarioLabPage() {
             <div role="alert" className="flex items-start gap-3 rounded-xl border border-danger/40 bg-danger-soft/50 p-4 text-sm">
               <TriangleExclamationPoint className="mt-0.5 size-4 shrink-0 text-danger" />
               <p>
-                <span className="font-semibold">This plan risks the cash floor.</span> The pessimistic (P10) cash path drops below {fmtMoney(r.cash_floor)} in {r.floor_breach_month}. The board would reject it as infeasible.
+                <span className="font-semibold">This plan risks the cash floor.</span> In a bad case (the P10 path), cash drops below {fmtMoney(r.cash_floor)} in {r.floor_breach_month}. The board would block it. Spend less, add money in, or lower the floor in{" "}
+                <DataFix kind="limits">
+                  <button className="font-medium text-primary underline-offset-2 hover:underline">your limits</button>
+                </DataFix>
+                .
               </p>
             </div>
           ) : null}
@@ -279,7 +311,7 @@ export default function ScenarioLabPage() {
             </CardContent>
           </Card>
 
-          {r ? (
+          {r && Object.values(r.components).some((v) => Math.abs(v) >= 1) ? (
             <Card>
               <CardHeader>
                 <CardTitle>Contribution by lever</CardTitle>
@@ -375,6 +407,125 @@ function Compare({ saved, current }: { saved: Saved[]; current: Record<string, n
           ))}
         </tbody>
       </table>
+    </div>
+  );
+}
+
+/** The headline a founder asks first: how long the cash lasts on this plan. */
+function RunwayAnswer({ r, base, computing }: { r: SimResult | undefined; base: SimResult | undefined; computing: boolean }) {
+  if (!r) return <Skeleton className="h-28 rounded-xl" />;
+  if (!r.lasts) return null; // an older backend that doesn't compute the runway answer yet
+  const { floor, zero, monthly_change_m12: pace } = r.lasts;
+  const when = (c: RunwayCross) => (c.label ? (c.months ? `${c.label} (${c.months} months)` : c.label) : null);
+  const extrapolated = (floor.label && floor.extrapolated) || (zero.label && zero.extrapolated);
+  return (
+    <Card className={cn("transition-opacity", computing && "opacity-60")}>
+      <CardContent className="flex items-start gap-4 pt-5">
+        <span className={cn("flex size-10 shrink-0 items-center justify-center rounded-xl", floor.months && floor.months <= 12 ? "bg-danger-soft text-danger" : "bg-primary-soft text-primary")}>
+          <Hourglass className="size-5" />
+        </span>
+        <div className="min-w-0 space-y-1.5">
+          <p className="text-[13px] font-medium text-muted-foreground">How long your cash lasts on this plan</p>
+          {floor.label?.startsWith("after") ? (
+            <p className="text-lg font-semibold leading-snug">
+              Above your floor ({fmtMoney(r.cash_floor)}) for more than {r.lasts.lookahead} months, <span className="num text-primary">past {floor.label.slice(6)}</span>.
+            </p>
+          ) : floor.label || zero.label ? (
+            <p className="text-lg font-semibold leading-snug">
+              {floor.label ? (
+                <>
+                  Above your floor ({fmtMoney(r.cash_floor)}) until <span className="num text-primary">{when(floor)}</span>
+                </>
+              ) : (
+                "Stays above your floor"
+              )}
+              {zero.label ? (
+                <>
+                  ; cash runs out <span className="num">{zero.label.startsWith("after") ? zero.label : `in ${when(zero)}`}</span>
+                </>
+              ) : null}
+              .
+            </p>
+          ) : (
+            <p className="text-lg font-semibold leading-snug">Your cash doesn&apos;t run down at this pace: it grows by {fmtMoney(pace)} a month by month 12.</p>
+          )}
+          {base?.lasts && base.lasts.floor.label !== floor.label ? (
+            <p className="text-[13px]">
+              Without these changes: <span className="num font-medium">{base.lasts.floor.label ? `above the floor until ${when(base.lasts.floor)}` : "stays above the floor"}</span>.
+            </p>
+          ) : null}
+          <p className="text-xs text-muted-foreground">
+            {r.cash_in ? `Includes ${fmtMoney(r.cash_in.amount)} arriving in ${r.cash_in.label}. ` : ""}
+            {extrapolated ? `The first 12 months are modelled; after that we assume month 12's pace (${fmtMoney(pace, { sign: true })} a month) continues, up to ${r.lasts.lookahead} months out.` : "Read off the median cash path below."}
+          </p>
+        </div>
+      </CardContent>
+    </Card>
+  );
+}
+
+/** A funding round, owner money or a loan: an amount arriving in one month. */
+function MoneyIn({ amount, month, labels, onChange }: { amount: number; month: number; labels: string[]; onChange: (amount: number, month: number) => void }) {
+  const [text, setText] = React.useState(amount ? String(amount) : "");
+  React.useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- follow resets and presets from the parent
+    setText(amount ? String(amount) : "");
+  }, [amount]);
+  return (
+    <Card>
+      <CardHeader>
+        <div>
+          <CardTitle className="flex items-center gap-2">
+            <Banknote className="size-4 text-muted-foreground" /> Money in
+          </CardTitle>
+          <CardDescription>A funding round, owner money or a loan. See how far it moves your runway.</CardDescription>
+        </div>
+      </CardHeader>
+      <CardContent className="grid grid-cols-[1fr_auto] gap-2">
+        <div className="relative">
+          <Input
+            aria-label="Amount of money in"
+            inputMode="numeric"
+            placeholder="0"
+            value={text}
+            onChange={(e) => {
+              const t = e.target.value.replace(/[^\d]/g, "");
+              setText(t);
+              onChange(Number(t || 0), month);
+            }}
+            className="num pe-12"
+          />
+          <span className="pointer-events-none absolute inset-y-0 end-3 flex items-center text-xs text-muted-foreground">EGP</span>
+        </div>
+        <select aria-label="Month the money arrives" value={month} onChange={(e) => onChange(amount, Number(e.target.value))} className="h-9 rounded-lg border bg-card px-2 text-sm">
+          {Array.from({ length: 12 }, (_, i) => (
+            <option key={i} value={i + 1}>
+              {labels[i] ?? `Month ${i + 1}`}
+            </option>
+          ))}
+        </select>
+      </CardContent>
+    </Card>
+  );
+}
+
+/** A failing data check makes every number here less trustworthy: say which, and fix it in place. */
+function DataProblems() {
+  const { data } = useDataHealth();
+  const bad = data?.gates.filter((g) => g.status === "fail") ?? [];
+  if (!bad.length) return null;
+  return (
+    <div role="alert" className="flex flex-wrap items-start justify-between gap-3 rounded-xl border border-warning/50 bg-warning-soft/50 p-4 text-sm">
+      <div className="flex min-w-0 flex-1 items-start gap-2">
+        <TriangleExclamationPoint className="mt-0.5 size-4 shrink-0 text-warning" aria-hidden />
+        <div className="space-y-1">
+          <p className="font-semibold">{bad.length === 1 ? `Your ${bad[0].label.toLowerCase()} check is failing, so these results start from out-of-date numbers.` : `${bad.length} data checks are failing, so these results start from out-of-date numbers.`}</p>
+          {bad.map((g) => (g.fix ? <p key={g.id} className="text-[13px] text-muted-foreground">{g.fix}</p> : null))}
+        </div>
+      </div>
+      <DataFix kind={GATE_FIX_KIND[bad[0].id] ?? "months"}>
+        <Button size="sm">Fix it here</Button>
+      </DataFix>
     </div>
   );
 }

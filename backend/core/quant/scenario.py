@@ -12,14 +12,53 @@ import time
 import numpy as np
 
 from ..analytics import derive_snapshot, snapshot_version
-from ..lib.fmt import jround
+from ..lib.fmt import add_months, jround, long_label, period_of, utc_now
 from .milp import Extra, solve_program
 from .calibration import Z80
 from .model import Plan, build_params, cover_today, current_plan, point_draw, prior_sigma, resolve_assumptions, simulate_plan, simulate_point
 from .quantify import SEED, make_draws, quantile_sorted, rng_for
 
 N = 2000
-MONTHS = ["Dec", "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov"]
+MONTHS_SHORT = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+LOOKAHEAD = 36  # how far past the 12-month model the runway answer extrapolates
+
+
+def _future(company: dict, k: int) -> str:
+    """The period k months after the newest month on file ('2027-03')."""
+    months = [m for m in company.get("months") or [] if m.get("cash") is not None]
+    last = months[-1]["period"] if months else None
+    if not last:
+        n = utc_now()
+        last = period_of(*add_months(n.year, n.month, -1))
+    y, m = (int(x) for x in last.split("-"))
+    return period_of(*add_months(y, m, k))
+
+
+def _short(period: str) -> str:
+    y, m = (int(x) for x in period.split("-"))
+    return f"{MONTHS_SHORT[m - 1]} {y % 100:02d}"
+
+
+def runway_answer(company: dict, p50: list[float], floor: float) -> dict:
+    """When the median cash path crosses the floor and zero. Inside the 12 modelled months it is read off
+    the path; after that, month 12's pace (the average change over months 10-12) is assumed to continue."""
+    h = len(p50)
+    pace = (p50[-1] - p50[-4]) / 3 if h >= 4 else (p50[-1] - p50[0]) / max(1, h - 1)
+
+    def cross(level: float) -> dict:
+        for t, v in enumerate(p50):
+            if v < level:
+                per = _future(company, t + 1)
+                return {"months": t + 1, "period": per, "label": long_label(per), "extrapolated": False}
+        if pace >= 0:
+            return {"months": None, "period": None, "label": None, "extrapolated": True}
+        k = h + int(np.ceil((p50[-1] - level) / -pace))
+        if k > LOOKAHEAD:
+            return {"months": None, "period": None, "label": f"after {long_label(_future(company, LOOKAHEAD))}", "extrapolated": True}
+        per = _future(company, k)
+        return {"months": k, "period": per, "label": long_label(per), "extrapolated": True}
+
+    return {"floor": cross(floor), "zero": cross(0.0), "monthly_change_m12": pace, "lookahead": LOOKAHEAD}
 COLLECTION_DAYS = {"Paid on the spot": 0, "30 days": 30, "60 days": 60, "90 days": 90, "Over 90 days": 120}
 
 
@@ -58,6 +97,9 @@ def simulate_scenario(levers: dict, company: dict) -> dict:
     disc_gp = 12 * (m_rev * ((1 - dsc) * (1 + dsc) - 1) - m_rev * (1 - p.grossMargin) * dsc)
     loss_gp = -12 * m_rev * (com["top_client_share_pct"] / 100) * (levers.get("client.top_loss", 0) / 100) * p.grossMargin if com.get("top_client_share_pct") is not None else 0
     collection_cash = -((levers.get("collection.days", days0) - days0) / 30) * m_rev
+    # Money in: a funding round, owner money or a loan, arriving in a chosen month (1-12), in EGP.
+    raise_k = max(0.0, levers.get("cash.raise", 0)) / 1000
+    raise_t = int(min(12, max(1, levers.get("cash.raise_month", 1))))
     extra = price_gp + rep_cut_gp + util_gp + opex_gp + hire_gp + disc_gp + loss_gp
 
     g = rng_for(SEED)
@@ -68,8 +110,8 @@ def simulate_scenario(levers: dict, company: dict) -> dict:
     b = simulate_plan(base, p, draws)
     uplifts = (a.gp - b.gp + extra_draw) * 1000
     t_idx = np.arange(1, p.horizon + 1)
-    paths = (a.path + collection_cash + (extra_draw[:, None] / 12) * t_idx[None, :]) * 1000
-    runways = a.runway + (extra_draw + collection_cash) / max(1, p.committedOutflow)
+    paths = (a.path + collection_cash + (extra_draw[:, None] / 12) * t_idx[None, :] + raise_k * (t_idx[None, :] >= raise_t)) * 1000
+    runways = a.runway + (extra_draw + collection_cash + raise_k) / max(1, p.committedOutflow)
 
     def q(arr, x):
         return quantile_sorted(np.sort(np.asarray(arr, dtype=float)), x)
@@ -85,12 +127,14 @@ def simulate_scenario(levers: dict, company: dict) -> dict:
         "prov": {"kind": "simulation", "ref": "scenario.op_profit_12m", "label": "12-month operating profit", "detail": f"{N:,} Monte Carlo draws · same response model and objective as board sessions", "snapshot": snap},
     }
     cash_path = []
-    for t, period in enumerate(MONTHS):
+    for t in range(p.horizon):
+        period = _short(_future(company, t + 1))
         col = paths[:, t]
         lo, hi = q(col, 0.1), q(col, 0.9)
         cash_path.append({"period": period, "p50": q(col, 0.5), "p10": lo, "p90": hi, "band": [lo, hi]})
     floor = p.floor * 1000
-    breach = next((c["period"] for c in cash_path if c["p10"] < floor), None)
+    breach_t = next((t for t, c in enumerate(cash_path) if c["p10"] < floor), None)
+    breach = long_label(_future(company, breach_t + 1)) if breach_t is not None else None
     runway = {"p50": q(runways, 0.5), "p10": q(runways, 0.1), "p90": q(runways, 0.9), "unit": "months", "prov": {"kind": "simulation", "ref": "scenario.runway_m12", "label": "Cash cover at month 12 (months of total cost)", "snapshot": snap}}
 
     # Level sensitivity: how much each parameter drives the plan's total contribution
@@ -131,7 +175,7 @@ def simulate_scenario(levers: dict, company: dict) -> dict:
             return lid.startswith("spend.") or lid in ("headcount.sales", "headcount.nonsales", "opex.change", "collection.days", "price.discount", "client.top_loss")
 
         for lid, v in levers.items():
-            if base0.get(lid) is not None and costs_cash(lid) and v > base0[lid]:
+            if base0.get(lid) is not None and costs_cash(lid) and v > base0[lid] and lid not in ("cash.raise", "cash.raise_month"):
                 warnings.append({"lever_id": lid, "text": f"With this setting cash can fall below your floor by {breach}."})
 
     return {
@@ -143,6 +187,8 @@ def simulate_scenario(levers: dict, company: dict) -> dict:
         "cash_floor": floor,
         "floor_breach_month": breach,
         "cash_path": cash_path,
+        "lasts": runway_answer(company, [c["p50"] for c in cash_path], floor),
+        "cash_in": {"amount": raise_k * 1000, "month": raise_t, "label": long_label(_future(company, raise_t))} if raise_k > 0 else None,
         "tornado": tornado,
         "components": {"meta": comp("meta"), "google": comp("google"), "outbound": comp("outbound"), "reps": reps_only, "price": price_gp * 1000, "utilization": util_gp * 1000, "opex": opex_gp * 1000, "hires": hire_gp * 1000, "discount": disc_gp * 1000, "client": loss_gp * 1000},
         "collection_cash": collection_cash * 1000,

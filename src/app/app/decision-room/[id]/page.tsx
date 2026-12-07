@@ -2,13 +2,14 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { useParams } from "next/navigation";
-import { ArrowLeft, CalendarCheck, HeartPulse, ListChecks, MessagesSquare, RotateCcw, ShieldCheck, Swords } from "lucide-react";
+import { useParams, useRouter } from "next/navigation";
+import { ArrowLeft, CalendarCheck, CircleCheck, HeartPulse, ListChecks, MessagesSquare, RotateCcw, ShieldCheck, Swords } from "lucide-react";
 import { usePackage, useSession, ApiError, errorText } from "@/lib/api";
 import { useBoardSession } from "@/lib/use-board-session";
 import { AgentColumn, LiveOptions, PhaseStepper, StatusLine, Transcript } from "@/components/board-session";
 import { DecisionPackageView, PackageAudit, PackageWork } from "@/components/decision-package";
 import { BoardTable } from "@/components/board-table";
+import { DataFix, type FixKind } from "@/components/data-fix";
 import { TierBadge } from "@/components/tier-badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -89,7 +90,7 @@ export default function SessionPage() {
         <TabsContent value="board" className="mt-4 space-y-4 focus-visible:outline-none">
           <StatusLine state={state} />
           <PhaseStepper state={state} />
-          {state.status === "abstained" && state.abstain ? <Abstention text={state.abstain.text} needs={state.abstain.needs} /> : null}
+          {state.status === "abstained" && state.abstain ? <Abstention text={state.abstain.text} needs={state.abstain.needs} question={session.data?.question} /> : null}
           {state.status === "error" ? (
             <Card>
               <CardContent className="flex items-center justify-between gap-3 pt-5">
@@ -154,9 +155,19 @@ function ProgressSteps({ state }: { state: ReturnType<typeof useBoardSession>["s
   );
 }
 
-function Abstention({ text, needs }: { text: string; needs: string[] }) {
-  // Stale numbers are fixed in the dashboard's monthly close, not on Data Health (which guided mode hides).
-  const stale = needs.some((n) => n.includes("monthly close"));
+function Abstention({ text, needs, question }: { text: string; needs: string[]; question?: string }) {
+  // The missing data is entered right here in a side panel, then the same question is asked again.
+  const router = useRouter();
+  const [saved, setSaved] = React.useState(false);
+  const all = needs.join(" ").toLowerCase();
+  const stale = all.includes("monthly close");
+  const kind: FixKind | null = stale || /month|histor|financial|cash/.test(all) ? "months" : /lead|enquir|spend|ads?\b|win rate|buy|sales|utiliz|capacity|client/.test(all) ? "sales" : /floor|limit|goal/.test(all) ? "limits" : null;
+  const askAgain = () => {
+    try {
+      if (question) sessionStorage.setItem("vcxo-prefill", question);
+    } catch {}
+    router.push("/app/decision-room");
+  };
   return (
     <Card className="border-danger/30">
       <CardContent className="space-y-4 pt-5">
@@ -177,17 +188,26 @@ function Abstention({ text, needs }: { text: string; needs: string[] }) {
             ))}
           </ol>
         </div>
+        {saved ? (
+          <p className="flex items-center gap-2 rounded-lg bg-success-soft/60 px-3 py-2 text-[13px]">
+            <CircleCheck className="size-4 text-success" /> Saved. Ask the same question again and the board will use your new numbers.
+          </p>
+        ) : null}
         <div className="flex flex-wrap gap-2">
-          {stale ? (
-            <Button asChild>
-              <Link href="/app#monthly-close">
-                <CalendarCheck /> Enter the latest monthly close
-              </Link>
+          {saved ? (
+            <Button onClick={askAgain}>
+              <RotateCcw /> Ask the same question again
             </Button>
+          ) : kind ? (
+            <DataFix kind={kind} onSaved={() => setSaved(true)}>
+              <Button>
+                <CalendarCheck /> {kind === "months" ? (stale ? "Enter the missing months here" : "Add your monthly numbers here") : kind === "sales" ? "Add these numbers here" : "Set your limits here"}
+              </Button>
+            </DataFix>
           ) : null}
-          <Button variant={stale ? "secondary" : "primary"} asChild>
+          <Button variant="secondary" asChild>
             <Link href="/app/data-health">
-              <HeartPulse /> Go to Data Health
+              <HeartPulse /> See all data checks
             </Link>
           </Button>
           <Button variant="secondary" asChild>
