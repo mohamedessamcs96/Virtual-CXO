@@ -12,7 +12,7 @@ import time
 
 import numpy as np
 
-from ..lib.fmt import jround
+from ..lib.fmt import fmt_money, jround
 from .milp import SOLVER_NAME, Extra, solve_program
 from .testing import test_plan
 from .calibration import Z80
@@ -162,6 +162,44 @@ def plan_dict(plan: Plan) -> dict:
     return {"spend": dict(plan.spend), "hires": plan.hires}
 
 
+def why_infeasible(p: ModelParams, plan: Plan, extra: list[Extra]) -> str:
+    """The concrete limit an option breaks, with the numbers, in words a CEO can act on."""
+    floor = p.floor * 1000
+    base = simulate_point(current_plan(p), p)["path"]
+    path = simulate_point(plan, p)["path"]
+    cash_now = p.cash0 * 1000
+    low_base = min(base) * 1000 if base else cash_now
+    if cash_now < floor - 1:
+        return (
+            f"Your cash today ({fmt_money(cash_now)}) is already below your cash floor of {fmt_money(floor)}, so every option that adds cost is blocked. "
+            "Check today's cash figure in your company numbers, or lower the floor in Settings, then ask the board again."
+        )
+    if low_base < floor - 1:
+        m = next((i + 1 for i, v in enumerate(base) if v * 1000 < floor - 1), 1)
+        return (
+            f"Even with no change, your cash ({fmt_money(cash_now)} today) is projected to drop below your cash floor of {fmt_money(floor)} in month {m} "
+            f"and reach {fmt_money(low_base)} at its lowest. Every option that adds cost is blocked. Check that today's cash figure is right in "
+            "your company numbers, or lower the floor in Settings, then ask the board again."
+        )
+    if path and min(path) * 1000 < floor - 1:
+        m = next(i + 1 for i, v in enumerate(path) if v * 1000 < floor - 1)
+        return (
+            f"This option would take cash below your cash floor of {fmt_money(floor)} in month {m}, reaching {fmt_money(min(path) * 1000)} at its lowest "
+            f"(cash today {fmt_money(cash_now)}). Choose a smaller version, or lower the floor in Settings and ask the board again."
+        )
+    cap = p.channel("outbound").current + p.outboundAbsorb + p.absorbPerRep * plan.hires
+    if plan.spend.get("outbound", 0) > cap + 1e-6:
+        return f"Outbound spend of {fmt_money(plan.spend['outbound'] * 1000)} a month is more than your team can absorb (about {fmt_money(cap * 1000)} a month with this plan's hires)."
+    for e in extra:
+        if e.kind == "max_new_hires" and plan.hires > e.value:
+            return f"This option hires {plan.hires}, but the board was limited to {int(e.value)} new hire{'s' if e.value != 1 else ''} for this decision."
+        if e.kind == "cap_total_spend_increase":
+            inc = sum(plan.spend[c.id] - c.current for c in p.channels)
+            if inc > e.value + 1e-6:
+                return f"This option adds {fmt_money(inc * 1000)} a month of spend; the limit set for this decision is {fmt_money(e.value * 1000)}."
+    return "This option breaks one of the plan's hard limits in the worst simulated months (cash floor or capacity). Ask the board again; if it repeats, lower the floor or the size of the change."
+
+
 def quantify(*, session_id: str, assumptions: list[dict], options: list[dict], company: dict, constraints: list[Extra] | None = None, widen: list[str] | None = None, include_optimum: bool = True) -> dict:
     started = time.perf_counter()
     p = build_params(assumptions, company)
@@ -220,7 +258,7 @@ def quantify(*, session_id: str, assumptions: list[dict], options: list[dict], c
                 "plan": plan_dict(plan),
                 "_plan": plan,
                 "feasible": fixed.feasible,
-                "infeasible_reason": None if fixed.feasible else "Violates a hard constraint (cash floor, outbound capacity or an added constraint).",
+                "infeasible_reason": None if fixed.feasible else why_infeasible(p, plan, extra),
                 "solve": {"status": fixed.status, "objective": fixed.objective, "runtime_ms": fixed.runtime_ms, "shadow": shadow, "binding": binding},
                 "levers": describe_levers(p, plan),
                 # Channels this option starts from zero: their curves are priors, not evidence.

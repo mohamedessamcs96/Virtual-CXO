@@ -757,7 +757,10 @@ function CommitDialog({ pkg, open, onOpenChange }: { pkg: DecisionPackage; open:
 
 function CommitForm({ pkg, onClose }: { pkg: DecisionPackage; onClose: () => void }) {
   const commit = useCommitDecision(pkg.id);
-  const [option, setOption] = React.useState(pkg.recommended_option_id);
+  // Only options that pass your limits can be approved; start on the recommended one if it does, else the first that does.
+  const feasibleIds = pkg.options.filter((o) => o.feasible).map((o) => o.option_id);
+  const [option, setOption] = React.useState(feasibleIds.includes(pkg.recommended_option_id) ? pkg.recommended_option_id : (feasibleIds[0] ?? pkg.recommended_option_id));
+  const noneFeasible = feasibleIds.length === 0;
   // Default start: three days from today (local date), editable.
   const [start, setStart] = React.useState(() => {
     const d = new Date(Date.now() + 3 * 86_400_000);
@@ -800,14 +803,15 @@ function CommitForm({ pkg, onClose }: { pkg: DecisionPackage; onClose: () => voi
             <fieldset className="space-y-2">
               <legend className="mb-1 text-[13px] font-medium">Which option are you committing to?</legend>
               {pkg.options.map((o) => (
-                <label key={o.option_id} className={cn("flex cursor-pointer items-start gap-3 rounded-xl border p-3", option === o.option_id && "border-primary bg-primary-soft/50")}>
-                  <input type="radio" name="option" className="mt-1 accent-[var(--primary)]" checked={option === o.option_id} onChange={() => setOption(o.option_id)} />
+                <label key={o.option_id} className={cn("flex items-start gap-3 rounded-xl border p-3", o.feasible ? "cursor-pointer" : "cursor-not-allowed opacity-70", option === o.option_id && o.feasible && "border-primary bg-primary-soft/50")}>
+                  <input type="radio" name="option" className="mt-1 accent-[var(--primary)]" checked={option === o.option_id && o.feasible} disabled={!o.feasible} onChange={() => setOption(o.option_id)} />
                   <span className="text-sm">
                     <span className="font-medium">{o.title}</span>
                     <span className="num block text-xs text-muted-foreground">
                       {fmtValue(o.profit_impact.p50, "EGP", { sign: true })} ({fmtMoney(o.profit_impact.p10)} to {fmtMoney(o.profit_impact.p90)})
                       {o.option_id === pkg.recommended_option_id && pkg.tier === "recommended" ? " · recommended" : ""}
                     </span>
+                    {!o.feasible ? <span className="mt-1 block text-xs text-danger">Can&apos;t be approved: {o.infeasible_reason ?? "it breaks one of your limits."}</span> : null}
                   </span>
                 </label>
               ))}
@@ -835,7 +839,12 @@ function CommitForm({ pkg, onClose }: { pkg: DecisionPackage; onClose: () => voi
                   {(commit.error as Error).message || "Couldn't approve. Try again."}
                 </p>
               ) : null}
-              <Button type="submit" disabled={!ack || commit.isPending}>
+              {noneFeasible ? (
+                <p role="alert" className="me-auto self-center text-[13px] text-danger">
+                  None of these options passes your limits, so nothing can be approved. The reasons are under each option. Fix the cause (often today&apos;s cash figure or the cash floor), then ask the board again: it checks against the limits saved when it ran.
+                </p>
+              ) : null}
+              <Button type="submit" disabled={!ack || commit.isPending || noneFeasible}>
                 {commit.isPending ? <LoaderCircle className="animate-spin" /> : <CircleCheck />} Approve and start tracking
               </Button>
             </div>

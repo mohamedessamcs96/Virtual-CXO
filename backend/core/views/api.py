@@ -697,7 +697,11 @@ def _post_decision(tenant, company, rid, sub, body, actor):
     pkg = rec["package"]
     opt = next((o for o in pkg["options"] if o["option_id"] == body.get("option_id")), pkg["options"][0])
     if not opt["feasible"]:
-        return _json({"error": "option_infeasible"}, 409)
+        when = (rec["session"].get("created_at") or "")[:10]
+        reason = opt.get("infeasible_reason") or "It breaks one of your limits."
+        if reason.startswith("Violates a hard constraint"):  # sessions from before reasons were specific
+            reason = "It breaks one of your limits (the cash floor, outbound capacity or a hiring limit)."
+        return _json({"error": "option_infeasible", "message": f"\"{opt['title']}\" can't be approved. {reason} The board checked it against the limits saved when it ran{' on ' + when if when else ''}; if you've changed them since, ask the board again so it uses the new ones."}, 409)
     if pkg.get("approved"):
         return _json({"error": "already_approved", "message": "This decision is already approved and tracked."}, 409)
     at = now_iso()
