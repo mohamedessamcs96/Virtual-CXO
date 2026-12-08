@@ -42,9 +42,9 @@ function RangeBar() {
         <div className="absolute -top-1 h-4 w-0.5 rounded" style={{ insetInlineStart: "54%", background: MARK.brass }} />
       </div>
       <div className="flex justify-between text-[10px]" style={{ color: MUTED }}>
-        <span>P10 +0.6M</span>
-        <span>median +1.4M</span>
-        <span>P90 +2.1M</span>
+        <span>low +0.6M</span>
+        <span>likely +1.4M</span>
+        <span>high +2.1M</span>
       </div>
     </div>
   );

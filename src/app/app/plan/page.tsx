@@ -19,7 +19,7 @@ type Run = (path: string, body?: unknown) => Promise<unknown>;
 
 const KIND_DOT: Record<string, string> = { created: "bg-primary", cadence: "bg-info", variance: "bg-warning", completion: "bg-success", approved: "bg-success", replan: "bg-primary", exception: "bg-danger", edit: "bg-muted-foreground" };
 const KIND_LABEL: Record<string, string> = { created: "Created", cadence: "Monthly re-forecast", variance: "Variance", completion: "Completion", approved: "Approved", replan: "Re-plan", exception: "Exception", edit: "Edit" };
-const ATTR: Record<string, string> = { geo_holdout: "Geo-holdout", before_after: "Before and after", none: "No control" };
+const ATTR: Record<string, string> = { geo_holdout: "Compared with an area that didn't get it", before_after: "Compared with the months before", none: "Not separately measurable" };
 const STATUS: Record<PlanInitiative["status"], { label: string; tone: "neutral" | "primary" | "success" | "warning" | "danger" }> = {
   planned: { label: "Planned", tone: "neutral" },
   approved: { label: "Approved", tone: "primary" },
@@ -211,9 +211,12 @@ function Changelog({ plan }: { plan: StandingPlan }) {
             {all ? "Show fewer" : `Show all ${plan.changelog.length}`}
           </Button>
         ) : null}
-        <p className="mt-3 text-[11px] text-muted-foreground">
-          Initiatives chosen by {plan.solver.name} · {plan.solver.variables} variables · {plan.solver.constraints} constraints · {plan.solver.runtime_ms} ms
-        </p>
+        <details className="mt-3 text-[11px] text-muted-foreground">
+          <summary className="cursor-pointer select-none hover:text-foreground">Audit: how the initiatives were chosen</summary>
+          <p className="mt-1">
+            {plan.solver.name} · {plan.solver.variables} variables · {plan.solver.constraints} constraints · {plan.solver.runtime_ms} ms
+          </p>
+        </details>
       </CardContent>
     </Card>
   );
@@ -275,7 +278,7 @@ function QuarterSection({ plan, q, steps, busy, run, defaultOpen, current }: { p
         ) : null}
         {locked ? (
           <Button size="sm" variant="ghost" onClick={() => setReopen(true)} disabled={busy}>
-            <LockOpen /> Reopen by exception
+            <LockOpen /> Change this quarter
           </Button>
         ) : null}
       </div>
@@ -311,7 +314,7 @@ function QuarterSection({ plan, q, steps, busy, run, defaultOpen, current }: { p
         </DialogContent>
       </Dialog>
       <Dialog open={reopen} onOpenChange={setReopen}>
-        <DialogContent title={`Reopen ${q.label}?`} description="A committed quarter changes only by exception, and the reason is written to the changelog.">
+        <DialogContent title={`Change ${q.label}?`} description="This quarter is approved. Change it only when something real has shifted; the reason is written to the changelog.">
           <form
             className="space-y-4 p-5"
             onSubmit={async (e) => {
@@ -329,7 +332,7 @@ function QuarterSection({ plan, q, steps, busy, run, defaultOpen, current }: { p
                 Cancel
               </Button>
               <Button type="submit" disabled={reason.trim().length < 8 || busy}>
-                Reopen
+                Change it
               </Button>
             </div>
           </form>

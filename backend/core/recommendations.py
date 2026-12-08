@@ -13,7 +13,7 @@ from .lib.company import is_consumer
 from .lib.fmt import fmt_date_short, fmt_money, now_iso, now_ms, parse_ms
 from .plan.engine import rank_candidates
 
-TIER = {"recommended": "Recommended", "directional": "Directional", "needs_input": "Needs input", "abstain": "Abstain"}
+TIER = {"recommended": "Recommended", "directional": "Best estimate", "needs_input": "Needs input", "abstain": "Abstain"}
 DISMISS_DAYS = 90
 
 RULE_WHY = {

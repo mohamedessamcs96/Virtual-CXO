@@ -206,7 +206,7 @@ def derive_snapshot(c: dict) -> dict:
         half90 = (prior["p90"] - prior["p50"]) * (1.645 / 1.2816)
         lo, hi = prior["p50"] - half90, prior["p50"] + half90
         if rev[last] < lo or rev[last] > hi:
-            alerts.append({"id": "q-interval", "title": f"{last_label} revenue landed outside its expected range", "source": "system", "trigger": "Rule: actual outside the 90% interval forecast from the prior months", "decision_class": "budget_allocation", "tier": "directional", "value_at_stake": stake(abs(rev[last] - prior["p50"]) * 12, "alert.interval", "Revenue deviation annualised"), "opened_at": at})
+            alerts.append({"id": "q-interval", "title": f"{last_label} revenue landed outside its expected range", "source": "system", "trigger": "Last month landed outside the range its own trend predicted", "decision_class": "budget_allocation", "tier": "directional", "value_at_stake": stake(abs(rev[last] - prior["p50"]) * 12, "alert.interval", "Revenue deviation annualised"), "opened_at": at})
     if util is not None and util < 65:
         alerts.append({"id": "q-util", "title": f"Billable utilization at {_num(util)}%", "source": "system", "trigger": "Rule: utilization under 65%", "decision_class": "capacity", "tier": "directional", "value_at_stake": stake(costs3 * 0.04 * 12, "alert.utilization", "Idle delivery capacity"), "opened_at": at})
     if top is not None and top >= 25:

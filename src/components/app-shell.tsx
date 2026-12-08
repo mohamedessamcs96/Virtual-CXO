@@ -147,7 +147,7 @@ function EngineStatus() {
     <Tooltip content={live ? `Advisors run on ${data.model}. Every number comes from the solver and simulation.` : `Demo mode: advisor text is pre-written because ${data.scripted_reason ?? "no GEMINI_API_KEY is set"}. The solver and simulation are real.`}>
       <span tabIndex={0} className={cn("hidden items-center gap-1.5 rounded-full border px-3 py-1 text-xs md:inline-flex", live ? "text-foreground" : "border-warning/40 bg-warning-soft/50 text-warning")}>
         <span className={cn("size-1.5 rounded-full", live ? "bg-success" : "bg-warning")} aria-hidden />
-        {live ? "Live board" : "Demo board"}
+        {live ? "Live advisors" : "Sample advisors"}
       </span>
     </Tooltip>
   );
@@ -216,13 +216,13 @@ export function AppShell({ children, companyName, staff = false }: { children: R
             <Menu />
           </Button>
           {snapAt && firm.data ? (
-          <Tooltip content="Every number on screen is computed from this KPI snapshot. Sessions store it for replay.">
+          <Tooltip content={`Every number on screen is computed from your numbers as of this date (version ${firm.data.snapshot_version}, shown in Data health).`}>
             <Link
               href="/app/data-health"
               className="hidden items-center gap-2 rounded-full border bg-card px-3 py-1 text-xs text-muted-foreground hover:text-foreground sm:inline-flex"
             >
               <span className="size-1.5 rounded-full bg-success" aria-hidden />
-              <span className="font-mono">{firm.data.snapshot_version}</span>
+              <span>Your numbers</span>
               <span aria-hidden>·</span>
               <span>updated {fmtDate(snapAt, { month: "short", day: "numeric" })}</span>
             </Link>

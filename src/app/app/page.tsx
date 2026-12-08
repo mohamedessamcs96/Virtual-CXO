@@ -394,7 +394,10 @@ function TreeRow({ node, depth, onSelect, selectedId, defaultOpen }: { node: Dri
             </span>
           </span>
           <span className="num hidden w-28 text-end text-[13px] text-muted-foreground sm:block">{fmtValue(node.forecast, node.unit)}</span>
-          <span className="num w-24 text-end text-sm font-medium">{fmtValue(node.value, node.unit)}</span>
+          <span className="w-24 text-end">
+            <span className="num block text-sm font-medium">{fmtValue(node.value, node.unit)}</span>
+            <span className="num block text-[11px] text-muted-foreground sm:hidden">forecast {fmtValue(node.forecast, node.unit)}</span>
+          </span>
           <Badge tone={v.tone} className="num w-20 justify-center">
             {fmtPct(node.variance * 100, { sign: true })}
             <span className="sr-only"> {v.label}</span>

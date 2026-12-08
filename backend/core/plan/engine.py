@@ -361,7 +361,7 @@ def generate_plan(company: dict) -> dict:
         "initiatives": inis,
         "considered": sel["considered"],
         "solver": {"name": SOLVER_NAME, "status": sel["status"], "gap_note": "binary selection solved to a 0.01% gap", "variables": sel["variables"], "constraints": sel["constraints"], "runtime_ms": sel["runtime"]},
-        "changelog": [{"at": at, "kind": "created", "text": f"Plan created: {len(inis)} initiatives across {len({i['quarter'] for i in inis})} quarters, chosen by HiGHS under a spend cap, the cash floor, two starts a quarter, lead times and precedence."}],
+        "changelog": [{"at": at, "kind": "created", "text": f"Plan created: {len(inis)} initiatives across {len({i['quarter'] for i in inis})} quarters, chosen under a spend cap, the cash floor, two starts a quarter, lead times and precedence."}],
     }
 
 

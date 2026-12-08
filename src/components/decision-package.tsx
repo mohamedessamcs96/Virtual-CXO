@@ -165,7 +165,7 @@ export function DecisionPackageView({ pkg, onAdjust }: { pkg: DecisionPackage; o
           <div className="flex flex-wrap items-center justify-between gap-3 border-t pt-4">
             <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
               <ShieldCheck className="size-3.5 text-success" aria-hidden />
-              Ranges are 10th to 90th percentile. The numbers come from the solver, not from the agents.
+              Each range is the likely range: 8 in 10 simulated futures land inside it. The numbers come from the arithmetic, not from the advisors.
             </p>
             <div className="flex flex-wrap gap-2">
               <Button variant="ghost" onClick={() => window.print()}>
@@ -273,7 +273,7 @@ function OptionsCard({ pkg, dim }: { pkg: DecisionPackage; dim: boolean }) {
       <CardHeader>
         <div>
           <CardTitle>{pkg.tier === "recommended" ? "Recommendation and two alternatives" : "Options compared"}</CardTitle>
-          <CardDescription>12-month operating profit gain, after each option&apos;s own cost, on a shared scale. The bar is the 10th to 90th percentile range and the tick is the median.</CardDescription>
+          <CardDescription>12-month operating profit gain, after each option&apos;s own cost, on a shared scale. The bar is the likely range and the tick is the most likely result.</CardDescription>
         </div>
       </CardHeader>
       <CardContent className={cn("space-y-3 transition-opacity", dim && "opacity-40")}>
@@ -623,7 +623,7 @@ function AuditCard({ pkg }: { pkg: DecisionPackage }) {
     ["Simulation", `${fmtNumber(pkg.solver.draws)} draws · seed ${pkg.solver.seed}`],
     ["Groundedness", !pkg.groundedness ? "n/a" : pkg.groundedness.numerals === 0 ? "No free-text figures; every number comes from the solver" : `${pkg.groundedness.resolved} of ${pkg.groundedness.numerals} figures traced${pkg.groundedness.stripped.length ? `, ${pkg.groundedness.stripped.length} removed` : ""}`],
     ["Program size", pkg.solver.variables ? `${pkg.solver.variables} vars · ${pkg.solver.constraints} constraints` : "n/a"],
-    ["Agents", pkg.llm ? (pkg.llm.mode === "live" ? `${pkg.llm.model} · ${pkg.llm.calls} calls · ${Math.round((pkg.llm.input_tokens + pkg.llm.output_tokens) / 1000)}K tokens` : "Demo board · scripted text, real solver") : "n/a"],
+    ["Agents", pkg.llm ? (pkg.llm.mode === "live" ? `${pkg.llm.model} · ${pkg.llm.calls} calls · ${Math.round((pkg.llm.input_tokens + pkg.llm.output_tokens) / 1000)}K tokens` : "Sample advisors · pre-written text, real arithmetic") : "n/a"],
     ["Cash floor", shadow(pkg, "cash_floor")],
   ];
   if (pkg.decision_class === "budget_allocation" || pkg.decision_class === "headcount") rows.push(["Outbound capacity", shadow(pkg, "outbound_capacity")]);
@@ -707,7 +707,7 @@ function RationaleCard({ pkg, dim }: { pkg: DecisionPackage; dim: boolean }) {
         {pkg.llm ? (
           <Tooltip content={pkg.llm.mode === "live" ? `Agents ran on ${pkg.llm.model}${pkg.llm.note ? `. ${pkg.llm.note}` : ""}` : pkg.llm.note ?? "Scripted agent text"}>
             <span tabIndex={0}>
-              <Badge tone={pkg.llm.mode === "live" ? "primary" : "neutral"}>{pkg.llm.mode === "live" ? (pkg.llm.note ? "Live board · partial" : "Live board") : "Demo board"}</Badge>
+              <Badge tone={pkg.llm.mode === "live" ? "primary" : "neutral"}>{pkg.llm.mode === "live" ? (pkg.llm.note ? "Live advisors · partial" : "Live advisors") : "Sample advisors"}</Badge>
             </span>
           </Tooltip>
         ) : null}
@@ -864,7 +864,7 @@ function AnalysisCard({ pkg }: { pkg: DecisionPackage }) {
       <CardHeader>
         <div>
           <CardTitle>{a.title}</CardTitle>
-          <CardDescription>From the model and {fmtNumber(pkg.solver.draws)} simulations. Ranges are 10th to 90th percentile.</CardDescription>
+          <CardDescription>From the model and {fmtNumber(pkg.solver.draws)} simulations. Each range is the likely range.</CardDescription>
         </div>
       </CardHeader>
       <CardContent className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]">

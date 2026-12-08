@@ -182,7 +182,7 @@ DERIVABLE = {"cash_balance.latest", "revenue.month.latest", "gross_margin_pct.la
 
 def close_questions(company: dict, entries: list[dict], all_actions: list[dict], closes: list[dict]) -> dict:
     """What the close asks: four figures, only the watch metrics the system can't derive, and at most one judgement question."""
-    active = sorted([e for e in entries if not e.get("reversed") and e.get("realized") is None], key=lambda e: e["committed_at"], reverse=True)
+    active = sorted([e for e in entries if not e.get("reversed") and e.get("realized") is None], key=lambda e: (e["committed_at"], e["id"]), reverse=True)  # id breaks ties so the close cites the same decision on every load
     ids: list[str] = []
     for e in active:
         for w in e.get("watch") or []:

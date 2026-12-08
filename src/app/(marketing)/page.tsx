@@ -49,7 +49,7 @@ function Hero() {
             The board you never had time to build.
           </h1>
           <p className="max-w-xl text-lg leading-relaxed text-muted-foreground">
-            Finance, marketing, sales, people, operations and risk argue your decision from your own numbers. A solver settles it. You get one recommendation, the range it could land in, and a record of whether it worked.
+            Finance, marketing, sales, people, operations and risk argue your decision from your own numbers. The arithmetic settles it. You get one recommendation, the range it could land in, and a record of whether it worked.
           </p>
           <div className="flex flex-wrap items-center gap-3">
             <Button size="lg" asChild>
@@ -92,7 +92,7 @@ function BoardMinute() {
         </div>
         <dl className="grid grid-cols-3 divide-x border-y">
           {[
-            ["12-month uplift", "+EGP 519K", "P10–P90: 87K to 1.06M"],
+            ["12-month uplift", "+EGP 519K", "Likely between 87K and 1.06M"],
             ["Beats today", "94%", "of 10,000 simulations"],
             ["Cash floor", "Held", "every month, worst case"],
           ].map(([k, v, s]) => (
@@ -235,7 +235,7 @@ function Trust() {
             {[
               ["Every number", "is traceable", "Select any figure to see the data, calculation or assumption behind it."],
               ["Every estimate", "has a range", "You always see the pessimistic and optimistic case, not just the middle."],
-              ["Every answer", "states its confidence", "Recommended, Directional, Needs input, or Abstain. The board says when it can't answer."],
+              ["Every answer", "states its confidence", "Recommended, Best estimate, Needs input, or Abstain. The board says when it can't answer."],
               ["Every commitment", "is scored", "Predictions are compared with what happened, and the models recalibrate."],
             ].map(([a, b, d]) => (
               <div key={a} className="border-b py-6 sm:odd:border-e sm:odd:pe-8 sm:even:ps-8">

@@ -49,7 +49,7 @@ export const TIER_META: Record<Tier, { label: string; hint: string; className: s
     dot: "bg-success",
   },
   directional: {
-    label: "Directional",
+    label: "Best estimate",
     hint: "Short history, wide intervals or weak causal evidence. Options compared, not ranked.",
     className: "bg-warning-soft text-warning ring-warning/25",
     dot: "bg-warning",

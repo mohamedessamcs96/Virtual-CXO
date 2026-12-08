@@ -269,7 +269,7 @@ export default function ScenarioLabPage() {
             <div role="alert" className="flex items-start gap-3 rounded-xl border border-danger/40 bg-danger-soft/50 p-4 text-sm">
               <TriangleExclamationPoint className="mt-0.5 size-4 shrink-0 text-danger" />
               <p>
-                <span className="font-semibold">This plan risks the cash floor.</span> In a bad case (the P10 path), cash drops below {fmtMoney(r.cash_floor)} in {r.floor_breach_month}. The board would block it. Spend less, add money in, or lower the floor in{" "}
+                <span className="font-semibold">This plan risks the cash floor.</span> In a bad case (1 future in 10 is worse), cash drops below {fmtMoney(r.cash_floor)} in {r.floor_breach_month}. The board would block it. Spend less, add money in, or lower the floor in{" "}
                 <DataFix kind="limits">
                   <button className="font-medium text-primary underline-offset-2 hover:underline">your limits</button>
                 </DataFix>
@@ -282,7 +282,7 @@ export default function ScenarioLabPage() {
             <CardHeader>
               <div>
                 <CardTitle>Cash path, next 12 months</CardTitle>
-                <CardDescription>Median with the 10th to 90th percentile band. The band widens with time and with how far you move from observed history.</CardDescription>
+                <CardDescription>The most likely path, with its likely range shaded. The band widens with time and with how far you move from observed history.</CardDescription>
               </div>
               <span className="flex items-center gap-1.5 text-xs text-muted-foreground" aria-live="polite">
                 {computing ? (

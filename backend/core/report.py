@@ -47,6 +47,8 @@ CONTENT_W = PAGE_W - 2 * MARGIN
 _SUBS = {"−": "-", "≥": ">=", "≤": "<=", "→": "->", "α": "a", "β": "b", "γ": "g", "φ": "phi", "…": "...", " ": " ", " ": " "}
 
 
+TIER_LABEL = {"recommended": "Recommended", "directional": "Best estimate", "needs_input": "Needs input", "abstain": "Abstain"}
+
 def clean(text) -> str:
     s = str(text if text is not None else "")
     for a, b in _SUBS.items():
@@ -161,7 +163,7 @@ def line_chart(labels: list[str], series: list[dict], band: tuple[list, list] | 
         lx += 20 + 4.2 * len(s["name"])
     if band and max((b - a for a, b in zip(band[0], band[1]) if a is not None and b is not None), default=0) > (hi - lo) * 0.01:
         d.add(Rect(lx, h - 7, 10, 5, fillColor=BAND, strokeColor=None))
-        d.add(String(lx + 13, h - 6.5, "P10-P90 range", fontName="Helvetica", fontSize=6.5, fillColor=MUTED))
+        d.add(String(lx + 13, h - 6.5, "Likely range", fontName="Helvetica", fontSize=6.5, fillColor=MUTED))
     return d
 
 
@@ -213,14 +215,14 @@ def _summary(company: dict, g: dict, cur: str) -> list:
         out.append(f"Cash covers {fin['cover']:.1f} months of total cost.{rw}")
     sc = g["scenario"]
     if sc.get("floor_breach_month"):
-        out.append(f"On today's plan, cash may fall below the floor of {money(sc['cash_floor'], cur)} by {sc['floor_breach_month']} in the pessimistic case (P10).")
+        out.append(f"On today's plan, cash may fall below the floor of {money(sc['cash_floor'], cur)} by {sc['floor_breach_month']} in a bad case (1 future in 10 is worse).")
     else:
-        out.append(f"On today's plan, cash stays above the floor of {money(sc['cash_floor'], cur)} for the next 12 months, even in the pessimistic case (P10).")
+        out.append(f"On today's plan, cash stays above the floor of {money(sc['cash_floor'], cur)} for the next 12 months, even in a bad case (1 future in 10 is worse).")
     if g["plan"]:
         goal = g["plan"]["goal"]
         if g["plan"]["initiatives"]:
             lift = goal["target"] - goal["baseline"]
-            out.append(f"The {'proposed' if g['plan_is_draft'] else 'standing'} plan has {len([i for i in g['plan']['initiatives'] if i['status'] not in ('dropped', 'reversed')])} initiatives, worth a median {money(lift, cur, sign=True)} in operating profit over 12 months (P10 {money(goal['target_low'] - goal['baseline'], cur, sign=True)}).")
+            out.append(f"The {'proposed' if g['plan_is_draft'] else 'standing'} plan has {len([i for i in g['plan']['initiatives'] if i['status'] not in ('dropped', 'reversed')])} initiatives, worth about {money(lift, cur, sign=True)} in operating profit over 12 months (at least {money(goal['target_low'] - goal['baseline'], cur, sign=True)} in 9 futures out of 10).")
     if g["recs"]:
         top = g["recs"][0]
         stake = (top.get("value_at_stake") or {}).get("p50")
@@ -259,7 +261,7 @@ def build_report(tenant: str, company: dict) -> bytes:
 
     # KPIs
     story.append(P("Key figures", "h1"))
-    rows = [["Measure", "Latest", "Range (P10-P90)", "Change", "Target"]]
+    rows = [["Measure", "Latest", "Likely range", "Change", "Target"]]
     for k in snap["kpis"]:
         v = k["value"]
         rows.append([
@@ -324,11 +326,11 @@ def build_report(tenant: str, company: dict) -> bytes:
     # Recommendations
     story.append(P("What the board recommends", "h1"))
     if g["recs"]:
-        rows = [["#", "Recommendation", "When", "Value at stake (P10-P90)", "Confidence"]]
+        rows = [["#", "Recommendation", "When", "Value at stake (likely range)", "Confidence"]]
         for i, r in enumerate(g["recs"][:8]):
             v = r.get("value_at_stake")
             stake = f"{money(v['p50'], cur)} ({money(v['p10'], cur)} to {money(v['p90'], cur)})" if v else "Needs data first"
-            rows.append([str(i + 1), f"{r['title']}", {"now": "Act now", "quarter": "This quarter", "watch": "Watch"}.get(r["horizon"], r["horizon"]), stake, r["tier"].replace("_", " ").capitalize()])
+            rows.append([str(i + 1), f"{r['title']}", {"now": "Act now", "quarter": "This quarter", "watch": "Watch"}.get(r["horizon"], r["horizon"]), stake, TIER_LABEL.get(r["tier"], r["tier"])])
         story.append(table(rows, [CONTENT_W * f for f in (0.05, 0.41, 0.12, 0.26, 0.16)]))
     else:
         story.append(P("No recommendations on the latest numbers."))
@@ -340,11 +342,11 @@ def build_report(tenant: str, company: dict) -> bytes:
     if plan and plan["initiatives"]:
         goal = plan["goal"]
         chance = f", chance the plan adds profit {goal['p_positive'] * 100:.0f}%" if goal.get("p_positive") is not None else ""
-        story.append(P(f"Goal: {goal['metric']} from {money(goal['baseline'], cur, sign=True)} to {money(goal['target'], cur, sign=True)} (P10 {money(goal['target_low'], cur, sign=True)}{chance}). {goal['tier_reason']}"))
+        story.append(P(f"Goal: {goal['metric']} from {money(goal['baseline'], cur, sign=True)} to {money(goal['target'], cur, sign=True)} (at least {money(goal['target_low'], cur, sign=True)} in 9 futures out of 10{chance}). {goal['tier_reason']}"))
         if goal.get("method"):
             inter = goal.get("interaction") or 0
             story.append(P(f"{goal['method']}." + (f" Interaction between initiatives: {money(inter, cur, sign=True)}." if abs(inter) >= 1000 else ""), "small"))
-        rows = [["Qtr", "Initiative", "Owner", "Cost", "Gain, median (P10-P90)", "Chance", "Status"]]
+        rows = [["Qtr", "Initiative", "Owner", "Cost", "Gain, likely (range)", "Chance", "Status"]]
         for i in plan["initiatives"]:
             b = i["benefit"]
             rows.append([f"Q{i['quarter']}", i["title"], i["owner_role"], money(i["cost"], cur), f"{money(b['p50'], cur, sign=True)} ({money(b['p10'], cur, sign=True)} to {money(b['p90'], cur, sign=True)})", f"{i['p_positive'] * 100:.0f}%", i["status"].capitalize()])
@@ -360,7 +362,7 @@ def build_report(tenant: str, company: dict) -> bytes:
     story.append(P("Decision ledger and track record", "h1"))
     led = g["ledger"]
     if led:
-        rows = [["Decision", "Committed", "Predicted (P10-P90)", "Realised", "Result"]]
+        rows = [["Decision", "Committed", "Predicted (likely range)", "Realised", "Result"]]
         result_colors = []
         for e in led[:15]:
             p = e["predicted"]
@@ -375,7 +377,7 @@ def build_report(tenant: str, company: dict) -> bytes:
     if cal.get("n_scored"):
         story.append(P("How the model learns from these results", "h2"))
         story.append(P(
-            f"{cal['inside']} of {cal['n_scored']} scored decisions landed inside their P10-P90 range (target 80%). "
+            f"{cal['inside']} of {cal['n_scored']} scored decisions landed inside their likely range (target 8 in 10). "
             f"Ranges are scaled by {cal['sigma_scale']:.2f}x so they match what actually happened. "
             f"Response levels are adjusted by results so far: marketing channels {cal['channel_mult']:.2f}x, rep productivity {cal['rep_mult']:.2f}x, utilisation capture {cal['capacity_mult']:.2f}x. "
             "Each result moves the model only part of the way (shrinkage), so one lucky or unlucky decision can't swing it."
@@ -384,14 +386,14 @@ def build_report(tenant: str, company: dict) -> bytes:
     # Data health
     story.append(P("Data health", "h1"))
     dh = snap["data_health"]
-    rows = [["Decision class", "Answer quality"]] + [[c["label"], c["tier"].replace("_", " ").capitalize()] for c in dh.get("classes", [])]
+    rows = [["Decision class", "Answer quality"]] + [[c["label"], TIER_LABEL.get(c["tier"], c["tier"])] for c in dh.get("classes", [])]
     story.append(table(rows, [CONTENT_W * 0.6, CONTENT_W * 0.4]))
 
     # Methods
     story.append(P("How these numbers were made", "h1"))
     for line in [
         f"Optimisation: {SOLVER_NAME} solves a multi-period mixed-integer program (concave response curves linearised in segments, ad carryover, hiring steps with ramp, a cash floor every month, outbound capacity).",
-        f"Uncertainty: {DRAWS:,}-draw paired Monte Carlo (seed {SEED}, reproducible). Ranges are P10-P90.",
+        f"Uncertainty: {DRAWS:,}-draw paired Monte Carlo (seed {SEED}, reproducible). Ranges are P10-P90: the likely range, which 8 in 10 simulated futures land inside.",
         "Chance constraint: the recommended plan must keep cash above the floor in at least 90% of simulations. The solver also checks the floor in a stress case where every change it makes turns out worse than expected, and the stress level is tuned against the simulation.",
         "Plan goal: the initiatives are simulated together on shared draws, including how they interact, rather than adding up their separate estimates.",
         "Forecasts: linear trend, damped trend (Holt) and, with 24+ months, a seasonal model (Holt-Winters); the one with the lowest backtest error is used.",

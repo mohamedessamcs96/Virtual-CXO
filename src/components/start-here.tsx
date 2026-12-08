@@ -14,7 +14,7 @@ const KEY = "mashura-start-here-hidden";
 const WORDS: [string, string][] = [
   ["Likely range", "Where the result should land 8 times in 10. The bold number in the middle is the most likely outcome."],
   ["Cash floor", "The lowest bank balance you are willing to reach in any month. No recommendation is allowed to go below it."],
-  ["Recommended / Directional", "Recommended means the data is strong enough to act on. Directional means the direction is right but the numbers are rough. Add more data to firm it up."],
+  ["Recommended / Best estimate", "Recommended means the data is strong enough to act on. Best estimate means the direction is right but the numbers are rough. Add more data to firm it up."],
   ["Decision ledger", "Every decision you approve, what the board expected, and what really happened, so you can see whether the advice worked."],
 ];
 

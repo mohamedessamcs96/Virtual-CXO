@@ -223,7 +223,7 @@ export function LiveOptions({ state }: { state: SessionState }) {
       <CardHeader className="pb-2">
         <div>
           <CardTitle>Quantified options</CardTitle>
-          <CardDescription>Filled in by the Quant. 12-month profit uplift, 10th to 90th percentile.</CardDescription>
+          <CardDescription>Filled in by the Quant. 12-month profit uplift, with its likely range.</CardDescription>
         </div>
       </CardHeader>
       <CardContent className="space-y-3">

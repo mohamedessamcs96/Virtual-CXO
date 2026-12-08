@@ -50,7 +50,7 @@ export function Sparkline({ data, unit, height = 56 }: { data: { period: string;
           <YAxis hide domain={["dataMin", "dataMax"]} />
           <XAxis dataKey="period" hide />
           <Tooltip content={<ChartTooltip unit={unit} />} cursor={{ stroke: "var(--border)" }} />
-          <Area dataKey="band" name="Forecast range (P10 to P90)" stroke="none" fill="var(--chart-band)" isAnimationActive={false} />
+          <Area dataKey="band" name="Likely range" stroke="none" fill="var(--chart-band)" isAnimationActive={false} />
           <Line dataKey="actual" name="Actual" stroke="var(--chart-1)" strokeWidth={1.75} dot={false} isAnimationActive={false} />
           <Line dataKey="forecast" name="Forecast" stroke="var(--chart-1)" strokeWidth={1.5} strokeDasharray="3 3" dot={false} isAnimationActive={false} />
           {lastActual && lastActual !== rows.at(-1)?.period ? <ReferenceLine x={lastActual} stroke="var(--muted-foreground)" strokeOpacity={0.45} strokeDasharray="2 2" /> : null}
@@ -77,7 +77,7 @@ export function HistoryChart({ data, unit, height = 220 }: { data: { period: str
           <XAxis dataKey="period" tick={AXIS} tickLine={false} axisLine={false} interval="preserveStartEnd" />
           <YAxis tick={AXIS} tickLine={false} axisLine={false} width={64} tickFormatter={(v) => fmtValue(v, unit)} domain={["auto", "auto"]} />
           <Tooltip content={<ChartTooltip unit={unit} />} />
-          <Area dataKey="band" name="Forecast range (P10 to P90)" stroke="none" fill="var(--chart-band)" isAnimationActive={false} />
+          <Area dataKey="band" name="Likely range" stroke="none" fill="var(--chart-band)" isAnimationActive={false} />
           <Line dataKey="forecast" name="Forecast" stroke="var(--muted-foreground)" strokeDasharray="4 3" dot={false} strokeWidth={1.5} isAnimationActive={false} />
           <Line dataKey="actual" name="Actual" stroke="var(--chart-1)" strokeWidth={2} dot={{ r: 2.5, fill: "var(--chart-1)" }} isAnimationActive={false} />
         </ComposedChart>
@@ -97,7 +97,7 @@ export function CashFanChart({ data, floor, height = 240 }: { data: { period: st
           <YAxis tick={AXIS} tickLine={false} axisLine={false} width={88} tickFormatter={(v) => fmtMoney(v)} domain={[0, "auto"]} />
           <Tooltip content={<ChartTooltip unit="EGP" />} />
           <ReferenceLine y={floor} stroke="var(--danger)" strokeDasharray="4 3" label={{ value: "Cash floor", position: "insideBottomLeft", fontSize: 11, fill: "var(--danger)" }} />
-          <Area dataKey="band" name="Cash range (P10 to P90)" stroke="none" fill="var(--chart-band)" isAnimationActive={false} />
+          <Area dataKey="band" name="Likely cash range" stroke="none" fill="var(--chart-band)" isAnimationActive={false} />
           <Line dataKey="p50" name="Median cash" stroke="var(--chart-1)" strokeWidth={2} dot={false} isAnimationActive={false} />
         </ComposedChart>
       </ResponsiveContainer>
@@ -218,7 +218,7 @@ export function BandChart({ data, xLabel, xMoney = false, mark, height = 240 }: 
           <Tooltip content={<ChartTooltip unit="EGP" />} labelFormatter={(v) => (xMoney ? fmtMoney(Number(v)) : `${xLabel} ${v}`)} />
           <ReferenceLine y={0} stroke="var(--muted-foreground)" strokeDasharray="4 3" />
           {mark != null ? <ReferenceLine x={mark} stroke="var(--chart-3)" strokeDasharray="4 3" label={{ value: "Today", position: "insideTopRight", fontSize: 11, fill: "var(--muted-foreground)" }} /> : null}
-          <Area dataKey="band" name="Range (P10 to P90)" stroke="none" fill="var(--chart-band)" isAnimationActive={false} />
+          <Area dataKey="band" name="Likely range" stroke="none" fill="var(--chart-band)" isAnimationActive={false} />
           <Line dataKey="p50" name="Median" stroke="var(--chart-1)" strokeWidth={2} dot={false} isAnimationActive={false} />
         </ComposedChart>
       </ResponsiveContainer>

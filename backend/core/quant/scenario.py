@@ -214,7 +214,7 @@ def scenario_presets(company: dict) -> list[dict]:
     growth = solve_program(p, {"kind": "growth"}, [Extra("objective_floor", base.objective + 0.8 * (balanced.objective - base.objective))]) if balanced.feasible else balanced
     out = [
         {"id": "protect", "name": "Protect cash", "description": "No net new spend and no new hires; money moves only between channels.", "r": protect},
-        {"id": "balanced", "name": "Balanced", "description": "The solver's best operating profit within every constraint.", "r": balanced},
+        {"id": "balanced", "name": "Balanced", "description": "The best operating profit that stays within every limit you set.", "r": balanced},
         {"id": "growth", "name": "Push growth", "description": "More revenue growth for at most a fifth less of the profit gain.", "r": growth},
     ]
     return [{"id": x["id"], "name": x["name"], "description": x["description"], "levers": to_levers(x["r"].plan)} for x in out if x["r"].feasible]
