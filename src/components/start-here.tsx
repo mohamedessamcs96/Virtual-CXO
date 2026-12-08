@@ -72,7 +72,7 @@ export function StartHere() {
             {next.href ? (
               <Button size="sm" variant="secondary" asChild>
                 <Link href={next.href}>
-                  {next.cta} <ArrowRight className="rtl:rotate-180" />
+                  {next.cta} <ArrowRight />
                 </Link>
               </Button>
             ) : null}

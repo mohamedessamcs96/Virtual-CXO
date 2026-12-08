@@ -175,5 +175,28 @@
 /* Arabic: swap to an Arabic-capable face and keep numerals/mono readable */
 html[lang="ar"] { --font-sans: var(--font-plex-arabic), var(--font-plex-sans); --font-display: var(--font-plex-arabic), var(--font-newsreader); }
 html[lang="ar"] body { letter-spacing: 0; }
+/*
+ * Arabic reads smaller than Latin at the same pixel size (shorter letter bodies, dots and marks that
+ * blur when tiny), so in Arabic every small size steps up and lines get more air. English is unchanged.
+ * Floor: nothing under 12px; secondary text 13–14px; body 15px.
+ */
+html[lang="ar"] {
+  --text-xs: 0.8125rem;            /* 12 → 13px */
+  --text-xs--line-height: 1.6;
+  --text-sm: 0.9375rem;            /* 14 → 15px */
+  --text-sm--line-height: 1.65;
+  --text-base--line-height: 1.7;
+}
+html[lang="ar"] .text-\[9px\],
+html[lang="ar"] .text-\[10px\] { font-size: 12px; line-height: 1.5; }
+html[lang="ar"] .text-\[11px\] { font-size: 12.5px; line-height: 1.55; }
+html[lang="ar"] .text-\[12px\] { font-size: 13px; line-height: 1.6; }
+html[lang="ar"] .text-\[13px\] { font-size: 14px; line-height: 1.65; }
+/* Arabic has no capitals: tracking and uppercase only spread the letters apart. */
+html[lang="ar"] .uppercase { text-transform: none; letter-spacing: 0; }
+html[lang="ar"] [class*="tracking-"] { letter-spacing: 0; }
+/* English: the 9–10px labels are below a readable floor too. */
+.text-\[9px\], .text-\[10px\] { font-size: 11px; }
+
 html[lang="ar"] .num, html[lang="ar"] .font-mono { unicode-bidi: plaintext; }
 [dir="rtl"] .lucide-arrow-left, [dir="rtl"] .lucide-arrow-right, [dir="rtl"] .lucide-chevron-left, [dir="rtl"] .lucide-chevron-right { transform: scaleX(-1); }

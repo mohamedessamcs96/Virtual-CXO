@@ -221,11 +221,11 @@ function KpiCard({ k, onOpenNode }: { k: KpiTile; onOpenNode: (id: string) => vo
           <div className="mt-auto pt-1">
             {open.href ? (
               <Link href={open.href} className="inline-flex items-center gap-1 text-xs text-muted-foreground after:absolute after:inset-0 after:rounded-xl hover:text-foreground">
-                {open.label} <ArrowRight className="size-3 rtl:rotate-180" />
+                {open.label} <ArrowRight className="size-3" />
               </Link>
             ) : (
               <button type="button" onClick={() => onOpenNode(open.node!)} className="inline-flex items-center gap-1 text-xs text-muted-foreground after:absolute after:inset-0 after:rounded-xl hover:text-foreground">
-                {open.label} <ArrowRight className="size-3 rtl:rotate-180" />
+                {open.label} <ArrowRight className="size-3" />
               </button>
             )}
           </div>
@@ -519,7 +519,7 @@ function TopRecommendations() {
           <div className="flex items-baseline justify-between gap-3 px-1">
             <p className="text-[13px] font-medium text-muted-foreground">Also worth a look</p>
             <Link href="/app/recommendations" className="inline-flex items-center gap-1 text-[13px] font-medium text-primary hover:underline">
-              All {data?.items.length ?? ""} recommendations <ArrowRight className="size-3.5 rtl:rotate-180" />
+              All {data?.items.length ?? ""} recommendations <ArrowRight className="size-3.5" />
             </Link>
           </div>
           {rest.map((r) => (
