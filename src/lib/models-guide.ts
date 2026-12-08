@@ -57,7 +57,7 @@ export const MODELS: Model[] = [
     steps: [
       { en: "Three candidates: a straight-line trend, a damped trend (Holt) that flattens over time, and, with 24+ months of data, a seasonal model (Holt–Winters).", ar: "ثلاثة مرشحين: خط اتجاه مستقيم، واتجاه مُخمَّد (هولت) يتباطأ مع الوقت، ومع 24 شهرًا أو أكثر نموذج موسمي (هولت–وينترز)." },
       { en: "Hide your most recent months, let each candidate predict them, and measure how far off it was (mean absolute error).", ar: "نُخفي آخر أشهرك، ونطلب من كل مرشح أن يتنبأ بها، ونقيس مقدار خطئه (متوسط الخطأ المطلق)." },
-      { en: "The smallest error wins. A tie goes to the simpler model.", ar: "الأقل خطأً يفوز. وعند التعادل يُختار الأبسط." },
+      { en: "A more complex model must beat the simpler one by at least 5%; otherwise the simpler one is kept.", ar: "يجب أن يتفوق النموذج الأعقد على الأبسط بنسبة 5% على الأقل؛ وإلا يبقى الأبسط." },
     ],
     formula: "MAE = average |actual − predicted|     winner = model with the lowest MAE",
     example: {
@@ -171,15 +171,16 @@ export const MODELS: Model[] = [
     plain: { en: "If you raise the price by 10%, how many customers do you lose?", ar: "إذا رفعت السعر 10%، كم عميلًا ستخسر؟" },
     analogy: { en: "How hard customers push back when you push the price.", ar: "مدى قوة رد فعل العملاء عندما تضغط على السعر." },
     steps: [
-      { en: "Look at a past price change: % change in units sold ÷ % change in price.", ar: "انظر إلى تغيير سعر سابق: نسبة تغيّر الوحدات المباعة ÷ نسبة تغيّر السعر." },
+      { en: "Look at a past price change: % change in units sold ÷ % change in price, each measured against the average of the old and new values (so going up or down gives the same answer).", ar: "انظر إلى تغيير سعر سابق: نسبة تغيّر الوحدات المباعة ÷ نسبة تغيّر السعر، وكل نسبة تُقاس من متوسط القيمتين القديمة والجديدة (فيعطي الصعود والهبوط نفس الإجابة)." },
       { en: "Around −0.5: customers barely react. Around −2: they react strongly.", ar: "حوالي −0.5: العملاء بالكاد يتفاعلون. حوالي −2: يتفاعلون بقوة." },
       { en: "Beyond −1, a price rise loses more volume than it gains in price.", ar: "إذا تجاوزت −1، فرفع السعر يخسر حجمًا أكثر مما يكسب في السعر." },
     ],
-    formula: "elasticity = (% change in units) ÷ (% change in price)",
+    formula: "elasticity = (Δunits ÷ average units) ÷ (Δprice ÷ average price)",
     example: {
       setup: { en: "Last year a course went from 500 to 600 EGP (+20%); enrolments went from 200 to 156 (−22%).", ar: "العام الماضي ارتفع سعر دورة من 500 إلى 600 جنيه (+20%)؛ والتسجيلات انخفضت من 200 إلى 156 (−22%)." },
       lines: [
-        { en: "Elasticity = −22% ÷ +20% = −1.1.", ar: "المرونة = −22% ÷ +20% = −1.1." },
+        { en: "Units: −44 ÷ 178 (average of 200 and 156) = −24.7%. Price: +100 ÷ 550 (average of 500 and 600) = +18.2%.", ar: "الوحدات: −44 ÷ 178 (متوسط 200 و156) = −24.7%. السعر: +100 ÷ 550 (متوسط 500 و600) = +18.2%." },
+        { en: "Elasticity = −24.7% ÷ +18.2% = −1.36.", ar: "المرونة = −24.7% ÷ +18.2% = −1.36." },
         { en: "Revenue before: 500 × 200 = 100K. After: 600 × 156 = 93.6K.", ar: "الإيراد قبل: 500 × 200 = 100 ألف. بعد: 600 × 156 = 93.6 ألف." },
       ],
       result: { en: "One price change is thin evidence, so it's combined with what's typical (next model) before it decides anything.", ar: "تغيير سعر واحد دليل ضعيف، لذلك يُدمج مع ما هو معتاد (النموذج التالي) قبل أن يُبنى عليه قرار." },
@@ -207,13 +208,13 @@ export const MODELS: Model[] = [
     ],
     formula: "posterior = (prior × w₁ + data × w₂) ÷ (w₁ + w₂),   w = 1 ÷ spread²",
     example: {
-      setup: { en: "Price sensitivity: typical is −1.0 ± 0.5 (the engine's prior). Your past change said −1.1 ± 0.4.", ar: "حساسية السعر: المعتاد −1.0 ± 0.5 (المعرفة المسبقة في المحرك). وتغييرك السابق قال −1.1 ± 0.4." },
+      setup: { en: "Price sensitivity: typical is −1.0 ± 0.5 (the engine's prior). Your past change said −1.36, which the engine also treats as ± 0.5.", ar: "حساسية السعر: المعتاد −1.0 ± 0.5 (المعرفة المسبقة في المحرك). وتغييرك السابق قال −1.36، ويعامله المحرك أيضًا بانتشار ± 0.5." },
       lines: [
-        { en: "Weights: 1 ÷ 0.5² = 4 for the prior, 1 ÷ 0.4² = 6.25 for your data.", ar: "الأوزان: 1 ÷ 0.5² = 4 للمعرفة المسبقة، و1 ÷ 0.4² = 6.25 لبياناتك." },
-        { en: "Combined: (−1.0 × 4 + −1.1 × 6.25) ÷ 10.25 = −1.06.", ar: "المدمج: (−1.0 × 4 + −1.1 × 6.25) ÷ 10.25 = −1.06." },
-        { en: "New spread: 1 ÷ √10.25 = ± 0.31, narrower than either source alone.", ar: "الانتشار الجديد: 1 ÷ √10.25 = ± 0.31، أضيق من كل مصدر وحده." },
+        { en: "Weights: 1 ÷ 0.5² = 4 for the prior and 4 for your data: equal trust.", ar: "الأوزان: 1 ÷ 0.5² = 4 للمعرفة المسبقة و4 لبياناتك: ثقة متساوية." },
+        { en: "Combined: (−1.0 × 4 + −1.36 × 4) ÷ 8 = −1.18.", ar: "المدمج: (−1.0 × 4 + −1.36 × 4) ÷ 8 = −1.18." },
+        { en: "New spread: 1 ÷ √8 = ± 0.35, narrower than either source alone.", ar: "الانتشار الجديد: 1 ÷ √8 = ± 0.35، أضيق من كل مصدر وحده." },
       ],
-      result: { en: "The board uses −1.06 ± 0.31: closer to your data, but not fooled by a single price change.", ar: "يستخدم المجلس −1.06 ± 0.31: أقرب لبياناتك، لكن لا ينخدع بتغيير سعر واحد." },
+      result: { en: "The board uses −1.18 ± 0.35: halfway to your data. Our test showed this can still be too trusting with one noisy price change; a fix is planned.", ar: "يستخدم المجلس −1.18 ± 0.35: في منتصف الطريق إلى بياناتك. وأظهر اختبارنا أن هذا قد يظل ثقة زائدة بتغيير سعر واحد مشوّش؛ والإصلاح مخطط." },
     },
     uses: [
       { who: "quant", why: { en: "Every estimate that mixes benchmarks with your history.", ar: "كل تقدير يمزج المعايير العامة بتاريخك." } },
@@ -535,29 +536,30 @@ export const MODELS: Model[] = [
   {
     id: "attribution",
     part: 5,
-    name: { en: "Scoring a decision (attribution)", ar: "تقييم القرار (الإسناد)" },
-    plain: { en: "Did the decision cause the result, or would it have happened anyway?", ar: "هل القرار هو سبب النتيجة، أم كانت ستحدث على أي حال؟" },
-    analogy: { en: "Two identical plants, only one gets fertiliser: the difference between them is the fertiliser's effect.", ar: "نبتتان متطابقتان، واحدة فقط تأخذ السماد: الفرق بينهما هو أثر السماد." },
+    name: { en: "Scoring a decision (before and after)", ar: "تقييم القرار (قبل وبعد)" },
+    plain: { en: "Once a decision has been live for two monthly closes, how much did it actually add?", ar: "بعد أن يعمل القرار لإغلاقين شهريين، كم أضاف فعلًا؟" },
+    analogy: { en: "Weighing yourself for three weeks before a diet and again after it started: the change in the average is the first estimate of what the diet did.", ar: "مثل أن تزن نفسك ثلاثة أسابيع قبل الحمية ثم بعد بدئها: تغيّر المتوسط هو أول تقدير لأثر الحمية." },
     steps: [
-      { en: "Best: compare with an area that didn't get it (difference-in-differences).", ar: "الأفضل: المقارنة بمنطقة لم تحصل عليه (الفرق في الفروق)." },
-      { en: "Otherwise: compare with the months before, adjusted for the trend.", ar: "وإلا: المقارنة بالأشهر السابقة، مع تعديل الاتجاه." },
-      { en: "If neither is possible, the result is marked \"not separately measurable\".", ar: "إذا لم يكن أي منهما ممكنًا، تُوصف النتيجة بـ «غير قابلة للقياس منفصلة»." },
+      { en: "Average operating profit over the 3 months before the decision, and over the closed months since it went live.", ar: "متوسط ربح التشغيل في الأشهر الثلاثة قبل القرار، وفي الأشهر المغلقة منذ تنفيذه." },
+      { en: "The monthly difference × 12 is the suggested yearly result. If several decisions went live at the same time, it is split equally between them.", ar: "الفرق الشهري × 12 هو النتيجة السنوية المقترحة. وإذا بدأت عدة قرارات في نفس الوقت، يُقسَّم بينها بالتساوي." },
+      { en: "You confirm or correct the score; the ledger then compares it with the prediction. For some initiatives the plan records a better way to measure (a geo-holdout test you run), but the app doesn't compute that comparison for you yet.", ar: "تؤكد الرقم أو تصححه؛ ثم يقارنه السجل بالتوقع. لبعض المبادرات تسجّل الخطة طريقة قياس أدق (اختبار مناطق مقارنة تنفذه أنت)، لكن التطبيق لا يحسب هذه المقارنة نيابة عنك بعد." },
     ],
-    formula: "effect = (change where applied) − (change where not applied)",
+    formula: "suggested result = (avg profit after − avg profit 3 months before) × 12 ÷ decisions live at the same time",
     example: {
-      setup: { en: "A campaign ran in the Cairo branch only. Over the same 3 months:", ar: "حملة أُطلقت في فرع القاهرة فقط. خلال نفس الأشهر الثلاثة:" },
+      setup: { en: "A Google budget increase went live in March. Nothing else changed at the same time.", ar: "زيادة في ميزانية جوجل بدأت في مارس. ولم يتغير شيء آخر في نفس الوقت." },
       lines: [
-        { en: "Cairo revenue: +60K. Alexandria (no campaign): +20K.", ar: "إيرادات القاهرة: +60 ألفًا. الإسكندرية (بلا حملة): +20 ألفًا." },
-        { en: "Effect = 60 − 20 = +40K, not +60K: 20K was the market rising for everyone.", ar: "الأثر = 60 − 20 = +40 ألفًا، وليس +60 ألفًا: الـ 20 ألفًا كانت صعود السوق للجميع." },
+        { en: "Dec–Feb operating profit: 100K a month on average. April–May: 130K.", ar: "ربح التشغيل من ديسمبر إلى فبراير: 100 ألف شهريًا في المتوسط. أبريل ومايو: 130 ألفًا." },
+        { en: "Difference 30K a month × 12 = 360K a year.", ar: "الفرق 30 ألفًا شهريًا × 12 = 360 ألفًا سنويًا." },
+        { en: "If a price change had also gone live in March, each decision would get 180K.", ar: "لو بدأ تغيير سعر أيضًا في مارس، لأخذ كل قرار 180 ألفًا." },
       ],
-      result: { en: "The ledger scores the decision at +40K against its prediction.", ar: "يقيّم السجل القرار بـ +40 ألفًا مقابل توقعه." },
+      result: { en: "The ledger suggests 360K; you confirm it, and it is scored against the decision's predicted range.", ar: "يقترح السجل 360 ألفًا؛ تؤكده، فيُقيَّم مقابل النطاق المتوقع للقرار." },
     },
     uses: [
       { who: "chair", why: { en: "Reports which past decisions worked.", ar: "يعرض أي القرارات السابقة نجحت." } },
-      { who: "cfo", why: { en: "Won't credit a decision for a market-wide rise.", ar: "لا ينسب لقرار صعودًا عامًا في السوق." } },
+      { who: "cfo", why: { en: "Checks the suggested score against the books before confirming it.", ar: "يراجع الرقم المقترح مقابل الدفاتر قبل تأكيده." } },
     ],
     where: { en: "Decision Ledger, monthly close.", ar: "سجل القرارات، الإغلاق الشهري." },
-    limits: { en: "The comparison area must be truly similar. If Alexandria had its own problem, the effect is off.", ar: "يجب أن تكون منطقة المقارنة مشابهة فعلًا. إذا كان للإسكندرية مشكلتها الخاصة، فالأثر غير دقيق." },
+    limits: { en: "Before-and-after can't separate the decision from the season or the market: a Ramadan peak or a market-wide rise gets credited to the decision. That's why the score is a suggestion you confirm, not a verdict.", ar: "المقارنة قبل وبعد لا تفصل القرار عن الموسم أو السوق: ذروة رمضان أو صعود عام في السوق تُنسب للقرار. لذلك الرقم اقتراح تؤكده، لا حكمًا نهائيًا." },
   },
   {
     id: "calibration",

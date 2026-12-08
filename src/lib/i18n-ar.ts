@@ -2148,6 +2148,7 @@ export const AR: Record<string, string> = {
  "Learning these for the first time?": "تتعلمها لأول مرة؟",
  "Each model explained with an analogy, a worked example and which advisor uses it.": "كل نموذج مشروح بتشبيه ومثال محلول ومن يستخدمه من المستشارين.",
  "Every model, explained": "كل نموذج، بشرح مبسّط",
+ "% change in units ÷ % change in price, each against the midpoint of old and new": "نسبة تغيّر الوحدات ÷ نسبة تغيّر السعر، وكل منهما من متوسط القيمتين القديمة والجديدة",
 };
 
 // Month-based phrases (Scenario Lab runway, Data Health freshness), generated for all twelve months.

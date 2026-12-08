@@ -142,7 +142,7 @@ const METHODS: [string, string, string, string][] = [
   ["Percentiles (P10, P50, P90)", "Summarise the 10,000 futures: a bad case, the typical case and a good case.", "All tables and bands", "P10 = 1 in 10 futures is worse; P50 = median"],
   ["Chance constraint with stress tuning", "No plan may push cash below your floor in more than 1 future in 10. The solver is re-run with a tougher stress level until that holds.", "Questions 1 and 3", "breach ≤ 10% of simulations"],
   ["Bayesian updating (normal–normal)", "Combines what is typical for businesses with what your own history shows, weighting each by how certain it is.", "Question 2", "price sensitivity prior −1.0 ± 0.5, updated with your past price change"],
-  ["Arc elasticity", "Measures how strongly buyers reacted to a past price change.", "Question 2", "% change in units ÷ % change in price"],
+  ["Arc elasticity", "Measures how strongly buyers reacted to a past price change.", "Question 2", "% change in units ÷ % change in price, each against the midpoint of old and new"],
   ["Sample average approximation", "Tries every candidate price in all 10,000 futures and keeps the one with the highest average profit.", "Question 2", "prices 70% to 160% of today's, in round steps"],
   ["Discounted cash flow and payback", "Adds up 36 months of cash from a new site, valuing later money less, and finds the month it pays back.", "Question 3", "net present value at 22% a year; break-even customers = fixed costs ÷ margin per customer"],
   ["Real option (pilot)", "Values a 3-month trial that only continues if the trial shows enough customers.", "Question 3", "continue if revealed demand ≥ 1.1 × break-even"],
