@@ -43,17 +43,12 @@ export default function DashboardPage() {
       <PageHeader
         eyebrow="Your company today"
         title="Dashboard"
-        description="Where the company stands against plan, and what the board thinks needs a decision."
+        description="What needs your decision first, then where the company stands against plan."
         actions={
           <div className="flex flex-wrap gap-2">
             <ReportButton />
-            {guided ? (
-              <Button asChild>
-                <Link href="/app/decision-room">
-                  <MessagesSquare /> Ask the board
-                </Link>
-              </Button>
-            ) : (
+            {/* Asking the board lives in the top bar ("New decision"); a second copy here only splits attention. */}
+            {guided ? null : (
               <Button variant="secondary" asChild>
                 <Link href="/app/scenario-lab">
                   <FlaskConical /> Open Scenario Lab
@@ -64,13 +59,34 @@ export default function DashboardPage() {
         }
       />
       {guided ? <StartHere /> : null}
+      <section aria-labelledby="decide" className="space-y-4">
+        <StepHeading id="decide" n={1} title="What needs your decision" />
+        <TopRecommendations />
+        <RiskAlerts />
+      </section>
       <div id="monthly-close" className="scroll-mt-20">
         <MonthlyCloseCard />
       </div>
-      <KpiBand onOpenNode={setNodeId} />
-      <RiskAlerts />
-      <TopRecommendations />
-      {guided && !nodeId ? null : <DriverTreeCard selectedId={nodeId} onSelect={setNodeId} />}
+      <section aria-labelledby="stands" className="space-y-4">
+        <StepHeading id="stands" n={2} title="Where your company stands" />
+        <KpiBand onOpenNode={setNodeId} />
+        {guided && !nodeId ? null : <DriverTreeCard selectedId={nodeId} onSelect={setNodeId} />}
+      </section>
+    </div>
+  );
+}
+
+/** Numbered section heading: gives the page a reading order (1, then 2). */
+function StepHeading({ id, n, title, children }: { id: string; n: number; title: string; children?: React.ReactNode }) {
+  return (
+    <div className="flex flex-wrap items-baseline justify-between gap-3">
+      <h2 id={id} className="flex items-center gap-2.5 text-lg font-semibold">
+        <span className="num flex size-6 items-center justify-center rounded-full bg-primary text-xs font-semibold text-primary-foreground" aria-hidden>
+          {n}
+        </span>
+        {title}
+      </h2>
+      {children}
     </div>
   );
 }
@@ -167,9 +183,9 @@ function KpiCard({ k, onOpenNode }: { k: KpiTile; onOpenNode: (id: string) => vo
   const gap = k.target != null ? k.value.p50 - k.target : null;
   const open = info?.open;
   return (
-    <Card className="flex flex-col">
+    <Card className={cn("relative flex flex-col", open && "transition-colors hover:border-primary/40 hover:bg-muted/20")}>
       <CardHeader className="pb-1">
-        <span className="flex items-center gap-1.5 text-[13px] font-medium text-muted-foreground">
+        <span className="relative z-10 flex items-center gap-1.5 text-[13px] font-medium text-muted-foreground">
           {k.label}
           {info ? (
             <Tooltip content={<span className="block max-w-64 space-y-1"><span className="block">{info.what}</span><span className="block opacity-80">{info.how}</span></span>}>
@@ -180,7 +196,7 @@ function KpiCard({ k, onOpenNode }: { k: KpiTile; onOpenNode: (id: string) => vo
           ) : null}
         </span>
         <Tooltip content={`Owned by the ${AGENTS[k.owner_agent].name}`}>
-          <span tabIndex={0}>
+          <span tabIndex={0} className="relative z-10">
             <AgentAvatar id={k.owner_agent} size="sm" />
           </span>
         </Tooltip>
@@ -190,7 +206,9 @@ function KpiCard({ k, onOpenNode }: { k: KpiTile; onOpenNode: (id: string) => vo
           <EstimateText e={k.value} className="text-2xl font-semibold tracking-tight" />
           {compareText(k) ? <span className={cn("num shrink-0 text-xs font-medium", good ? "text-success" : "text-danger")}>{compareText(k)}</span> : null}
         </div>
-        <Sparkline data={k.series} unit={k.value.unit} />
+        <div className="relative z-10">
+          <Sparkline data={k.series} unit={k.value.unit} />
+        </div>
         {k.target != null && gap != null ? (
           <p className="text-xs text-muted-foreground">
             {k.target_label ?? (isRevenue ? "Plan" : "Target")} {fmtValue(k.target, k.value.unit)} ·{" "}
@@ -202,12 +220,12 @@ function KpiCard({ k, onOpenNode }: { k: KpiTile; onOpenNode: (id: string) => vo
         {open ? (
           <div className="mt-auto pt-1">
             {open.href ? (
-              <Link href={open.href} className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline">
+              <Link href={open.href} className="inline-flex items-center gap-1 text-xs text-muted-foreground after:absolute after:inset-0 after:rounded-xl hover:text-foreground">
                 {open.label} <ArrowRight className="size-3 rtl:rotate-180" />
               </Link>
             ) : (
-              <button type="button" onClick={() => onOpenNode(open.node!)} className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline">
-                {open.label} <ArrowRight className="size-3" />
+              <button type="button" onClick={() => onOpenNode(open.node!)} className="inline-flex items-center gap-1 text-xs text-muted-foreground after:absolute after:inset-0 after:rounded-xl hover:text-foreground">
+                {open.label} <ArrowRight className="size-3 rtl:rotate-180" />
               </button>
             )}
           </div>
@@ -237,7 +255,7 @@ function RiskAlerts() {
   return (
     <section aria-labelledby="risks" className="space-y-3">
       <div className="flex items-baseline justify-between gap-3">
-        <h2 id="risks" className="text-base font-semibold">Risks to watch <span className="font-normal text-muted-foreground">· {flags.length}</span></h2>
+        <h3 id="risks" className="px-1 text-[13px] font-medium text-muted-foreground">Risks to watch · {flags.length}</h3>
         <p className="text-xs text-muted-foreground">Most serious first</p>
       </div>
       <div className={cn("grid gap-4", flags.length > 1 && "lg:grid-cols-2")}>
@@ -485,21 +503,30 @@ function Stat({ label, value, sub, tone }: { label: string; value: string; sub?:
 function TopRecommendations() {
   const { data, isLoading } = useRecommendations();
   const top = (data?.items ?? []).filter((r) => r.kind !== "abstention").slice(0, 3);
+  if (isLoading) return <Skeleton className="h-48 rounded-2xl" />;
+  if (!top.length)
+    return (
+      <Card>
+        <CardContent className="py-6 text-sm text-muted-foreground">Nothing needs a decision right now. The board checks your numbers again at the next month close.</CardContent>
+      </Card>
+    );
+  const [first, ...rest] = top;
   return (
-    <section aria-labelledby="decide" className="space-y-3 rounded-2xl border border-primary/25 bg-primary-soft/25 p-4 sm:p-5">
-      <div className="flex flex-wrap items-baseline justify-between gap-3">
-        <div>
-          <h2 id="decide" className="text-base font-semibold">What to decide next</h2>
-          <p className="text-[13px] text-muted-foreground">The board&apos;s top three, raised from your numbers without being asked: what it saw, what it would do, and what waiting costs.</p>
+    <div className="space-y-3">
+      <RecommendationCard r={first} layout="hero" />
+      {rest.length ? (
+        <div className="space-y-2">
+          <div className="flex items-baseline justify-between gap-3 px-1">
+            <p className="text-[13px] font-medium text-muted-foreground">Also worth a look</p>
+            <Link href="/app/recommendations" className="inline-flex items-center gap-1 text-[13px] font-medium text-primary hover:underline">
+              All {data?.items.length ?? ""} recommendations <ArrowRight className="size-3.5 rtl:rotate-180" />
+            </Link>
+          </div>
+          {rest.map((r) => (
+            <RecommendationCard key={r.key} r={r} layout="row" />
+          ))}
         </div>
-        <Link href="/app/recommendations" className="inline-flex items-center gap-1 text-[13px] font-medium text-primary hover:underline">
-          All {data?.items.length ?? ""} recommendations <ArrowRight className="size-3.5" />
-        </Link>
-      </div>
-      <div className="grid gap-3 lg:grid-cols-3">
-        {isLoading ? Array.from({ length: 3 }).map((_, i) => <Skeleton key={i} className="h-56 rounded-xl" />) : top.map((r) => <RecommendationCard key={r.key} r={r} />)}
-      </div>
-    </section>
+      ) : null}
+    </div>
   );
 }
-

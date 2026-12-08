@@ -2054,5 +2054,116 @@ export const AR: Record<string, string> = {
  "Sample advisors · pre-written text, real arithmetic": "مستشارون نموذجيون · نص مكتوب مسبقاً، وحساب حقيقي",
  "low +0.6M": "الأدنى ‎+0.6M",
  "likely +1.4M": "الأرجح ‎+1.4M",
- "high +2.1M": "الأعلى ‎+2.1M"
+ "high +2.1M": "الأعلى ‎+2.1M",
+ "Recommended / Best estimate": "موصى به / أفضل تقدير",
+ "Recommended means the data is strong enough to act on. Best estimate means the direction is right but the numbers are rough. Add more data to firm it up.": "«موصى به» يعني أن البيانات قوية بما يكفي للتنفيذ. «أفضل تقدير» يعني أن الاتجاه صحيح لكن الأرقام تقريبية. أضف بيانات أكثر لتقويتها.",
+ "(likely range)": "(النطاق المرجّح)",
+ "complete": "اكتمل",
+ "Accounting": "المحاسبة",
+ "CRM and pipeline": "العملاء وخط المبيعات",
+ "Ad spend": "الإنفاق الإعلاني",
+ "Spreadsheets": "جداول البيانات",
+ "A funding round, owner money or a loan. See how far it moves your runway.": "جولة تمويل أو أموال من المالك أو قرض. شاهد كم تمدّ مدة بقاء نقدك.",
+ "Amount of money in": "المبلغ الداخل",
+ "Money in": "أموال داخلة",
+ "Month the money arrives": "شهر وصول المبلغ",
+ "Cash cover, month 12": "تغطية النقد، الشهر 12",
+ "Cash path, next 12 months": "مسار النقد، الأشهر الـ12 القادمة",
+ "Change in 12-month operating profit when each parameter is 25% worse or 25% better than estimated. Long bars are where better data pays off.": "التغير في الربح التشغيلي خلال 12 شهراً عندما يكون كل عامل أسوأ أو أفضل بـ25% من التقدير. الأشرطة الطويلة هي حيث تستحق البيانات الأدق الجهد.",
+ "Fix it here": "أصلحه هنا",
+ "How long your cash lasts on this plan": "كم يدوم نقدك على هذه الخطة",
+ "Lowest cash in 12 months": "أدنى نقد خلال 12 شهراً",
+ "Minimum of median monthly cash path": "أدنى نقطة في المسار الشهري الأرجح للنقد",
+ "Operating profit, 12 months": "الربح التشغيلي، 12 شهراً",
+ "Read off the median cash path below.": "مقروء من مسار النقد الأرجح أدناه.",
+ "Stays above your floor": "يبقى فوق حدّك الأدنى",
+ "The most likely path, with its likely range shaded. The band widens with time and with how far you move from observed history.": "المسار الأرجح، مع تظليل نطاقه المرجّح. يتّسع النطاق مع الوقت وكلما ابتعدت عن التاريخ المسجّل.",
+ "This plan risks the cash floor.": "هذه الخطة تُعرّض الحد الأدنى للنقد للخطر.",
+ "Update numbers": "تحديث الأرقام",
+ "Without these changes:": "بدون هذه التغييرات:",
+ "your limits": "حدودك",
+ "Above your floor (": "فوق حدّك الأدنى (",
+ ") until": ") حتى",
+ "; cash runs out": "؛ وينفد النقد",
+ "The best operating profit that stays within every limit you set.": "أفضل ربح تشغيلي يبقى ضمن كل الحدود التي وضعتها.",
+ "stays above the floor": "يبقى فوق الحد الأدنى",
+ "0 if no single client matters": "0 إن لم يكن هناك عميل مؤثر بمفرده",
+ "0 if none": "0 إن لم يوجد",
+ "0 if you don't run them": "0 إن لم تكن تستخدمها",
+ "A rough guess is fine": "التقدير التقريبي يكفي",
+ "Accounting → Reporting → Profit and Loss, compare by month → export. Add the month-end cash balance from the Balance Sheet.": "المحاسبة ← التقارير ← الأرباح والخسائر، مقارنة شهرية ← تصدير. أضف رصيد النقد في نهاية الشهر من الميزانية العمومية.",
+ "Any sheet with a row per month works: month, revenue, direct cost, operating costs, cash at month end. Column names in English or Arabic.": "أي جدول فيه صف لكل شهر يصلح: الشهر، الإيرادات، التكلفة المباشرة، التكاليف التشغيلية، النقد في نهاية الشهر. أسماء الأعمدة بالعربية أو الإنجليزية.",
+ "Billable hours ÷ available hours × 100": "الساعات المدفوعة ÷ الساعات المتاحة × 100",
+ "Buyers ÷ enquiries × 100": "المشترون ÷ الاستفسارات × 100",
+ "Capacity in use": "الطاقة المستخدمة",
+ "Daftra, Qoyod or Wafeq": "دفترة أو قيود أو وافق",
+ "Download a template": "تنزيل قالب",
+ "Enter at least one month: revenue, direct cost, operating costs and cash at month end.": "أدخل شهراً واحداً على الأقل: الإيرادات، التكلفة المباشرة، التكاليف التشغيلية، والنقد في نهاية الشهر.",
+ "Everyone you pay monthly, founders included": "كل من تدفع له شهرياً، بمن فيهم المؤسسون",
+ "Finish onboarding first.": "أكمل الإعداد أولاً.",
+ "From your accounting tool": "من برنامج المحاسبة",
+ "Largest client's share of revenue": "حصة أكبر عميل من الإيرادات",
+ "Largest team size": "أكبر حجم للفريق",
+ "Leave empty for no limit": "اتركه فارغاً لعدم وجود حد",
+ "Loading your numbers…": "جارٍ تحميل أرقامك…",
+ "Monthly revenue goal": "هدف الإيرادات الشهرية",
+ "Not entered": "غير مُدخل",
+ "Open pipeline ÷ next quarter's target, e.g. 2.5": "خط المبيعات المفتوح ÷ هدف الربع القادم، مثلاً 2.5",
+ "Operating costs": "التكاليف التشغيلية",
+ "People on the team": "عدد أفراد الفريق",
+ "People who asked or showed interest, not only buyers": "من سأل أو أبدى اهتماماً، لا المشترون فقط",
+ "Profit and Loss by month → Export to Excel. Add the month-end bank balance column.": "الأرباح والخسائر شهرياً ← تصدير إلى Excel. أضف عمود رصيد البنك في نهاية الشهر.",
+ "QuickBooks or Xero": "QuickBooks أو Xero",
+ "Rough figures are fine. Anything you leave empty, the board fills with typical figures for your industry and says so.": "الأرقام التقريبية تكفي. ما تتركه فارغاً يملؤه المجلس بأرقام معتادة لقطاعك ويوضح ذلك.",
+ "Salary, commission and insurance": "الراتب والعمولة والتأمين",
+ "Saved to your company numbers. Data Health, the Scenario Lab and the board update at once.": "حُفظ في أرقام شركتك. سلامة البيانات ومعمل السيناريوهات والمجلس تتحدث فوراً.",
+ "Share of your slots, seats or providers' time that gets booked": "نسبة المواعيد أو المقاعد أو وقت مقدمي الخدمة التي تُحجز",
+ "The board never recommends anything that breaks these.": "لا يوصي المجلس أبداً بشيء يخالف هذه الحدود.",
+ "The cash floor is required: the board checks every option against it. Enter 0 if you have no minimum.": "الحد الأدنى للنقد مطلوب: يقيس المجلس كل خيار عليه. أدخل 0 إن لم يكن لديك حد أدنى.",
+ "The least cash you're willing to hold. No recommendation may take you below it.": "أقل نقد تقبل الاحتفاظ به. لا توصية تنزل بك تحته.",
+ "Type it in": "اكتبها بنفسك",
+ "Type them in, upload a file, or export them from your accounting tool. Saved straight to your company numbers.": "اكتبها بنفسك، أو ارفع ملفاً، أو صدّرها من برنامج المحاسبة. تُحفظ مباشرة في أرقام شركتك.",
+ "Your limits and goal": "حدودك وهدفك",
+ "Your monthly numbers": "أرقامك الشهرية",
+ "Your own Excel sheet": "ملف Excel الخاص بك",
+ "Your sales and marketing numbers": "أرقام المبيعات والتسويق",
+ "What needs your decision first, then where the company stands against plan.": "ما يحتاج قرارك أولاً، ثم أين تقف الشركة مقابل الخطة.",
+ "What needs your decision": "ما يحتاج قرارك",
+ "Where your company stands": "أين تقف شركتك",
+ "Also worth a look": "تستحق النظر أيضاً",
+ "Your biggest opportunity this month": "أكبر فرصة لك هذا الشهر",
+ "Needs your attention this month": "يحتاج انتباهك هذا الشهر",
+ "worth over the next 12 months": "قيمتها خلال الأشهر الـ12 القادمة",
+ "at stake over the next 12 months": "معرّضة للخطر خلال الأشهر الـ12 القادمة",
+ "over 12 months": "خلال 12 شهراً",
+ "at stake over 12 months": "معرّضة للخطر خلال 12 شهراً",
+ "Details": "التفاصيل",
+ "Getting started": "البداية",
+ "Next:": "التالي:",
+ "Show steps": "عرض الخطوات",
+ "Hide steps": "إخفاء الخطوات",
+ "Nothing needs a decision right now. The board checks your numbers again at the next month close.": "لا شيء يحتاج قراراً الآن. يراجع المجلس أرقامك مجدداً عند إقفال الشهر القادم.",
+ "Risks to watch · #": "مخاطر للمراقبة · #"
 };
+
+// Month-based phrases (Scenario Lab runway, Data Health freshness), generated for all twelve months.
+const MONTHS_EN = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+const MONTHS_AR = ["يناير", "فبراير", "مارس", "أبريل", "مايو", "يونيو", "يوليو", "أغسطس", "سبتمبر", "أكتوبر", "نوفمبر", "ديسمبر"];
+MONTHS_EN.forEach((m, i) => {
+  const a = MONTHS_AR[i];
+  AR[`${m} # (# months)`] ??= `${a} # (# شهراً)`;
+  AR[`in ${m} # (# months)`] ??= `في ${a} # (# شهراً)`;
+  AR[`past ${m} #`] ??= `بعد ${a} #`;
+  AR[`after ${m} #`] ??= `بعد ${a} #`;
+  AR[`latest is ${m.slice(0, 3)} #`] ??= `الأحدث هو ${a} #`;
+});
+
+AR["EGP #/mo"] ??= "# ج.م/شهريًا";
+for (const sign of ["−", "+", ""]) for (const [u, ua] of [["K", " ألف"], ["M", " مليون"], ["", ""]]) {
+  AR[`The first # months are modelled; after that we assume month #'s pace (${sign}EGP #${u} a month) continues, up to # months out.`] ??=
+    `الأشهر الـ# الأولى محسوبة بالنموذج؛ بعدها نفترض أن وتيرة الشهر # (${sign}#${ua} ج.م شهرياً) تستمر، حتى # شهراً.`;
+  AR[`Includes ${sign}EGP #${u} arriving in`] ??= `يشمل ${sign}#${ua} ج.م تصل في`;
+}
+for (const sign of ["+", "−", ""]) for (const [u, ua] of [["K", " ألف"], ["M", " مليون"], ["", ""]]) {
+  AR[`Likely between ${sign}EGP #${u} and ${sign}EGP #${u}`] ??= `غالباً بين ${sign}#${ua} و${sign}#${ua} ج.م`;
+}
