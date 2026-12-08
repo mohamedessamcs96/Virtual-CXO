@@ -96,7 +96,7 @@ function Table({ head, rows }: { head: string[]; rows: React.ReactNode[][] }) {
 
 const TIER: Record<string, { label: string; cls: string }> = {
   recommended: { label: "Recommended", cls: "border-success/40 bg-success/10" },
-  directional: { label: "Directional", cls: "border-brass/40 bg-brass/10" },
+  directional: { label: "Best estimate", cls: "border-brass/40 bg-brass/10" },
   needs_input: { label: "Needs more input", cls: "border-danger/40 bg-danger/10" },
 };
 
@@ -181,6 +181,10 @@ export default function FlowPage() {
                 {label}
               </a>
             ))}
+            <Link href="/flow/models" className="inline-flex items-center gap-1 rounded-full bg-primary px-3 py-1 font-medium text-primary-foreground hover:bg-primary/90">
+              Learn each model
+              <ArrowRight className="size-3.5" aria-hidden />
+            </Link>
           </nav>
         </div>
       </section>
@@ -422,6 +426,13 @@ export default function FlowPage() {
         <div className="mx-auto max-w-5xl space-y-5 px-4 py-14 sm:px-6">
           <h2 className="font-display text-3xl tracking-[-0.01em]">The statistical methods</h2>
           <p className="max-w-3xl text-muted-foreground">Everything the board says with a number comes from one of these methods, run by code. None of them is AI.</p>
+          <Link href="/flow/models" className="flex items-center justify-between gap-3 rounded-md border border-primary/30 bg-primary-soft/50 p-4 text-sm hover:bg-primary-soft">
+            <span>
+              <span className="font-medium text-primary">Learning these for the first time? </span>
+              Each model explained with an analogy, a worked example and which advisor uses it.
+            </span>
+            <ArrowRight className="size-4 shrink-0 text-primary" aria-hidden />
+          </Link>
           <div className="overflow-x-auto rounded-md border">
             <table className="w-full text-sm">
               <thead className="bg-muted/50 text-xs text-muted-foreground">

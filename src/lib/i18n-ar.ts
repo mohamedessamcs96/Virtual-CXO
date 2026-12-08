@@ -2143,7 +2143,11 @@ export const AR: Record<string, string> = {
  "Show steps": "عرض الخطوات",
  "Hide steps": "إخفاء الخطوات",
  "Nothing needs a decision right now. The board checks your numbers again at the next month close.": "لا شيء يحتاج قراراً الآن. يراجع المجلس أرقامك مجدداً عند إقفال الشهر القادم.",
- "Risks to watch · #": "مخاطر للمراقبة · #"
+ "Risks to watch · #": "مخاطر للمراقبة · #",
+ "Learn each model": "تعلّم كل نموذج",
+ "Learning these for the first time?": "تتعلمها لأول مرة؟",
+ "Each model explained with an analogy, a worked example and which advisor uses it.": "كل نموذج مشروح بتشبيه ومثال محلول ومن يستخدمه من المستشارين.",
+ "Every model, explained": "كل نموذج، بشرح مبسّط",
 };
 
 // Month-based phrases (Scenario Lab runway, Data Health freshness), generated for all twelve months.
