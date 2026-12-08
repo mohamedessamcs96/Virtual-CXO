@@ -1,0 +1,112 @@
+# CI on every push and pull request; on main, deploy the Django backend to PythonAnywhere.
+# The Next.js frontend is built and deployed by Vercel's own GitHub integration.
+#
+# One-time setup (see deploy/pythonanywhere/README.md → "Automatic deploys"):
+#   GitHub → Settings → Secrets and variables → Actions:
+#     secret   DEPLOY_SECRET  same value as DEPLOY_SECRET in backend/.env on PythonAnywhere
+#     variable PA_URL         e.g. https://softblueocean.pythonanywhere.com (no trailing slash)
+name: CI / Deploy
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  backend:
+    name: Backend checks
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    env:
+      AUTH_SECRET: ci-only-not-a-real-secret-0123456789abcdef
+      DJANGO_DEBUG: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+      - run: pip install -r requirements.txt
+      - name: Django system check
+        run: python manage.py check
+      - name: Every model change has a migration
+        run: python manage.py makemigrations --check --dry-run
+      - run: python manage.py migrate --noinput
+      - name: Smoke test (sample company → dashboard, plan, report)
+        run: |
+          python manage.py shell -c '
+          from django.test import Client
+          c = Client()
+          def call(method, path, body=None):
+              r = getattr(c, method)(path, body or "{}", content_type="application/json") if method != "get" else c.get(path)
+              assert r.status_code < 400, f"{method.upper()} {path} -> {r.status_code}: {r.content[:300]!r}"
+              print("ok", r.status_code, method.upper(), path)
+              return r
+          call("post", "/api/auth/sign-in", "{\"demo\": true}")
+          for p in ["/api/health", "/api/v1/firm-state", "/api/v1/kpis", "/api/v1/recommendations", "/api/v1/close"]:
+              call("get", p)
+          call("post", "/api/v1/plan/generate")
+          r = call("get", "/api/v1/report")
+          assert r.content[:4] == b"%PDF", "board report is not a PDF"
+          '
+
+  frontend:
+    name: Frontend checks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Typecheck
+        run: npx tsc --noEmit
+      - name: Lint
+        run: npx eslint .
+
+  deploy:
+    name: Deploy backend to PythonAnywhere
+    needs: [backend, frontend]
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    environment: production
+    env:
+      PA_URL: ${{ vars.PA_URL }}
+      DEPLOY_SECRET: ${{ secrets.DEPLOY_SECRET }}
+    steps:
+      - name: Check configuration
+        run: |
+          if [ -z "$PA_URL" ] || [ -z "$DEPLOY_SECRET" ]; then
+            echo "::error::Set the PA_URL variable and the DEPLOY_SECRET secret (Settings → Secrets and variables → Actions). See deploy/pythonanywhere/README.md."
+            exit 1
+          fi
+      - name: Pull, install, migrate and reload on PythonAnywhere
+        run: |
+          ts=$(date +%s)
+          sig=$(printf '%s.%s' "$ts" "$GITHUB_SHA" | openssl dgst -sha256 -hmac "$DEPLOY_SECRET" -r | cut -d' ' -f1)
+          code=$(curl -sS -o response.json -w '%{http_code}' --max-time 900 -X POST "$PA_URL/api/deploy" \
+            -H 'Content-Type: application/json' -d '{}' \
+            -H "X-Deploy-Timestamp: $ts" -H "X-Deploy-Commit: $GITHUB_SHA" -H "X-Deploy-Signature: sha256=$sig")
+          python3 -c 'import json; d = json.load(open("response.json")); print(d.get("message", "")); [print(("✔ " if s["ok"] else "✘ ") + s["cmd"] + "\n" + s["output"] + "\n") for s in d.get("steps", [])]' || cat response.json
+          if [ "$code" != "200" ]; then echo "::error::Deploy endpoint answered HTTP $code. See the message above."; exit 1; fi
+      - name: Wait until the live backend runs this commit
+        run: |
+          # The server may have pulled a newer main than this run's commit; expect what it reported.
+          want=$(python3 -c 'import json; print((json.load(open("response.json")).get("after") or "")[:12])' 2>/dev/null)
+          want=${want:-${GITHUB_SHA:0:12}}
+          for i in $(seq 1 30); do
+            got=$(curl -sS --max-time 20 "$PA_URL/api/health" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("commit") or "")' 2>/dev/null || true)
+            if [ "$got" = "$want" ]; then echo "Live backend is on $got."; exit 0; fi
+            echo "Live backend on '${got:-unknown}', waiting for $want…"; sleep 10
+          done
+          echo "::error::After 5 minutes the backend still doesn't report commit $want. Open the Web tab on PythonAnywhere, check the error log, and press Reload."
+          exit 1

@@ -44,3 +44,6 @@ next-env.d.ts
 
 # local data store (sessions, bookings, ledger)
 /.data
+
+# push-to-deploy lock (PythonAnywhere)
+.deploy.lock

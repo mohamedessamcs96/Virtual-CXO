@@ -96,7 +96,7 @@ function SignInScreen() {
           <div className="flex items-center gap-2">
             <LanguageToggle />
             <Link href="/" className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground">
-              <ArrowLeft className="size-3.5 rtl:rotate-180" /> Back to site
+              <ArrowLeft className="size-3.5" /> Back to site
             </Link>
           </div>
         </div>

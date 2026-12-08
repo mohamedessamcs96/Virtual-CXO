@@ -62,6 +62,33 @@ Open the Vercel site and sign in.
 
 ## Updating
 
+### Automatic deploys (recommended)
+
+Every push to `main` runs the checks in `.github/workflows/ci-deploy.yml`. When they pass, GitHub asks the backend to update itself: `git pull`, `pip install` (only if `requirements.txt` changed), `migrate`, then reload. The job then waits until `/api/health` reports the new commit, so a green tick means the live backend really runs the new code.
+
+One-time setup:
+
+1. Make a secret on your computer: `python3 -c "import secrets; print(secrets.token_urlsafe(48))"`
+2. On PythonAnywhere, add it to `~/Virtual-CXO/backend/.env`:
+   ```
+   DEPLOY_SECRET=<the value>
+   ```
+   If your WSGI file isn't `/var/www/<your domain with dots as underscores>_wsgi.py`, also add `PA_WSGI_FILE=<its path>` (Web tab → "WSGI configuration file").
+3. Make sure `git pull` works without a password prompt, because the deploy can't type one. In a Bash console:
+   ```bash
+   cd ~/Virtual-CXO && git config credential.helper store && git pull
+   ```
+   Enter your GitHub username and the read-only token once; it is remembered.
+4. Press **Reload** on the Web tab once, so the deploy endpoint goes live.
+5. On GitHub: **Settings → Secrets and variables → Actions**:
+   - **Secrets** tab → New repository secret: `DEPLOY_SECRET` = the same value.
+   - **Variables** tab → New repository variable: `PA_URL` = `https://yourusername.pythonanywhere.com` (no trailing slash).
+6. **Actions** tab → **CI / Deploy** → **Run workflow** to try it.
+
+If a deploy fails, the job log says which step failed and why. If `git pull` fails, nothing changed. If `pip` or `migrate` fails, the app is not reloaded and keeps serving the old code. Without `DEPLOY_SECRET` in `.env` the endpoint answers 404.
+
+### By hand
+
 ```bash
 cd ~/Virtual-CXO && git pull
 workon mashura && cd backend && pip install -r requirements.txt && python manage.py migrate

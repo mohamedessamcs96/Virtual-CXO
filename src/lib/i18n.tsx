@@ -36,7 +36,13 @@ function trRaw(s: string): string | null {
   if (exact) return exact;
   if (s.startsWith("Evidence: ")) return "الدليل: " + s.slice(10);
   // Sentences assembled from parts: translate each part.
-  for (const [en, ar] of PREFIXES) if (s.startsWith(en)) return ar + (trRaw(s.slice(en.length)) ?? s.slice(en.length));
+  for (const [en, ar] of PREFIXES) {
+    if (!s.startsWith(en)) continue;
+    const rest = trRaw(s.slice(en.length));
+    // "How …" is only an explainer prefix when the rest is known; otherwise it's ordinary text (often the owner's own question).
+    if (rest != null) return ar + rest;
+    if (en !== "How ") return ar + s.slice(en.length);
+  }
   let m = s.match(/^Raised (\w{3} \d+) by the rule: (.+)$/);
   if (m) return `أُثير في ${trRaw(m[1]) ?? m[1]} بقاعدة: ${trRaw(m[2]) ?? trRaw(m[2].charAt(0).toUpperCase() + m[2].slice(1)) ?? m[2]}`;
   m = s.match(/^The leading option starts spending on (.+), which you haven't used yet, so its return is an estimate sized to your company, not evidence\. Start with a small test and the next session will know more\.$/);

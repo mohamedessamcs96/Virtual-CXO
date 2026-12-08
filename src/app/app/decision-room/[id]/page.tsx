@@ -37,7 +37,7 @@ export default function SessionPage() {
           action={
             <Button asChild>
               <Link href="/app/decision-room">
-                <ArrowLeft className="rtl:rotate-180" /> Back to the Decision Room
+                <ArrowLeft  /> Back to the Decision Room
               </Link>
             </Button>
           }

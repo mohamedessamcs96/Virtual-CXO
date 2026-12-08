@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { ArrowRight, Check, X } from "lucide-react";
+import { ArrowRight, Check, ChevronDown, X } from "lucide-react";
 import { useClose, useLedger, useSessions } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { Button } from "./ui/button";
@@ -27,6 +27,8 @@ export function StartHere() {
   const ledger = useLedger();
   const close = useClose();
   const [hidden, setHidden] = React.useState(true);
+  // Collapsed to a one-line progress bar by default so it never pushes the board's answer down the page.
+  const [expanded, setExpanded] = React.useState(false);
   React.useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- one-time read of a browser preference
     setHidden(localStorage.getItem(KEY) === "1");
@@ -45,27 +47,45 @@ export function StartHere() {
   if (steps.every((s) => s.done)) return null;
   const doneCount = steps.filter((s) => s.done).length;
 
+  const next = steps.find((s) => !s.done)!;
+  const hide = () => {
+    localStorage.setItem(KEY, "1");
+    setHidden(true);
+  };
+
   return (
-    <Card className="border-primary/30">
-      <CardContent className="space-y-5 pt-5">
-        <div className="flex items-start justify-between gap-4">
-          <div>
-            <p className="text-[11px] font-medium uppercase tracking-[0.14em] text-brass">Start here</p>
-            <h2 className="mt-1 font-display text-xl">Get your first decision in four steps</h2>
-            <p className="num mt-0.5 text-xs text-muted-foreground">{`${doneCount} of 4 done`}</p>
+    <Card className="border-primary/20">
+      <CardContent className="space-y-4 py-3">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+          <p className="text-[11px] font-medium uppercase tracking-[0.14em] text-brass">Getting started</p>
+          <div className="flex items-center gap-1.5" aria-hidden>
+            {steps.map((s) => (
+              <span key={s.title} className={cn("h-1.5 w-6 rounded-full", s.done ? "bg-success" : "bg-muted")} />
+            ))}
           </div>
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            aria-label="Hide the start-here guide"
-            onClick={() => {
-              localStorage.setItem(KEY, "1");
-              setHidden(true);
-            }}
-          >
-            <X />
-          </Button>
+          <p className="num text-xs text-muted-foreground">{`${doneCount} of 4 done`}</p>
+          <p className="text-sm">
+            <span className="text-muted-foreground">Next: </span>
+            <span className="font-medium">{next.title}</span>
+          </p>
+          <div className="ms-auto flex items-center gap-1">
+            {next.href ? (
+              <Button size="sm" variant="secondary" asChild>
+                <Link href={next.href}>
+                  {next.cta} <ArrowRight />
+                </Link>
+              </Button>
+            ) : null}
+            <Button size="sm" variant="ghost" onClick={() => setExpanded((x) => !x)} aria-expanded={expanded}>
+              {expanded ? "Hide steps" : "Show steps"} <ChevronDown className={cn("transition-transform", expanded && "rotate-180")} />
+            </Button>
+            <Button variant="ghost" size="icon-sm" aria-label="Hide the start-here guide" onClick={hide}>
+              <X />
+            </Button>
+          </div>
         </div>
+        {expanded ? (
+          <>
         <ol className="grid gap-3 md:grid-cols-4">
           {steps.map((s, i) => {
             const current = !s.done && steps.slice(0, i).every((x) => x.done);
@@ -77,7 +97,7 @@ export function StartHere() {
                 <p className={cn("text-sm font-medium", s.done && "text-muted-foreground line-through")}>{s.title}</p>
                 <p className="flex-1 text-xs text-muted-foreground">{s.text}</p>
                 {s.href && !s.done ? (
-                  <Button size="sm" variant={current ? "primary" : "secondary"} asChild className="self-start">
+                  <Button size="sm" variant="secondary" asChild className="self-start">
                     <Link href={s.href}>
                       {s.cta} <ArrowRight />
                     </Link>
@@ -98,6 +118,8 @@ export function StartHere() {
             ))}
           </dl>
         </details>
+          </>
+        ) : null}
       </CardContent>
     </Card>
   );

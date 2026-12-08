@@ -529,7 +529,7 @@ export default async function ModelPage() {
           <div className="flex flex-wrap gap-3">
             <Button asChild>
               <Link href="/sign-in">
-                Try the sample company <ArrowRight className="rtl:rotate-180" />
+                Try the sample company <ArrowRight />
               </Link>
             </Button>
             <Button asChild variant="secondary">
