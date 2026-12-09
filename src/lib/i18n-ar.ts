@@ -425,6 +425,7 @@ export const AR: Record<string, string> = {
  "Monthly revenue plan (EGP, optional)": "خطة الإيرادات الشهرية (ج.م، اختياري)",
  "Monthly totals from your accounting system. Paste straight from Excel: copy the four columns and press ⌘V in the first cell.": "إجماليات شهرية من نظامك المحاسبي. الصق مباشرة من Excel: انسخ الأعمدة الأربعة واضغط ⌘V في الخلية الأولى.",
  "Months beyond # median absolute deviations": "أشهر تتجاوز # انحرافات مطلقة وسيطة",
+ "Months beyond # median absolute deviations from the trend": "أشهر تتجاوز # انحرافات مطلقة وسيطة عن الاتجاه",
  "Months for a new sales rep to reach full productivity": "أشهر وصول مندوب المبيعات الجديد إلى كامل الإنتاجية",
  "Months of continuous history": "أشهر السجل المتصل",
  "Most chosen": "الأكثر اختيارًا",

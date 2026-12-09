@@ -576,3 +576,97 @@ def quick_wins(company: dict, months: int = 3) -> dict:
     wins = [o for o in out if o["feasible"] and o["p50"] > 0]
     return {"months": months, "wins": wins, "considered": out,
             "note": None if wins else f"No candidate move is expected to raise profit within {months} months; the board would rather not force one."}
+
+
+def growth_target(company: dict, target: float = 0.20, max_breach: float = 0.10) -> dict:
+    """
+    "How do we grow sales by `target`?" A goal-seek over the levers the model has (ad channels and sales
+    hires): repeatedly add the step with the most extra revenue per pound of cost. Two plans come out:
+
+      to_target  the cheapest mix that reaches the target, whatever it does to profit;
+      safe       the most growth reachable while each step still adds profit and cash stays above the
+                 floor in at least 1 - max_breach of the draws.
+
+    So the answer says both what +X% costs and how much growth the business can buy without losing
+    profit or cash. Revenue is the extra gross profit before the plan's own cost, divided by gross margin.
+    """
+    from ..quant.model import incremental_cost
+
+    assumptions = resolve_assumptions(company)
+    p = build_params(assumptions, company)
+    A = p.annualRevenue
+    goal = target * A
+    step = max(p.spendStep, round(A / 12 * 0.01 / p.spendStep) * p.spendStep)
+    base_pt = simulate_point(current_plan(p), p)["gp"]
+
+    def point(plan):
+        gp = simulate_point(plan, p)["gp"] - base_pt
+        return (gp + incremental_cost(plan, p)) / p.grossMargin, gp
+
+    def seek(stop, keep_profit):
+        plan, rev, gp, steps = current_plan(p), 0.0, 0.0, 0
+        while not stop(rev) and steps < 400:
+            best = None
+            moves = [("spend", ch.id) for ch in p.channels if plan.spend[ch.id] + step <= ch.ub] + ([("hire", None)] if plan.hires < p.rep.maxHires else [])
+            for kind, cid in moves:
+                q = plan.copy()
+                if kind == "spend":
+                    q.spend[cid] += step
+                else:
+                    q.hires += 1
+                r, g = point(q)
+                dr, dc = r - rev, incremental_cost(q, p) - incremental_cost(plan, p)
+                if dr <= 0 or dc <= 0 or (keep_profit and g < gp):
+                    continue
+                if best is None or dr / dc > best[0]:
+                    best = (dr / dc, q, r, g)
+            if best is None:
+                break
+            _, plan, rev, gp = best
+            steps += 1
+        return plan, rev
+
+    draws = make_draws(p, 2000, set(), rng=rng_for(SEED + 5))
+    base = simulate_plan(current_plan(p), p, draws)
+
+    def evaluate(plan):
+        sim = simulate_plan(plan, p, draws)
+        gp = sim.gp - base.gp
+        rev = np.sort((gp + incremental_cost(plan, p)) / p.grossMargin / A)
+        prof = np.sort(gp * 1000)
+        breach = float(np.mean((sim.minCash < p.floor) & (base.minCash >= p.floor)))
+        mix = {**{ch.id: round((plan.spend[ch.id] - ch.current) * 1000) for ch in p.channels if plan.spend[ch.id] != ch.current}, "hires": plan.hires}
+        return {"growth": {"p10": quantile_sorted(rev, 0.1), "p50": quantile_sorted(rev, 0.5), "p90": quantile_sorted(rev, 0.9)},
+                "profit": {"p10": quantile_sorted(prof, 0.1), "p50": quantile_sorted(prof, 0.5), "p90": quantile_sorted(prof, 0.9)},
+                "cost": incremental_cost(plan, p) * 1000, "floor_breach_prob": breach, "mix": mix}
+
+    to_plan, to_rev = seek(lambda r: r >= goal, keep_profit=False)
+    reached = to_rev >= goal - 1e-9
+    to_target = {**evaluate(to_plan), "reached": reached}
+    safe_plan, _ = seek(lambda r: r >= goal, keep_profit=True)
+    safe = evaluate(safe_plan)
+    while safe["floor_breach_prob"] > max_breach and (safe_plan.hires or any(safe_plan.spend[c.id] > c.current for c in p.channels)):
+        # back off the last-added kind of step until cash holds
+        ch = max(p.channels, key=lambda c: safe_plan.spend[c.id] - c.current)
+        if safe_plan.spend[ch.id] - ch.current >= step:
+            safe_plan.spend[ch.id] -= step
+        else:
+            safe_plan.hires = max(0, safe_plan.hires - 1)
+        safe = evaluate(safe_plan)
+
+    ok = reached and to_target["profit"]["p50"] >= 0 and to_target["floor_breach_prob"] <= max_breach
+    pct = lambda v: f"{v * 100:.0f}%"  # noqa: E731
+    if ok:
+        verdict, text = "reachable", f"+{pct(target)} is reachable for about {jround(to_target['cost'])} EGP of extra cost a year, without lowering profit or breaking the cash floor."
+    elif reached:
+        why = []
+        if to_target["profit"]["p50"] < 0:
+            why.append(f"lowers profit by about {jround(-to_target['profit']['p50'])} EGP")
+        if to_target["floor_breach_prob"] > max_breach:
+            why.append(f"breaks the cash floor in {pct(to_target['floor_breach_prob'])} of scenarios")
+        verdict, text = "at_a_cost", (f"+{pct(target)} is reachable with ads and hiring, but it {' and '.join(why)}. "
+                                      f"The most growth you can buy while keeping profit and cash is about +{pct(safe['growth']['p50'])}.")
+    else:
+        verdict, text = "out_of_reach", f"Ads and hiring alone can't reach +{pct(target)}; the most they add is about +{pct(to_target['growth']['p50'])}. Price, retention or new distribution would be needed."
+    return {"target": target, "verdict": verdict, "text": text, "to_target": to_target, "safe": safe,
+            "levers_considered": ["ad channels", "sales hires"], "not_modelled": ["price", "retention", "distribution"]}

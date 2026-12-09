@@ -60,18 +60,18 @@ SPEC: dict[str, dict] = {
         "fix": "Ask for pre-registrations or comparable-branch data before the first estimate.",
     },
     "forecast": {
-        "models": "Holt-Winters seasonal forecast, prediction interval",
-        "metric": lambda C: (sum(0.7 <= c["forecast"]["coverage"] <= 0.95 for c in C), 8, "companies whose forecast range holds 70–95% of real months"),
+        "models": "Model ladder (simple guess, trend, damped trend, Holt-Winters), conformal interval",
+        "metric": lambda C: (sum(c["verdicts"]["forecast"] in RIGHT for c in C), 8, "companies whose forecast beats the simple guess and whose range holds 70–95% of real months"),
         "detail": lambda c: f"range held {_pct(c['forecast']['coverage'])} of months (target 80%); error {_pct(c['forecast']['mape'])} vs simple guess {_pct(c['forecast']['mape_naive'])}",
-        "cause": "The interval comes from in-sample fit, which is tighter than real forecasting error, especially with 2–3 years of data.",
-        "fix": "Build the interval from rolling back-test errors (conformal); use the seasonal model only with 3+ years of data.",
+        "cause": "The range is now honest (conformal), but the middle forecast does not beat \"same as last month\" in noisy or fast-growing businesses with 2–3 years of data.",
+        "fix": "Combine models (weighted by back-test error) instead of picking one; add calendar effects (Ramadan moves 11 days a year) as known inputs.",
     },
     "outliers": {
         "models": "MAD outlier check",
         "metric": lambda C: (sum(not c["outliers"]["false_alarm"] and c["outliers"]["caught"] for c in C), 10, "companies with the typo caught and no false alarm"),
         "detail": lambda c: ("caught the typo" if c["outliers"]["caught"] else "missed the typo") + ("; flagged normal months" if c["outliers"]["false_alarm"] else ""),
-        "cause": "MAD runs on the raw series, so growth and seasonality look like outliers.",
-        "fix": "Run MAD on the residuals after removing trend and season.",
+        "cause": "The check now removes the trend, but strong seasonal peaks (12% or more) still look unusual with only 12 months to compare.",
+        "fix": "With 24+ months, compare each month with the same month last year; with less, flag only months that are also far from their season's sector pattern.",
     },
     "hiring": {
         "models": "Rep ramp, Monte Carlo",
@@ -136,11 +136,29 @@ SPEC: dict[str, dict] = {
         "cause": "Onboarding time is fixed; real onboarding is often 1.3–1.6× longer.",
         "fix": "Editable onboarding time, learned from the first hires; add a model for marketing hires.",
     },
+    "sales20": {
+        "models": "Goal-seek (growth_target) over response curves and rep ramp, Monte Carlo, cash floor",
+        "metric": lambda C: (sum(c["verdicts"]["sales20"] in RIGHT for c in C), 8, "companies where the +20% estimate, its profit/cash warning and the safe plan are all right"),
+        "detail": lambda c: (f"{c['sales20']['verdict'].replace('_', ' ')}; +20% mix: growth said {_pct(c['sales20']['p50'])} ({_pct(c['sales20']['p10'])} to {_pct(c['sales20']['p90'])}), truth {_pct(c['sales20']['truth'])}, "
+                             f"profit said {_k(c['sales20']['profit_said'])}, truth {_k(c['sales20']['profit_true'])}; warning {'right' if c['sales20']['warning_right'] else 'wrong'}; "
+                             f"safe plan +{_pct(c['sales20']['safe_growth_said'])} said, +{_pct(c['sales20']['safe_growth_true'])} true, profit {_k(c['sales20']['safe_profit_true'])} true{', breaks the floor' if c['sales20']['safe_breach_true'] else ''}"),
+        "fails": lambda c: c["verdicts"]["sales20"] not in RIGHT,
+        "cause": "Only ads and sales hires can grow sales in the model; price, retention and distribution are not levers yet, so growth often has to be bought at a profit cost.",
+        "fix": "Add price, retention and distribution as growth levers in the goal-seek and the joint optimisation.",
+    },
+    "campaign": {
+        "models": "Hill response curve per channel, adstock, Monte Carlo over 3 months",
+        "metric": lambda C: (sum(c["verdicts"]["campaign"] in RIGHT for c in C), 8, "companies where the 100K call (invest or not, which channel, return range) is right"),
+        "detail": lambda c: f"put it on {c['campaign']['pick']} (truly best {c['campaign']['true_best']}); net {_range(c['campaign'])}; each EGP returns {c['campaign']['return_said']:.2f} said, {c['campaign']['return_true']:.2f} true",
+        "fails": lambda c: c["verdicts"]["campaign"] not in RIGHT,
+        "cause": "The campaign is a 3-month flight with carry-over, but its response curve is the channel's always-on prior; creative quality and timing are not modelled.",
+        "fix": "Learn each campaign's lift from a holdout region and feed it back into the channel curve; add creative and timing inputs.",
+    },
 }
 
 # What no question measures yet: gaps in coverage, not in accuracy.
 LIMITS = [
-    ("Real data", "All ten companies are synthetic; the test checks logic, not how common each case is in Egypt.", "Replay 2+ years of pilot customers' real monthly closes."),
+    ("Real data", "All test companies are synthetic; the test checks logic, not how common each case is in Egypt.", "Replay 2+ years of pilot customers' real monthly closes."),
     ("Joint decisions", "Price, budget, hiring and new sites are optimised separately, each with its own cash check.", "One stochastic MILP per quarter over all levers with one shared cash floor."),
     ("Operations levers", "No model for stock, collections (cash conversion) or capacity and fleet use.", "Newsvendor/stock and collections models for retail, delivery and B2B supply."),
     ("Value of a test", "A test's value is a fixed share (15%) of the move it unlocks.", "Expected value of sample information from the same Monte Carlo draws."),
@@ -152,6 +170,8 @@ LIMITS = [
 def _metric(q: str, C: list[dict]):
     got, target, what = SPEC[q]["metric"](C)
     got = int(got)
+    if q != "yearplan":  # targets are written per 10 companies
+        target = round(target * len(C) / 10)
     return {"observed": got, "target": target, "of": len(C) if q != "yearplan" else sum(1 for c in C if c["yearplan"]["n"]), "what": what, "met": got >= target}
 
 

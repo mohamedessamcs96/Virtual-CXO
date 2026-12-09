@@ -293,9 +293,15 @@ def derive_snapshot(c: dict) -> dict:
     optional_share = sum(1 for k in optional_keys if com.get(k) is not None) / len(optional_keys)
     cash_gaps = [abs(months[i + 1]["cash"] - months[i]["cash"] - op[i + 1]) / max(1, rev[i + 1]) for i in range(n - 1)]
     worst_gap = max(cash_gaps) if cash_gaps else 0
-    med = sorted(rev)[n // 2]
-    mad = sorted(abs(r - med) for r in rev)[n // 2] or 1
-    outliers = [period_label(m["period"]) for i, m in enumerate(months) if abs(rev[i] - med) / mad > 4]
+    # Outliers are judged on what is left after the trend: a robust (Theil-Sen) line, so a typo can't bend it,
+    # then the median absolute deviation of the residuals. Growth and normal seasonal swings no longer look odd.
+    slopes = sorted((rev[j] - rev[i]) / (j - i) for i in range(n) for j in range(i + 1, n))
+    tsl = slopes[len(slopes) // 2] if slopes else 0.0
+    icpt = sorted(rev[i] - tsl * i for i in range(n))[n // 2]
+    resid = [rev[i] - (icpt + tsl * i) for i in range(n)]
+    rmed = sorted(resid)[n // 2]
+    mad = sorted(abs(r - rmed) for r in resid)[n // 2] or max(1.0, 0.01 * abs(icpt))
+    outliers = [period_label(m["period"]) for i, m in enumerate(months) if abs(resid[i] - rmed) / mad > 4]
     latest = months[last]["period"]
     ly, lm = (int(x) for x in latest.split("-"))
     now = utc_now()
@@ -337,7 +343,7 @@ def derive_snapshot(c: dict) -> dict:
         gate("completeness", "Completeness", "Required fields present; optional fields improve confidence", "100% required · 60% optional", f"100% required · {round_js(optional_share * 100)}% optional", "pass" if optional_share >= 0.6 else "warn", completeness_fix),
         gate("freshness", "Freshness", "Newest month entered vs today", "within 2 months", f"latest is {period_label(latest)}", "pass" if months_old <= 2 else "fail", freshness_fix),
         gate("consistency", "Internal consistency", "Month-to-month cash change matches operating profit", "within 0.5% of revenue", f"largest gap {fixed(worst_gap * 100, 2)}% of revenue", "pass" if worst_gap <= 0.005 else "warn", consistency_fix),
-        gate("outliers", "Outlier review", "Months beyond 4 median absolute deviations", "confirmed by you, never auto-dropped", ", ".join(outliers) if outliers else "none", "warn" if outliers else "pass", f"Revenue in {', '.join(outliers)} is far from your usual months. Confirm it is real, or mark it as one-off so forecasts don't treat it as normal." if outliers else None),
+        gate("outliers", "Outlier review", "Months beyond 4 median absolute deviations from the trend", "confirmed by you, never auto-dropped", ", ".join(outliers) if outliers else "none", "warn" if outliers else "pass", f"Revenue in {', '.join(outliers)} is far from your usual months. Confirm it is real, or mark it as one-off so forecasts don't treat it as normal." if outliers else None),
     ]
 
     # Zero spend is an answer (many small firms run no ads): the board can still weigh starting.

@@ -73,9 +73,12 @@ class ModelParams:
 class Plan:
     spend: dict[str, float]
     hires: int = 0
+    # A campaign: the spend change lasts only this many months, then spend returns to today's level while
+    # adstock carries the effect on. None = the change is permanent (the default for budget decisions).
+    flight: int | None = None
 
     def copy(self) -> "Plan":
-        return Plan(dict(self.spend), self.hires)
+        return Plan(dict(self.spend), self.hires, self.flight)
 
 
 @dataclass
@@ -322,8 +325,9 @@ def simulate_plan(plan: Plan, p: ModelParams, d: Draws) -> SimResult:
     spend_delta = sum(plan.spend[c.id] - c.current for c in p.channels)
     for t in range(1, p.horizon + 1):
         flow = np.zeros(n)
+        live = plan.flight is None or t <= plan.flight
         for c in p.channels:
-            x = plan.spend[c.id]
+            x = plan.spend[c.id] if live else c.current
             eff = np.minimum(x, outbound_cap) if c.id == "outbound" else x
             adstock[c.id] = eff + c.lam * adstock[c.id]
             y = d.M[c.id] * hill(adstock[c.id], d.k[c.id], c.alpha)
@@ -353,5 +357,5 @@ def cover_today(p: ModelParams) -> float:
 
 
 def incremental_cost(plan: Plan, p: ModelParams) -> float:
-    spend = sum(plan.spend[c.id] - c.current for c in p.channels) * p.horizon
+    spend = sum(plan.spend[c.id] - c.current for c in p.channels) * (p.horizon if plan.flight is None else min(plan.flight, p.horizon))
     return spend + (p.rep.cost * p.horizon + p.rep.hireCost) * plan.hires

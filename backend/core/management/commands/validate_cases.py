@@ -1,16 +1,16 @@
 """
-Validation test: run the real engine on ten company profiles modelled on Egyptian businesses and
+Validation test: run the real engine on eleven company profiles modelled on Egyptian businesses and
 check every model against a known ground truth.
 
 The profiles are synthetic. Each one copies the public business model of a well-known company
-(payments network, property portal, ride-hailing city operation, quick-commerce, bus routes) at the
+(payments network, property portal, ride-hailing city operation, quick-commerce, bus routes, a dairy and juice manufacturer) at the
 size of one business unit in Mashura's range. None of the numbers are the real company's data.
 
 Because we generate the history ourselves from parameters we choose (trend, seasonality, noise, true
 ad response, true price sensitivity, true demand for a new site), we know the right answer and can
 measure whether each model finds it:
 
-Fourteen questions per company (QUESTIONS below), graded right / partly right / needs work / wrong by grade().
+Sixteen questions per company (QUESTIONS below), graded right / partly right / needs work / wrong by grade().
 
   1. Forecast        rolling-origin error vs a naive forecast, and P10–P90 coverage (target 80%)
   2. Outlier check   finds an injected typo month; no false alarm on clean data
@@ -27,6 +27,8 @@ Fourteen questions per company (QUESTIONS below), graded right / partly right / 
      what its initiatives truly add, the return on awareness spend (and whether Mashura proposes
      measuring it first), and the ROI and payback month of onboarding a sales hire when real
      onboarding takes longer than assumed (ramp_mult)
+ 11. More CEO questions: what it takes to grow sales 20% (goal-seek over ads and hiring: cost, profit,
+     and whether it truly gets there) and a one-off EGP 100K campaign (which channel, net return)
 
     python manage.py validate_cases --out results.json [--previous last-round.json]
 
@@ -54,7 +56,7 @@ from core.board.groundedness import check_groundedness
 from core.lib.company import sample_company
 from core.lib.forecast import forecast
 from core.management.commands._gaps import build_gaps, render_md
-from core.plan.engine import _payback_months, _scale, candidates, generate_plan, quick_wins
+from core.plan.engine import _payback_months, _scale, candidates, generate_plan, growth_target, quick_wins
 from core.quant.calibration import calibrate
 from core.quant.decisions import quantify_location, quantify_pricing
 from core.quant.model import Plan, build_params, current_plan, incremental_cost, resolve_assumptions, simulate_point
@@ -158,6 +160,17 @@ PROFILES = [
         "pricing": {"price": 15.0, "units": 180_000, "unit_cost": 4.0, "capacity": None, "label": "Fee per trade (EGP)"},
         "location": {"setup_cost": 900_000, "fixed_monthly": 160_000, "price": 15.0, "customers": 20_000, "capacity": 30_000, "ramp_months": 6, "variable_cost_pct": 25, "label": "Investor centre in Alexandria (trades/month)"},
         "truth": {"ad_mult": {"meta": 0.9, "google": 1.15, "outbound": 1.0}, "elasticity": -1.1, "rep_mult": 1.0, "demand_mult": 0.9, "ramp_mult": 1.0},
+    },
+    {
+        # Manufacturing: physical goods sold through shops and supermarkets, a field sales force (outbound = trade
+        # marketing and distributor visits), thin margin, a factory capacity limit and strong Ramadan/summer peaks.
+        "id": "juhayna", "name": "Dairy and juice manufacturer (modelled on Juhayna)", "short": "Juhayna-like",
+        "industry": "Manufacturing", "size_band": "50–199",
+        "rev0": 7_000_000, "growth": 0.015, "season": 0.15, "noise": 0.04, "gm": 0.28, "opex_share": 0.20, "cash0": 14_000_000, "floor": 7_000_000,
+        "spend": {"meta": 150_000, "google": 40_000, "outbound": 250_000}, "reps": 18, "rep_cost": 14_000, "leads": 1_200, "win": 35, "headcount": 220, "ad_share": 20,
+        "pricing": {"price": 22.0, "units": 300_000, "unit_cost": 15.5, "capacity": 340_000, "label": "Price per 1-litre juice carton to retailers (EGP)"},
+        "location": {"setup_cost": 3_000_000, "fixed_monthly": 350_000, "price": 22.0, "customers": 120_000, "capacity": 180_000, "ramp_months": 6, "variable_cost_pct": 80, "label": "Distribution depot in Upper Egypt (cartons/month)"},
+        "truth": {"ad_mult": {"meta": 0.8, "google": 0.7, "outbound": 1.2}, "elasticity": -1.3, "rep_mult": 1.1, "demand_mult": 0.85, "ramp_mult": 1.2},
     },
 ]
 
@@ -510,6 +523,76 @@ def test_onboarding(pr: dict, c: dict) -> dict:
             "payback_said": pay_said, "payback_true": pay_true, "payback_close": close, "ramp_mult": pr["truth"].get("ramp_mult", 1.0)}
 
 
+def _rev_gain(plan: Plan, p, d=None):
+    """Extra revenue over the horizon (kEGP) from a plan: gross profit before the plan's own cost ÷ gross margin."""
+    base = simulate_plan(current_plan(p), p, d) if d is not None else None
+    if d is None:
+        gp = simulate_point(plan, p)["gp"] - simulate_point(current_plan(p), p)["gp"]
+        return (gp + incremental_cost(plan, p)) / p.grossMargin, gp
+    gp = simulate_plan(plan, p, d).gp - base.gp
+    return (gp + incremental_cost(plan, p)) / p.grossMargin, gp
+
+
+def test_sales20(pr: dict, c: dict) -> dict:
+    """"How do we increase sales 20%?" The product's goal-seek (growth_target): the cheapest mix that reaches
+    +20% with what it does to profit and cash, and the most growth that keeps profit and cash. Checked on the
+    hidden truth: does the +20% mix really get there, is the profit/cash warning right, and does the safe plan
+    really keep profit and stay above the floor?"""
+    gt = growth_target(c, 0.20)
+    p = build_params(resolve_assumptions(c), c)
+    pt = truth_params(p, pr)
+    A = p.annualRevenue
+
+    def plan_of(m):
+        plan = current_plan(p)
+        for ch in p.channels:
+            plan.spend[ch.id] += m.get(ch.id, 0) / 1000
+        plan.hires = m.get("hires", 0)
+        return plan
+
+    def true_breach(plan):
+        return simulate_point(plan, pt)["minCash"] < p.floor <= simulate_point(current_plan(pt), pt)["minCash"]
+
+    tt, sf = gt["to_target"], gt["safe"]
+    t_rev, t_gp = _rev_gain(plan_of(tt["mix"]), pt)
+    s_rev, s_gp = _rev_gain(plan_of(sf["mix"]), pt)
+    small = 0.002 * A * 1000  # profit changes under 0.2% of revenue count as "no change"
+    said_loss = tt["profit"]["p50"] < -small or tt["floor_breach_prob"] > 0.10
+    true_loss = t_gp * 1000 < -small or true_breach(plan_of(tt["mix"]))
+    g = tt["growth"]
+    return {"verdict": gt["verdict"], "text": gt["text"], "reachable": tt["reached"],
+            "p10": g["p10"], "p50": g["p50"], "p90": g["p90"], "truth": t_rev / A, "inside": g["p10"] <= t_rev / A <= g["p90"],
+            "cost": tt["cost"], "profit_said": tt["profit"]["p50"], "profit_true": t_gp * 1000, "breach": tt["floor_breach_prob"], "mix": tt["mix"],
+            "warning_right": said_loss == true_loss,
+            "safe_growth_said": sf["growth"]["p50"], "safe_growth_true": s_rev / A, "safe_profit_said": sf["profit"]["p50"], "safe_profit_true": s_gp * 1000,
+            "safe_breach_true": bool(true_breach(plan_of(sf["mix"]))), "safe_ok": s_gp * 1000 >= -small and not true_breach(plan_of(sf["mix"])), "safe_mix": sf["mix"]}
+
+
+def test_campaign(pr: dict, c: dict, budget: float = 100_000, months: int = 3) -> dict:
+    """"Should we invest EGP 100K in a marketing campaign?" The 100K runs as a 3-month flight on the channel the
+    engine expects to return most; its effect is counted over 12 months, so the carry-over after the campaign
+    ends (adstock) is included on both sides. Net profit range vs the truth, and whether that channel is truly best."""
+    p = build_params(resolve_assumptions(c), c)
+    pt = truth_params(p, pr)
+    per_month = budget / months / 1000
+    d = make_draws(p, 300, set(), seed=SEED + 13)
+    base_runs = simulate_plan(current_plan(p), p, d).gp
+    rows = []
+    for ch in p.channels:
+        plan = current_plan(p)
+        plan.spend[ch.id] += per_month
+        plan.flight = months
+        said = (simulate_plan(plan, p, d).gp - base_runs) * 1000
+        truth = (simulate_point(plan, pt)["gp"] - simulate_point(current_plan(pt), pt)["gp"]) * 1000
+        rows.append({"channel": ch.id, "p10": float(np.percentile(said, 10)), "p50": float(np.median(said)), "p90": float(np.percentile(said, 90)), "truth": truth})
+    pick = max(rows, key=lambda r: r["p50"])
+    best = max(rows, key=lambda r: r["truth"])
+    return {"budget": budget, "months": months, "channels": rows, "pick": pick["channel"], "true_best": best["channel"],
+            "p10": pick["p10"], "p50": pick["p50"], "p90": pick["p90"], "truth": pick["truth"], "inside": pick["p10"] <= pick["truth"] <= pick["p90"],
+            "invest_said": pick["p50"] > 0, "invest_true": best["truth"] > 0, "return_said": (pick["p50"] + budget) / budget, "return_true": (pick["truth"] + budget) / budget,
+            "capture": pick["truth"] / best["truth"] if best["truth"] > 0 else None}
+
+
 QUESTIONS = [
     ("budget", "Where should ad and sales money go?"),
     ("pricing", "Should we change our price?"),
@@ -525,6 +608,8 @@ QUESTIONS = [
     ("yearplan", "What should we do this year to grow profit?"),
     ("awareness", "How do we raise awareness, and what does it return?"),
     ("onboarding", "What's the ROI of onboarding a new sales hire?"),
+    ("sales20", "How do we increase sales 20%?"),
+    ("campaign", "Should we invest EGP 100K in a marketing campaign?"),
 ]
 
 
@@ -571,13 +656,21 @@ def grade(row: dict) -> dict:
     v["awareness"] = ("ok" if aw["inside"] and aw["sign_right"] else "partly" if aw["sign_right"] or (aw["tier"] != "recommended" and aw["holdout_offered"]) else "bad")
     ob = row["onboarding"]
     v["onboarding"] = ("ok" if ob["inside"] and ob["payback_close"] else "partly" if ob["inside"] or ob["payback_close"] or (ob["sign_right"] and ob["tier"] != "recommended") else "bad")
+    s20 = row["sales20"]
+    # Right = the +20% estimate holds, the profit/cash warning is right, and the "safe" plan truly keeps profit and cash.
+    hits = sum([s20["inside"] or (not s20["reachable"] and s20["truth"] < 0.2), s20["warning_right"], s20["safe_ok"]])
+    v["sales20"] = "ok" if hits == 3 else "partly" if hits == 2 else "work"
+    cp = row["campaign"]
+    right_call = cp["invest_said"] == cp["invest_true"]
+    v["campaign"] = ("ok" if right_call and cp["inside"] and (cp["pick"] == cp["true_best"] or (cp["capture"] or 0) >= 0.8)
+                     else "partly" if right_call else "bad" if cp["invest_said"] and cp["truth"] < 0 and not cp["inside"] else "work")
     g = row["grounded"]
     v["grounded"] = "ok" if g["stripped"] == g["expected_stripped"] and g["kept_true"] else "bad"
     return v
 
 
 class Command(BaseCommand):
-    help = "Validate the engine on ten Egypt-modelled company profiles against a known ground truth."
+    help = "Validate the engine on eleven Egypt-modelled company profiles against a known ground truth."
 
     def add_arguments(self, parser):
         parser.add_argument("--out", default="validation-results.json")
@@ -591,7 +684,8 @@ class Command(BaseCommand):
             c = build_company(pr, rev)
             row = {"id": pr["id"], "name": pr["name"], "short": pr["short"], "truth": pr["truth"], "rev_last": rev[-1], "profile": {k: pr[k] for k in ("industry", "gm", "cash0", "floor", "spend", "reps", "growth", "season")}, "pricing_label": pr["pricing"]["label"]}
             for key, fn in (("forecast", lambda: test_forecast(rev)), ("outliers", lambda: test_outliers(c)), ("budget", lambda: test_budget(pr, c, g)), ("pricing", lambda: test_pricing(pr, c, g)), ("location", lambda: test_location(pr, c)), ("grounded", lambda: test_grounded(c)), ("hiring", lambda: test_hiring(pr, c)), ("cut", lambda: test_cut(pr, c)), ("testbudget", lambda: test_testbudget(pr, c)), ("product", lambda: test_product(c)),
-                            ("quickwins", lambda: test_quickwins(pr, c)), ("yearplan", lambda: test_yearplan(pr, c)), ("awareness", lambda: test_awareness(pr, c)), ("onboarding", lambda: test_onboarding(pr, c))):
+                            ("quickwins", lambda: test_quickwins(pr, c)), ("yearplan", lambda: test_yearplan(pr, c)), ("awareness", lambda: test_awareness(pr, c)), ("onboarding", lambda: test_onboarding(pr, c)),
+                            ("sales20", lambda: test_sales20(pr, c)), ("campaign", lambda: test_campaign(pr, c))):
                 try:
                     row[key] = fn()
                 except Exception as e:  # a failing model is a finding, not a crash
