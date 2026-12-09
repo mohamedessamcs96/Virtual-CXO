@@ -171,11 +171,13 @@ def derive_snapshot(c: dict) -> dict:
     top = com.get("top_client_share_pct")
     util = com.get("utilization_pct")
 
-    def stake(p50, ref, label):
-        return {"p50": p50, "p10": p50 * 0.5, "p90": p50 * 1.6, "unit": "EGP", "prov": prov(ref, label, "Rough exposure over 12 months from the monitoring rule; the board quantifies it properly", "derived")}
+    def stake(p50, ref, label, meaning):
+        # meaning: one plain sentence saying what the figure is, so an executive can read it without the model.
+        return {"p50": p50, "p10": p50 * 0.5, "p90": p50 * 1.6, "unit": "EGP", "meaning": meaning, "prov": prov(ref, label, f"{meaning} A rough first figure from the monitoring rule; the board works out the real one.", "derived")}
 
     if cover < cover_target:
-        flags.append({"id": "cover", "title": f"Cash cover under {fixed(cover_target, 1)} months", "detail": f"Cash covers {fixed(cover, 1)} months of total cost{f'; at the current burn it lasts {fixed(runway, 0)} months' if runway else '; the business is not burning cash'}.", "severity": "high" if cover < cover_target * 0.6 else "medium", "prov": prov("cash_cover_months", "Cash cover"), "gap": {"now": f"{fixed(cover, 1)} months", "target": f"{fixed(cover_target, 1)} months", "difference": f"{fixed(cover_target - cover, 1)} months short"}, "action": {"label": "Ask the board how to protect cash", "question": "How do we get cash cover back above target without stalling growth?"}})
+        flags.append({"id": "cover", "title": f"Cash cover under {fixed(cover_target, 1)} months", "detail": f"If no money came in, today's cash would pay all your costs for {fixed(cover, 1)} months; your safety target is {fixed(cover_target, 1)}. "
+                      + (f"Revenue still pays most costs, so at the recent loss rate cash would actually last about {fixed(runway, 0)} months: this is a thin safety buffer, not a cash-out warning." if runway else "The business is not losing money, so cash is not running down: this is a thin safety buffer, not a cash-out warning."), "severity": "high" if cover < cover_target * 0.6 else "medium", "prov": prov("cash_cover_months", "Cash cover"), "gap": {"now": f"{fixed(cover, 1)} months", "target": f"{fixed(cover_target, 1)} months", "difference": f"{fixed(cover_target - cover, 1)} months short"}, "action": {"label": "Ask the board how to protect cash", "question": "How do we get cash cover back above target without stalling growth?"}})
     if avg3(op) < 0 and floor_months < 9:
         flags.append({"id": "floor", "title": "Cash floor within reach", "detail": f"At the recent burn, cash reaches your floor in about {fixed(max(0, floor_months), 1)} months.", "severity": "high" if floor_months < 4 else "medium", "prov": prov("cash_balance.latest", "Cash balance"), "gap": {"now": money(cash[last]), "target": f"above {money(floor or 0)}", "difference": f"{fixed(max(0, floor_months), 1)} months of headroom"}, "action": {"label": "Test a cash plan in the Scenario Lab", "href": "/app/scenario-lab"}})
     if margin_drop > 1.5:
@@ -191,14 +193,14 @@ def derive_snapshot(c: dict) -> dict:
             "source": "system" if below else "ceo",
             "decision_class": "budget_allocation",
             "tier": "recommended" if com.get("leads_per_month") is not None else "directional",
-            "value_at_stake": stake(total_spend * 12 * 0.35, "alert.budget", "Growth budget at stake"),
+            "value_at_stake": stake(total_spend * 12 * 0.35, "alert.budget", "Growth budget at stake", "About a third of your yearly growth budget (monthly ad and sales spend × 12): the part a better or worse split between channels and hires usually wins or wastes."),
             "opened_at": at,
         }
         if below:
             q["trigger"] = f"Rule: revenue more than 3% below {'plan' if plan else 'trend'}"
         alerts.append(q)
     if margin_drop > 1.5:
-        alerts.append({"id": "q-margin", "title": f"Gross margin down {fixed(margin_drop, 1)} pts in 3 months", "source": "system", "trigger": "Rule: margin down more than 1.5 points over 3 months", "decision_class": "pricing", "tier": "directional", "value_at_stake": stake((margin_drop / 100) * sum(rev[-12:]), "alert.margin", "Gross profit lost if the slide continues"), "opened_at": at})
+        alerts.append({"id": "q-margin", "title": f"Gross margin down {fixed(margin_drop, 1)} pts in 3 months", "source": "system", "trigger": "Rule: margin down more than 1.5 points over 3 months", "decision_class": "pricing", "tier": "directional", "value_at_stake": stake((margin_drop / 100) * sum(rev[-12:]), "alert.margin", "Gross profit lost if the slide continues", f"Gross profit lost over a year if margin stays {fixed(margin_drop, 1)} points lower on last year's revenue."), "opened_at": at})
     # Rule: the latest actual falls outside the 90% interval forecast from the months before it
     # (out of sample: the month being judged is not used to draw its own expected range).
     if n >= 6:
@@ -206,11 +208,11 @@ def derive_snapshot(c: dict) -> dict:
         half90 = (prior["p90"] - prior["p50"]) * (1.645 / 1.2816)
         lo, hi = prior["p50"] - half90, prior["p50"] + half90
         if rev[last] < lo or rev[last] > hi:
-            alerts.append({"id": "q-interval", "title": f"{last_label} revenue landed outside its expected range", "source": "system", "trigger": "Last month landed outside the range its own trend predicted", "decision_class": "budget_allocation", "tier": "directional", "value_at_stake": stake(abs(rev[last] - prior["p50"]) * 12, "alert.interval", "Revenue deviation annualised"), "opened_at": at})
+            alerts.append({"id": "q-interval", "title": f"{last_label} revenue landed outside its expected range", "source": "system", "trigger": "Last month landed outside the range its own trend predicted", "decision_class": "budget_allocation", "tier": "directional", "value_at_stake": stake(abs(rev[last] - prior["p50"]) * 12, "alert.interval", "Revenue deviation annualised", f"Last month's revenue came in {'below' if rev[last] < prior['p50'] else 'above'} what its own trend predicted; this is that gap repeated for 12 months."), "opened_at": at})
     if util is not None and util < 65:
-        alerts.append({"id": "q-util", "title": f"Billable utilization at {_num(util)}%", "source": "system", "trigger": "Rule: utilization under 65%", "decision_class": "capacity", "tier": "directional", "value_at_stake": stake(costs3 * 0.04 * 12, "alert.utilization", "Idle delivery capacity"), "opened_at": at})
+        alerts.append({"id": "q-util", "title": f"Billable utilization at {_num(util)}%", "source": "system", "trigger": "Rule: utilization under 65%", "decision_class": "capacity", "tier": "directional", "value_at_stake": stake(costs3 * 0.04 * 12, "alert.utilization", "Idle delivery capacity", "Cost of idle delivery time over a year: about 4% of monthly cost, the share paid for hours nobody bills."), "opened_at": at})
     if top is not None and top >= 25:
-        alerts.append({"id": "q-concentration", "title": "Largest client approaching 30% of revenue", "source": "system", "trigger": f"Rule: single customer above 30% (now {_num(top)}%)", "decision_class": "portfolio", "tier": "needs_input", "value_at_stake": stake((top / 100) * rev[last] * 6, "alert.concentration", "Revenue at risk in a stress case"), "opened_at": at})
+        alerts.append({"id": "q-concentration", "title": "Largest client approaching 30% of revenue", "source": "system", "trigger": f"Rule: single customer above 30% (now {_num(top)}%)", "decision_class": "portfolio", "tier": "needs_input", "value_at_stake": stake((top / 100) * rev[last] * 6, "alert.concentration", "Revenue at risk in a stress case", "Six months of your largest client's revenue: what you would lose while replacing them if they left."), "opened_at": at})
 
     # ---- driver tree ---------------------------------------------------------------
     def hist(vals):

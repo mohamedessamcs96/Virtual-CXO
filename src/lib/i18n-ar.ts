@@ -1934,7 +1934,10 @@ export const AR: Record<string, string> = {
  "Recommended.": "موصى به.",
  "Google has never been tried here, so its curve is a careful guess sized to this business, and it is drawn with much more uncertainty.": "لم تُجرَّب جوجل هنا من قبل، لذا منحناها تقدير حذر بحجم هذا المشروع، ويُرسم بقدر أكبر بكثير من عدم اليقين.",
  "12-month profit gain against keeping the price at 600. Line: median. Band: P10 to P90.": "زيادة الربح في 12 شهرًا مقارنة بإبقاء السعر عند 600. الخط: الوسيط. النطاق: من P10 إلى P90.",
- "A small rise is slightly better on average but close to a coin toss. Trying 670 on the next intake, and counting registrations, would settle it.": "الزيادة الصغيرة أفضل قليلًا في المتوسط لكنها قريبة من رمي عملة. تجربة 670 في الدفعة القادمة وعدّ التسجيلات ستحسم الأمر.",
+ "The best average price is # (+#% on today's), further than one past price change can vouch for. Trying it on the next intake, and counting registrations, would settle it.": "أفضل سعر في المتوسط هو # (+#% عن اليوم)، وهو أبعد مما يمكن أن يضمنه تغيير سعر سابق واحد. تجربته في الدفعة القادمة وعدّ التسجيلات سيحسم الأمر.",
+ "The leading price is #% away from today's, more than the #% a single past price change can vouch for. Test it first: charge it to new customers or in one area for #–# weeks, then enter the result as a past price change.": "السعر الأفضل يبعد #% عن سعر اليوم، أكثر من #% يمكن أن يضمنها تغيير سعر سابق واحد. جرّبه أولًا: اطلبه من العملاء الجدد أو في منطقة واحدة لمدة #–# أسابيع، ثم أدخل النتيجة كتغيير سعر سابق.",
+ "price sensitivity starts from a sector prior (± #); a past price change counts only as much as the business's own monthly noise allows": "حساسية السعر تبدأ من معرفة مسبقة خاصة بالقطاع (± #)؛ ولا يُحتسب تغيير السعر السابق إلا بقدر ما يسمح به التذبذب الشهري للنشاط نفسه",
+ "prices #% to #% of today's, in steps of about #%": "أسعار من #% إلى #% من سعر اليوم، بخطوات نحو #%",
  "The student numbers are your estimate, not a measurement. Pre-registrations or a pilot would turn this into a firm recommendation.": "أعداد الطلاب تقديرك وليست قياسًا. التسجيل المسبق أو تجربة قصيرة سيحوّلان هذا إلى توصية مؤكدة.",
  "Before any AI call, the question is recognised as a pricing question and the owner fills in a short form:": "قبل أي استدعاء للذكاء الاصطناعي، يُعرَف أن السؤال عن التسعير ويملأ المالك نموذجًا قصيرًا:",
  "Each future draws how many students really come (the estimate can be well off), how fast the lab fills and whether set-up runs over budget. The model compares three ways to do it, including a 3-month pilot that only continues if the pilot shows enough students: an option with a way out.": "كل مستقبل يسحب عدد الطلاب الذين يأتون فعلًا (قد يبتعد التقدير كثيرًا)، وسرعة امتلاء المعمل، وهل يتجاوز التجهيز الميزانية. يقارن النموذج ثلاث طرق، منها تجربة 3 أشهر لا تستمر إلا إذا أظهرت عددًا كافيًا من الطلاب: خيار له مخرج.",
@@ -1969,7 +1972,7 @@ export const AR: Record<string, string> = {
  "students = EGP": "طالبًا = ج.م",
  "Keep a channel if each buyer it brings costs under # in ad spend; stop it if it brings none after two months.": "أبقِ على القناة إذا كان كل مشترٍ تجلبه يكلّف أقل من # في الإعلانات، وأوقفها إذا لم تجلب أحدًا بعد شهرين.",
  "EGP # → # students": "# ج.م ← # طالبًا",
- "When the price went from # to # (+#%), students went from # to # (−#%). That one observation is combined with what is typical for any business.": "عندما ارتفع السعر من # إلى # (+#%)، انخفض الطلاب من # إلى # (−#%). تُدمج هذه الملاحظة الواحدة مع ما هو معتاد لأي نشاط.",
+ "When the price went from # to # (+#%), students went from # to # (−#%). That one observation is combined with what is typical for businesses like this one, and trusted only as far as normal month-to-month swings allow.": "عندما ارتفع السعر من # إلى # (+#%)، انخفض الطلاب من # إلى # (−#%). تُدمج هذه الملاحظة الواحدة مع ما هو معتاد لأنشطة مماثلة، ولا يُوثق بها إلا بقدر ما تسمح به التقلبات الشهرية العادية.",
  "From your history: −#% ÷ +#% =": "من تاريخك: −#% ÷ +#% =",
  "·  typical: −# ± #  →  combined:": "·  المعتاد: −# ± #  ←  المدمج:",
  "So a #% higher price loses about #% of students. The model tries every price from # to # in steps of # in all # futures, and keeps the one with the highest average profit.": "إذن سعر أعلى بـ #% يخسر نحو #% من الطلاب. يجرّب النموذج كل سعر من # إلى # بخطوات قدرها # في كل الـ # مستقبل، ويحتفظ بالسعر صاحب أعلى ربح متوسط.",
@@ -2171,4 +2174,56 @@ for (const sign of ["−", "+", ""]) for (const [u, ua] of [["K", " ألف"], ["
 }
 for (const sign of ["+", "−", ""]) for (const [u, ua] of [["K", " ألف"], ["M", " مليون"], ["", ""]]) {
   AR[`Likely between ${sign}EGP #${u} and ${sign}EGP #${u}`] ??= `غالباً بين ${sign}#${ua} و${sign}#${ua} ج.م`;
+}
+
+// Plain explanations of dashboard figures (Dec 2026).
+Object.assign(AR, {
+  "likely": "مرجّح",
+  "extra profit over the next 12 months": "ربح إضافي خلال الأشهر الـ12 القادمة",
+  "extra profit over 12 months": "ربح إضافي خلال 12 شهراً",
+  "What this number means:": "معنى هذا الرقم:",
+  "Extra operating profit over the next 12 months compared with doing nothing, after the move's own cost. Middle estimate of the simulation.": "الربح التشغيلي الإضافي خلال الأشهر الـ12 القادمة مقارنةً بعدم فعل شيء، بعد خصم تكلفة الخطوة نفسها. هو التقدير الأوسط للمحاكاة.",
+  "About a third of your yearly growth budget (monthly ad and sales spend × #): the part a better or worse split between channels and hires usually wins or wastes.": "نحو ثلث ميزانية النمو السنوية (إنفاق الإعلانات والمبيعات الشهري × #): وهو الجزء الذي يكسبه أو يضيّعه عادةً توزيع أفضل أو أسوأ بين القنوات والتعيينات.",
+  "Last month's revenue came in below what its own trend predicted; this is that gap repeated for # months.": "جاءت إيرادات الشهر الماضي أقل مما توقعه اتجاهها؛ وهذا الرقم هو تلك الفجوة لو تكررت # شهراً.",
+  "Last month's revenue came in above what its own trend predicted; this is that gap repeated for # months.": "جاءت إيرادات الشهر الماضي أعلى مما توقعه اتجاهها؛ وهذا الرقم هو تلك الفجوة لو تكررت # شهراً.",
+  "Cost of idle delivery time over a year: about #% of monthly cost, the share paid for hours nobody bills.": "تكلفة وقت التنفيذ الضائع خلال سنة: نحو #% من التكلفة الشهرية، وهي حصة الساعات المدفوعة التي لا يُحاسَب عليها أي عميل.",
+  "Six months of your largest client's revenue: what you would lose while replacing them if they left.": "إيرادات ستة أشهر من أكبر عميل: ما ستخسره أثناء استبداله لو رحل.",
+  "Gross profit lost over a year if margin stays # points lower on last year's revenue.": "إجمالي الربح المفقود خلال سنة لو بقي الهامش أقل بـ# نقطة على إيرادات العام الماضي.",
+  "If no money came in, today's cash would pay all your costs for # months; your safety target is # Revenue still pays most costs, so at the recent loss rate cash would actually last about # months: this is a thin safety buffer, not a cash-out warning.": "لو لم تدخل أي أموال، يكفي النقد الحالي لدفع كل تكاليفك # أشهر، وهدف الأمان لديك # لكن الإيرادات ما زالت تغطي معظم التكاليف، لذا بمعدل الخسارة الأخير سيكفي النقد فعلياً نحو # شهراً: هذا هامش أمان رقيق وليس إنذاراً بنفاد النقد.",
+  "If no money came in, today's cash would pay all your costs for # months; your safety target is # The business is not losing money, so cash is not running down: this is a thin safety buffer, not a cash-out warning.": "لو لم تدخل أي أموال، يكفي النقد الحالي لدفع كل تكاليفك # أشهر، وهدف الأمان لديك # الشركة لا تخسر، لذا النقد لا يتناقص: هذا هامش أمان رقيق وليس إنذاراً بنفاد النقد.",
+  "If no money came in, today's cash would pay every cost for": "لو لم تدخل أي أموال، يكفي النقد الحالي لدفع كل التكاليف لمدة",
+  "If losses stay at the last # months' average, cash runs out in about": "لو بقيت الخسائر عند متوسط آخر # أشهر، ينفد النقد خلال نحو",
+  "Sales booked in the month, before any cost.": "المبيعات المسجّلة في الشهر، قبل أي تكلفة.",
+  "Of every EGP # of sales,": "من كل # ج.م مبيعات،",
+  "is left after the direct cost of delivering it.": "يتبقى بعد التكلفة المباشرة لتقديمها.",
+  "What the month earned after every cost. A minus sign means a loss.": "ما حققه الشهر بعد كل التكاليف. علامة السالب تعني خسارة.",
+  "How far this month's revenue is above (+) or below (−) your plan.": "مدى ارتفاع (+) أو انخفاض (−) إيرادات هذا الشهر عن خطتك.",
+  "Change from last month's value. Green is good for this number, red is bad.": "التغيّر عن قيمة الشهر الماضي. الأخضر جيد لهذا الرقم والأحمر سيئ.",
+  "−# points vs last month": "−# نقاط مقارنة بالشهر الماضي",
+  "+# points vs last month": "+# نقاط مقارنة بالشهر الماضي",
+  "# points vs last month": "# نقاط مقارنة بالشهر الماضي",
+  "Safety target": "هدف الأمان",
+  "Risks to watch ·": "مخاطر للمتابعة ·",
+  "Nothing changed: copy last month": "لم يتغير شيء: انسخ الشهر الماضي",
+  "Your target": "هدفك",
+  "Difference": "الفرق",
+  "The driver tree, from operating profit down to the levers you can pull. Select a line for its history and levers.": "شجرة المحركات، من الربح التشغيلي وحتى الروافع التي يمكنك تحريكها. اختر سطراً لترى تاريخه وروافعه.",
+  "Forecast:": "التوقع:",
+  "what we expected for the month from your past months.": "ما توقعناه للشهر بناءً على أشهرك السابقة.",
+  "Actual:": "الفعلي:",
+  "what you entered for the month.": "ما أدخلته للشهر.",
+  "vs forecast:": "مقابل التوقع:",
+  "how far Actual landed above (+) or below (−) Forecast, in percent. The bar colour says whether that is good or bad for this line.": "مدى ارتفاع (+) أو انخفاض (−) الفعلي عن التوقع، بالنسبة المئوية. لون الشريط يوضح إن كان ذلك جيداً أو سيئاً لهذا السطر.",
+  "Small text under a line:": "النص الصغير تحت السطر:",
+  "the advisor who watches it (Chair for the overall result, CFO for money, CMO for marketing, CSO for sales, COO for delivery).": "المستشار الذي يتابعه (الرئيس للنتيجة الكلية، المدير المالي للمال، مدير التسويق للتسويق، مدير المبيعات للمبيعات، مدير العمليات للتنفيذ).",
+  "Safe to act on: your data passed every check, the likely range is narrow, and no advisor objected.": "آمن للتنفيذ: بياناتك اجتازت كل الفحوص، والنطاق المرجّح ضيق، ولم يعترض أي مستشار.",
+  "The best guess the data allows, but the range is wide or the history is short. Treat it as direction, ideally test it first.": "أفضل تقدير تسمح به البيانات، لكن النطاق واسع أو التاريخ قصير. اعتبره اتجاهاً، والأفضل أن تجربه أولاً.",
+  "A number is missing or an advisor raised an objection that isn't settled yet. Add the data to get a firm answer.": "هناك رقم ناقص أو اعتراض من مستشار لم يُحسم بعد. أضف البيانات لتحصل على إجابة مؤكدة.",
+  "Your data failed a quality check, so the board won't answer until it is fixed.": "بياناتك لم تجتز فحص الجودة، لذا لن يجيب المجلس حتى يتم إصلاحها.",
+});
+for (const sign of ["+", "−", ""]) for (const [u, ua] of [["K", " ألف"], ["M", " مليون"], ["", ""]]) {
+  AR[`likely between ${sign}EGP #${u} and ${sign}EGP #${u}`] ??= `على الأرجح بين ${sign}#${ua} و${sign}#${ua} ج.م`;
+}
+for (const [a, ua] of [["K", " ألف"], ["M", " مليون"]]) for (const [b, ub] of [["K", " ألف"], ["M", " مليون"]]) for (const sign of ["+", "−", ""]) {
+  AR[`likely between ${sign}EGP #${a} and ${sign}EGP #${b}`] ??= `على الأرجح بين ${sign}#${ua} و${sign}#${ub} ج.م`;
 }

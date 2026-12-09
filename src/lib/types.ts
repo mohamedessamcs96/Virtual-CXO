@@ -408,6 +408,8 @@ export type Recommendation = {
   why: string;
   horizon: "now" | "quarter" | "watch";
   value_at_stake: Estimate | null;
+  /** one plain sentence saying what the headline figure is */
+  stake_meaning?: string | null;
   tier: Tier;
   effort: string;
   rank_reason: string;

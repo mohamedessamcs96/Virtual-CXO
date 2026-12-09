@@ -169,10 +169,30 @@ function KpiBand({ onOpenNode }: { onOpenNode: (id: string) => void }) {
   );
 }
 
+/** The number read out in one plain sentence, always visible, so a card needs no tooltip to be understood. */
+function plainLine(k: KpiTile): React.ReactNode {
+  const v = k.value.p50;
+  const b = (t: string) => <span className="num font-medium text-foreground">{t}</span>;
+  switch (k.id) {
+    case "cash_runway_months":
+      return <>If no money came in, today&apos;s cash would pay every cost for {b(`${v.toFixed(1)} months`)}.</>;
+    case "runway_months":
+      return <>If losses stay at the last 3 months&apos; average, cash runs out in about {b(`${v.toFixed(0)} months`)}.</>;
+    case "revenue_vs_plan":
+      return <>Sales booked in the month, before any cost.</>;
+    case "gross_margin_pct":
+      return <>Of every EGP 100 of sales, {b(`EGP ${v.toFixed(0)}`)} is left after the direct cost of delivering it.</>;
+    case "op_profit_month":
+      return <>What the month earned after every cost. A minus sign means a loss.</>;
+    default:
+      return null;
+  }
+}
+
 function compareText(k: KpiTile) {
   if (k.delta_pct == null) return null;
   if (k.id === "revenue_vs_plan") return `${fmtPct(k.delta_pct, { sign: true })} vs ${(k.target_label ?? "plan").toLowerCase()}`;
-  if (k.id === "gross_margin_pct") return `${fmtPct(k.delta_pct, { sign: true }).replace("%", "")} pts vs last month`;
+  if (k.id === "gross_margin_pct") return `${fmtPct(k.delta_pct, { sign: true }).replace("%", "")} points vs last month`;
   return `${fmtPct(k.delta_pct, { sign: true })} vs last month`;
 }
 
@@ -203,15 +223,20 @@ function KpiCard({ k, onOpenNode }: { k: KpiTile; onOpenNode: (id: string) => vo
       </CardHeader>
       <CardContent className="flex flex-1 flex-col gap-2">
         <div className="flex items-baseline justify-between gap-2">
-          <EstimateText e={k.value} className="text-2xl font-semibold tracking-tight" />
-          {compareText(k) ? <span className={cn("num shrink-0 text-xs font-medium", good ? "text-success" : "text-danger")}>{compareText(k)}</span> : null}
+          <EstimateText e={k.value} className="text-2xl font-semibold tracking-tight" rangeClassName="whitespace-nowrap" />
+          {compareText(k) ? (
+            <Tooltip content={k.id === "revenue_vs_plan" ? "How far this month's revenue is above (+) or below (−) your plan." : "Change from last month's value. Green is good for this number, red is bad."}>
+              <span tabIndex={0} className={cn("num shrink-0 cursor-help text-xs font-medium", good ? "text-success" : "text-danger")}>{compareText(k)}</span>
+            </Tooltip>
+          ) : null}
         </div>
+        {plainLine(k) ? <p className="text-xs leading-relaxed text-muted-foreground">{plainLine(k)}</p> : null}
         <div className="relative z-10">
           <Sparkline data={k.series} unit={k.value.unit} />
         </div>
         {k.target != null && gap != null ? (
           <p className="text-xs text-muted-foreground">
-            {k.target_label ?? (isRevenue ? "Plan" : "Target")} {fmtValue(k.target, k.value.unit)} ·{" "}
+            {k.target_label ?? (isRevenue ? "Plan" : k.id === "cash_runway_months" ? "Safety target" : "Target")} {fmtValue(k.target, k.value.unit)} ·{" "}
             <span className={cn("font-medium", (k.direction === "higher_is_better" ? gap >= 0 : gap <= 0) ? "text-success" : "text-danger")}>
               {fmtValue(Math.abs(gap), k.value.unit)} {(k.direction === "higher_is_better" ? gap >= 0 : gap <= 0) ? "ahead" : "short"}
             </span>
@@ -283,11 +308,11 @@ function RiskAlerts() {
                       <dd className="num font-semibold">{r.gap.now}</dd>
                     </div>
                     <div>
-                      <dt className="text-muted-foreground">Should be</dt>
+                      <dt className="text-muted-foreground">Your target</dt>
                       <dd className="num font-semibold">{r.gap.target}</dd>
                     </div>
                     <div>
-                      <dt className="text-muted-foreground">Gap</dt>
+                      <dt className="text-muted-foreground">Difference</dt>
                       <dd className="num font-semibold">{r.gap.difference}</dd>
                     </div>
                   </dl>
@@ -351,7 +376,13 @@ function DriverTreeCard({ selectedId, onSelect }: { selectedId: string | null; o
       <CardHeader>
         <div>
           <CardTitle>Why the numbers moved</CardTitle>
-          <CardDescription>The driver tree, from operating profit down to the levers you can pull. The bar colour shows how each line did against its forecast. Select a line for its history and levers.</CardDescription>
+          <CardDescription>The driver tree, from operating profit down to the levers you can pull. Select a line for its history and levers.</CardDescription>
+          <ul className="mt-2 space-y-0.5 text-xs text-muted-foreground">
+            <li><span className="font-medium text-foreground/80">Forecast:</span> what we expected for the month from your past months.</li>
+            <li><span className="font-medium text-foreground/80">Actual:</span> what you entered for the month.</li>
+            <li><span className="font-medium text-foreground/80">vs forecast:</span> how far Actual landed above (+) or below (−) Forecast, in percent. The bar colour says whether that is good or bad for this line.</li>
+            <li><span className="font-medium text-foreground/80">Small text under a line:</span> the advisor who watches it (Chair for the overall result, CFO for money, CMO for marketing, CSO for sales, COO for delivery).</li>
+          </ul>
         </div>
         <div className="hidden shrink-0 items-center gap-3 text-[11px] text-muted-foreground md:flex" aria-hidden>
           <span className="flex items-center gap-1"><span className="size-2 rounded-full bg-success" />Ahead</span>
