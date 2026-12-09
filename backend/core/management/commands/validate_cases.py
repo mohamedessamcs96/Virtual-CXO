@@ -56,7 +56,8 @@ from core.board.groundedness import check_groundedness
 from core.lib.company import sample_company
 from core.lib.forecast import forecast
 from core.management.commands._gaps import build_gaps, render_md
-from core.plan.engine import _payback_months, _scale, candidates, generate_plan, growth_target, quick_wins
+from core.plan.engine import _payback_months, _scale, candidates, generate_plan, quick_wins
+from core.plan.growth import goal, realise, true_theta
 from core.quant.calibration import calibrate
 from core.quant.decisions import quantify_location, quantify_pricing
 from core.quant.model import Plan, build_params, current_plan, incremental_cost, resolve_assumptions, simulate_point
@@ -533,39 +534,57 @@ def _rev_gain(plan: Plan, p, d=None):
     return (gp + incremental_cost(plan, p)) / p.grossMargin, gp
 
 
-def test_sales20(pr: dict, c: dict) -> dict:
-    """"How do we increase sales 20%?" The product's goal-seek (growth_target): the cheapest mix that reaches
-    +20% with what it does to profit and cash, and the most growth that keeps profit and cash. Checked on the
-    hidden truth: does the +20% mix really get there, is the profit/cash warning right, and does the safe plan
-    really keep profit and stay above the floor?"""
-    gt = growth_target(c, 0.20)
+# Hidden truth for the levers beyond ads and hires: how far each company really departs from the starting
+# assumptions (1 = exactly as assumed). Deliberately spread from 0.4× to 2× so some answers over-promise.
+LEVER_TRUTH = {
+    "fawry": {"retention_mult": 1.2, "distribution_mult": 0.8, "supplier_mult": 1.0, "overhead_mult": 1.0},
+    "aqarmap": {"retention_mult": 0.6, "distribution_mult": 0.5, "supplier_mult": 1.5, "overhead_mult": 1.4},
+    "indrive": {"retention_mult": 0.7, "distribution_mult": 1.3, "supplier_mult": 0.5, "overhead_mult": 1.0},
+    "breadfast": {"retention_mult": 1.4, "distribution_mult": 1.1, "supplier_mult": 0.6, "overhead_mult": 1.6},
+    "swvl": {"retention_mult": 0.5, "distribution_mult": 0.7, "supplier_mult": 1.2, "overhead_mult": 0.8},
+    "vezeeta": {"retention_mult": 1.0, "distribution_mult": 0.6, "supplier_mult": 0.8, "overhead_mult": 1.2},
+    "maxab": {"retention_mult": 0.8, "distribution_mult": 1.6, "supplier_mult": 0.4, "overhead_mult": 0.7},
+    "valu": {"retention_mult": 0.6, "distribution_mult": 0.9, "supplier_mult": 1.1, "overhead_mult": 1.3},
+    "elmenus": {"retention_mult": 1.3, "distribution_mult": 0.4, "supplier_mult": 1.0, "overhead_mult": 2.0},
+    "thndr": {"retention_mult": 0.9, "distribution_mult": 1.0, "supplier_mult": 0.7, "overhead_mult": 0.9},
+    "juhayna": {"retention_mult": 1.1, "distribution_mult": 1.4, "supplier_mult": 1.3, "overhead_mult": 1.1},
+}
+
+
+def _goal_check(pr: dict, c: dict, kind: str, target: float) -> dict:
+    """Run the goal-seek (core.plan.growth.goal) and replay both its plans on the hidden truth: true response
+    curves for ads/hires, true price elasticity, true retention / distribution / supplier / overhead effects."""
+    r = goal(c, kind, target)
     p = build_params(resolve_assumptions(c), c)
     pt = truth_params(p, pr)
-    A = p.annualRevenue
+    th = true_theta(c, {**pr["truth"], **LEVER_TRUTH[pr["id"]]})
+    A = p.annualRevenue * 1000
+    tt, sf = r["to_target"], r["safe"]
+    t, s = realise(c, tt["spec"], pt, th), realise(c, sf["spec"], pt, th)
+    small = 0.002 * A  # profit changes under 0.2% of revenue count as "no change"
+    said_loss = r["verdict"] != "reachable"  # what the owner is told: anything but "reachable" warns about profit or cash
+    true_loss = t["profit"] < -small or t["breach"] or (truth_reached := (t["growth"] >= 0.8 * target if kind == "sales" else t["profit"] >= 0.8 * r["target_egp"])) is False
+    rng = tt[r["metric"]]
+    truth_v = t["growth"] if kind == "sales" else t["profit"]
+    goal_v = target if kind == "sales" else r["target_egp"]
+    return {"verdict": r["verdict"], "text": r["text"], "reachable": tt["reached"], "target_egp": r["target_egp"],
+            "p10": rng["p10"], "p50": rng["p50"], "p90": rng["p90"], "truth": truth_v, "inside": rng["p10"] <= truth_v <= rng["p90"],
+            "truly_reached": truth_v >= 0.8 * goal_v, "profit_said": tt["profit"]["p50"], "profit_true": t["profit"], "growth_true": t["growth"],
+            "breach": tt["floor_breach_prob"], "moves": tt["moves"], "spec": tt["spec"], "warning_right": said_loss == true_loss,
+            "safe_growth_said": sf["growth"]["p50"], "safe_growth_true": s["growth"], "safe_profit_said": sf["profit"]["p50"], "safe_profit_true": s["profit"],
+            "safe_breach_true": s["breach"], "safe_ok": s["profit"] >= -small and not s["breach"], "safe_moves": sf["moves"]}
 
-    def plan_of(m):
-        plan = current_plan(p)
-        for ch in p.channels:
-            plan.spend[ch.id] += m.get(ch.id, 0) / 1000
-        plan.hires = m.get("hires", 0)
-        return plan
 
-    def true_breach(plan):
-        return simulate_point(plan, pt)["minCash"] < p.floor <= simulate_point(current_plan(pt), pt)["minCash"]
+def test_sales20(pr: dict, c: dict) -> dict:
+    """"How do we increase sales 20%?" Goal-seek over ads, hires, price, retention and distribution: the mix
+    that reaches +20% with what it does to profit and cash, and the most growth that keeps both."""
+    return _goal_check(pr, c, "sales", 0.20)
 
-    tt, sf = gt["to_target"], gt["safe"]
-    t_rev, t_gp = _rev_gain(plan_of(tt["mix"]), pt)
-    s_rev, s_gp = _rev_gain(plan_of(sf["mix"]), pt)
-    small = 0.002 * A * 1000  # profit changes under 0.2% of revenue count as "no change"
-    said_loss = tt["profit"]["p50"] < -small or tt["floor_breach_prob"] > 0.10
-    true_loss = t_gp * 1000 < -small or true_breach(plan_of(tt["mix"]))
-    g = tt["growth"]
-    return {"verdict": gt["verdict"], "text": gt["text"], "reachable": tt["reached"],
-            "p10": g["p10"], "p50": g["p50"], "p90": g["p90"], "truth": t_rev / A, "inside": g["p10"] <= t_rev / A <= g["p90"],
-            "cost": tt["cost"], "profit_said": tt["profit"]["p50"], "profit_true": t_gp * 1000, "breach": tt["floor_breach_prob"], "mix": tt["mix"],
-            "warning_right": said_loss == true_loss,
-            "safe_growth_said": sf["growth"]["p50"], "safe_growth_true": s_rev / A, "safe_profit_said": sf["profit"]["p50"], "safe_profit_true": s_gp * 1000,
-            "safe_breach_true": bool(true_breach(plan_of(sf["mix"]))), "safe_ok": s_gp * 1000 >= -small and not true_breach(plan_of(sf["mix"])), "safe_mix": sf["mix"]}
+
+def test_profit10(pr: dict, c: dict) -> dict:
+    """"How do we raise profit 10%?" Goal-seek over all seven levers, including supplier costs, overhead and
+    cutting ad channels that do not pay back."""
+    return _goal_check(pr, c, "profit", 0.10)
 
 
 def test_campaign(pr: dict, c: dict, budget: float = 100_000, months: int = 3) -> dict:
@@ -610,6 +629,7 @@ QUESTIONS = [
     ("onboarding", "What's the ROI of onboarding a new sales hire?"),
     ("sales20", "How do we increase sales 20%?"),
     ("campaign", "Should we invest EGP 100K in a marketing campaign?"),
+    ("profit10", "How do we raise profit 10%?"),
 ]
 
 
@@ -660,6 +680,10 @@ def grade(row: dict) -> dict:
     # Right = the +20% estimate holds, the profit/cash warning is right, and the "safe" plan truly keeps profit and cash.
     hits = sum([s20["inside"] or (not s20["reachable"] and s20["truth"] < 0.2), s20["warning_right"], s20["safe_ok"]])
     v["sales20"] = "ok" if hits == 3 else "partly" if hits == 2 else "work"
+    pf = row["profit10"]
+    # Right = the profit range holds the truth, "reachable" is truly ≥ 80% of the target (or "out of reach" truly is), and the safe plan keeps profit and cash.
+    hits = sum([pf["inside"], (pf["verdict"] == "reachable") == pf["truly_reached"], pf["safe_ok"]])
+    v["profit10"] = "ok" if hits == 3 else "bad" if pf["profit_true"] < 0 and pf["verdict"] == "reachable" else "partly" if hits == 2 else "work"
     cp = row["campaign"]
     right_call = cp["invest_said"] == cp["invest_true"]
     v["campaign"] = ("ok" if right_call and cp["inside"] and (cp["pick"] == cp["true_best"] or (cp["capture"] or 0) >= 0.8)
@@ -685,7 +709,7 @@ class Command(BaseCommand):
             row = {"id": pr["id"], "name": pr["name"], "short": pr["short"], "truth": pr["truth"], "rev_last": rev[-1], "profile": {k: pr[k] for k in ("industry", "gm", "cash0", "floor", "spend", "reps", "growth", "season")}, "pricing_label": pr["pricing"]["label"]}
             for key, fn in (("forecast", lambda: test_forecast(rev)), ("outliers", lambda: test_outliers(c)), ("budget", lambda: test_budget(pr, c, g)), ("pricing", lambda: test_pricing(pr, c, g)), ("location", lambda: test_location(pr, c)), ("grounded", lambda: test_grounded(c)), ("hiring", lambda: test_hiring(pr, c)), ("cut", lambda: test_cut(pr, c)), ("testbudget", lambda: test_testbudget(pr, c)), ("product", lambda: test_product(c)),
                             ("quickwins", lambda: test_quickwins(pr, c)), ("yearplan", lambda: test_yearplan(pr, c)), ("awareness", lambda: test_awareness(pr, c)), ("onboarding", lambda: test_onboarding(pr, c)),
-                            ("sales20", lambda: test_sales20(pr, c)), ("campaign", lambda: test_campaign(pr, c))):
+                            ("sales20", lambda: test_sales20(pr, c)), ("campaign", lambda: test_campaign(pr, c)), ("profit10", lambda: test_profit10(pr, c))):
                 try:
                     row[key] = fn()
                 except Exception as e:  # a failing model is a finding, not a crash

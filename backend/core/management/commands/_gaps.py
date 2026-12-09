@@ -137,14 +137,23 @@ SPEC: dict[str, dict] = {
         "fix": "Editable onboarding time, learned from the first hires; add a model for marketing hires.",
     },
     "sales20": {
-        "models": "Goal-seek (growth_target) over response curves and rep ramp, Monte Carlo, cash floor",
+        "models": "Goal-seek over ads, hires, price, retention and distribution; Monte Carlo; cash floor",
         "metric": lambda C: (sum(c["verdicts"]["sales20"] in RIGHT for c in C), 8, "companies where the +20% estimate, its profit/cash warning and the safe plan are all right"),
-        "detail": lambda c: (f"{c['sales20']['verdict'].replace('_', ' ')}; +20% mix: growth said {_pct(c['sales20']['p50'])} ({_pct(c['sales20']['p10'])} to {_pct(c['sales20']['p90'])}), truth {_pct(c['sales20']['truth'])}, "
+        "detail": lambda c: (f"{c['sales20']['verdict'].replace('_', ' ')}; +20% plan: growth said {_pct(c['sales20']['p50'])} ({_pct(c['sales20']['p10'])} to {_pct(c['sales20']['p90'])}), truth {_pct(c['sales20']['truth'])}, "
                              f"profit said {_k(c['sales20']['profit_said'])}, truth {_k(c['sales20']['profit_true'])}; warning {'right' if c['sales20']['warning_right'] else 'wrong'}; "
                              f"safe plan +{_pct(c['sales20']['safe_growth_said'])} said, +{_pct(c['sales20']['safe_growth_true'])} true, profit {_k(c['sales20']['safe_profit_true'])} true{', breaks the floor' if c['sales20']['safe_breach_true'] else ''}"),
         "fails": lambda c: c["verdicts"]["sales20"] not in RIGHT,
-        "cause": "Only ads and sales hires can grow sales in the model; price, retention and distribution are not levers yet, so growth often has to be bought at a profit cost.",
-        "fix": "Add price, retention and distribution as growth levers in the goal-seek and the joint optimisation.",
+        "cause": "Retention and distribution effects start from sector-neutral assumptions (4% of revenue kept, 3% per outlet); where the real effect is half that, the plan over-promises.",
+        "fix": "Measure retention and each new outlet with a holdout (one region or customer group without it) and feed the result back, as the ad channels already do.",
+    },
+    "profit10": {
+        "models": "Goal-seek over all seven levers (adds supplier costs, overhead, channel cuts); Monte Carlo; cash floor",
+        "metric": lambda C: (sum(c["verdicts"]["profit10"] in RIGHT for c in C), 8, "companies where the profit range, the reachable call and the safe plan are all right"),
+        "detail": lambda c: (f"{c['profit10']['verdict'].replace('_', ' ')} (target {_k(c['profit10']['target_egp'])}); profit said {_range(c['profit10'])}, truth {_k(c['profit10']['truth'])}; "
+                             f"plan: {'; '.join(c['profit10']['moves'][:3]) or 'no change'}"),
+        "fails": lambda c: c["verdicts"]["profit10"] not in RIGHT,
+        "cause": "Supplier savings and the revenue lost to overhead cuts are assumptions until the company has tried one; the price effect depends on the elasticity prior.",
+        "fix": "Ask for the last supplier renegotiation and the last price change at setup; record what each cut really cost in revenue.",
     },
     "campaign": {
         "models": "Hill response curve per channel, adstock, Monte Carlo over 3 months",
@@ -160,7 +169,7 @@ SPEC: dict[str, dict] = {
 LIMITS = [
     ("Real data", "All test companies are synthetic; the test checks logic, not how common each case is in Egypt.", "Replay 2+ years of pilot customers' real monthly closes."),
     ("Joint decisions", "Price, budget, hiring and new sites are optimised separately, each with its own cash check.", "One stochastic MILP per quarter over all levers with one shared cash floor."),
-    ("Operations levers", "No model for stock, collections (cash conversion) or capacity and fleet use.", "Newsvendor/stock and collections models for retail, delivery and B2B supply."),
+    ("Operations levers", "No model for stock, collections (cash conversion) or capacity and fleet use; retention and distribution use assumed effects, not measured ones.", "Newsvendor/stock and collections models for retail, delivery and B2B supply."),
     ("Value of a test", "A test's value is a fixed share (15%) of the move it unlocks.", "Expected value of sample information from the same Monte Carlo draws."),
     ("Marketing hires", "Only sales hires have a model.", "A marketing-hire model tied to the channels they run."),
     ("Brand value", "Long-term awareness effects are not measured.", "Reach, branded search or a quarterly survey as inputs."),
