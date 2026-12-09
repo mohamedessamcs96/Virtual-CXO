@@ -159,7 +159,7 @@
   "solver": {
    "variables": 402,
    "constraints": 87,
-   "runtime_ms": 360
+   "runtime_ms": 1000
   },
   "test_plan": {
    "method": "thompson_sampling",
@@ -916,6 +916,73 @@
   "chart_title": "Cumulative cash from the branch: open a smaller format",
   "tier": "directional",
   "reason": "The student numbers are your estimate, not a measurement. Pre-registrations or a pilot would turn this into a firm recommendation."
+ },
+ "grow": {
+  "question": "How do I grow sales 20% without losing profit?",
+  "verdict": "reachable",
+  "text": "+20% sales is reachable without lowering profit or breaking the cash floor.",
+  "target_egp": 57600,
+  "to_target": {
+   "moves": [
+    "Raise Meta ads by EGP 1,600 a month",
+    "Raise Google ads by EGP 200 a month",
+    "Customer-retention programme, level 1 (about EGP 120 a month)",
+    "Add 2 distribution points or partners"
+   ],
+   "growth": {
+    "p10": 0.168,
+    "p50": 0.21,
+    "p90": 0.264
+   },
+   "profit": {
+    "p10": 10490,
+    "p50": 21319,
+    "p90": 35204
+   },
+   "breach": 0.0,
+   "levers": {
+    "price": 0.0,
+    "retention": 1,
+    "distribution": 2,
+    "supplier": 0.0,
+    "overhead": 0.0
+   }
+  },
+  "safe": {
+   "moves": [
+    "Raise Meta ads by EGP 1,600 a month",
+    "Raise Google ads by EGP 200 a month",
+    "Customer-retention programme, level 1 (about EGP 120 a month)",
+    "Add 2 distribution points or partners"
+   ],
+   "growth": {
+    "p10": 0.168,
+    "p50": 0.21,
+    "p90": 0.264
+   },
+   "profit": {
+    "p10": 10490,
+    "p50": 21319,
+    "p90": 35204
+   },
+   "breach": 0.0,
+   "levers": {
+    "price": 0.0,
+    "retention": 1,
+    "distribution": 2,
+    "supplier": 0.0,
+    "overhead": 0.0
+   }
+  },
+  "same_as_safe": true,
+  "assumptions": [
+   "Price sensitivity starts from software and education (−0.7), not your own; the pricing question uses your own past price change.",
+   "Retention programme: up to 4% of revenue kept at the top level (3); each level costs 0.5% of monthly revenue a month.",
+   "Each distribution point or partner: about 3% of monthly revenue once mature (6 months), costing 1.5% a month plus set-up.",
+   "Supplier renegotiation: about 2% of direct cost achievable.",
+   "Overhead cuts: about a quarter of a percent of revenue lost per 1% cut."
+  ],
+  "max_hires": 0
  },
  "grounded": {
   "input": "Revenue is EGP 24,000 a month. Doubling the ads would add EGP 9,000 a month.",

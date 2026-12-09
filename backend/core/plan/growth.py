@@ -146,14 +146,14 @@ def describe(lv: dict, plan, p, b: Business) -> list[str]:
     return out
 
 
-def _moves(lv: dict, plan, p, kind: str):
+def _moves(lv: dict, plan, p, kind: str, max_hires: int):
     step = max(p.spendStep, round(p.annualRevenue / 12 * 0.01 / p.spendStep) * p.spendStep)
     for ch in p.channels:
         if plan.spend[ch.id] + step <= ch.ub:
             yield "spend+", ch.id, step
         if kind == "profit" and plan.spend[ch.id] - step >= max(0.0, ch.lb):
             yield "spend-", ch.id, step
-    if plan.hires < p.rep.maxHires:
+    if plan.hires < max_hires:
         yield "hire", None, 1
     P = PRIORS
     if lv["price"] + P["price"]["step"] <= P["price"]["max"] + 1e-9:
@@ -189,18 +189,22 @@ def _apply(lv, plan, move):
     return lv, plan
 
 
-def goal(company: dict, kind: str = "sales", target: float = 0.20, max_breach: float = 0.10, levers: str = "all") -> dict:
+def goal(company: dict, kind: str = "sales", target: float = 0.20, max_breach: float = 0.10, levers: str = "all", assumptions: list[dict] | None = None) -> dict:
     """
     kind "sales": +target of yearly revenue; kind "profit": +target of yearly operating profit (or of 5% of
     revenue when profit is near zero or negative). levers "all" or "ads_hires" (the old two-lever search).
+    assumptions: the session's edited assumptions, if any (defaults to the company's).
     """
-    p = build_params(resolve_assumptions(company), company)
+    p = build_params(assumptions or resolve_assumptions(company), company)
     b = Business(company, p)
     th0 = theta_point(b)
     base_pt = simulate_point(current_plan(p), p)["gp"]
     op_year = p.baseNet * 12
     goal_k = target * b.R if kind == "sales" else target * max(abs(op_year), 0.05 * b.R)
     cache: dict = {}
+    # The headcount limit in Settings caps hires (it is a hard constraint, like the cash floor).
+    cap, hc = (company.get("objective") or {}).get("max_headcount"), (company.get("commercial") or {}).get("headcount")
+    max_hires = p.rep.maxHires if not cap or hc is None else max(0, min(p.rep.maxHires, int(cap) - int(hc)))
 
     def point(lv, plan):
         key = (tuple(sorted(plan.spend.items())), plan.hires, tuple(sorted(lv.items())))
@@ -218,7 +222,7 @@ def goal(company: dict, kind: str = "sales", target: float = 0.20, max_breach: f
             if (rev if kind == "sales" else gp) >= goal_k:
                 break
             best = None
-            for mv in _moves(lv, plan, p, kind):
+            for mv in _moves(lv, plan, p, kind, max_hires):
                 if levers == "ads_hires" and mv[0] not in ("spend+", "hire"):
                     continue
                 l2, p2 = _apply(lv, plan, mv)
@@ -310,8 +314,8 @@ def goal(company: dict, kind: str = "sales", target: float = 0.20, max_breach: f
     return {"kind": kind, "target": target, "target_egp": goal_k * 1000, "metric": metric, "verdict": verdict, "text": text,
             "to_target": to_target, "safe": safe, "levers": levers,
             "assumptions": [
-                f"Price sensitivity starts from {b.e_label} ({b.e_mu:.1f}); a past price change of yours replaces it.".replace("-", "−"),
-                "Retention programme: up to 4% of revenue kept at level 3, each level 0.5% of monthly revenue a month.",
+                f"Price sensitivity starts from {b.e_label} ({b.e_mu:.1f}), not your own; the pricing question uses your own past price change.".replace("-", "−"),
+                "Retention programme: up to 4% of revenue kept at the top level (3); each level costs 0.5% of monthly revenue a month.",
                 "Each distribution point or partner: about 3% of monthly revenue once mature (6 months), costing 1.5% a month plus set-up.",
                 "Supplier renegotiation: about 2% of direct cost achievable.",
                 "Overhead cuts: about a quarter of a percent of revenue lost per 1% cut.",
