@@ -119,6 +119,10 @@ def results_table(q: dict) -> str:
 # ---------------------------------------------------------------------------
 
 
+# A price move larger than this is never "Recommended" without a test: one past change can't vouch for it.
+PRICE_MOVE_LIMIT = 0.10
+
+
 def compute_tier(q: dict, challenge: dict) -> tuple[str, str]:
     feasible = [o for o in q["options"] if o["feasible"]]
     lead = feasible[0] if feasible else None
@@ -129,6 +133,12 @@ def compute_tier(q: dict, challenge: dict) -> tuple[str, str]:
     if any(f["material"] and not f["covered_by_reversal_trigger"] for f in challenge["findings"]):
         return "needs_input", "The Challenger raised a material objection that no reversal trigger covers."
     second = feasible[1] if len(feasible) > 1 else None
+    if q.get("decision_class") == "pricing" and lead.get("price") and q["program_object"].get("grid"):
+        p0 = q["program_object"].get("price_today")
+        move = abs(lead["price"] / p0 - 1) if p0 else 0
+        if move > PRICE_MOVE_LIMIT + 1e-9:
+            return "directional", (f"The leading price is {move * 100:.0f}% away from today's, more than the {PRICE_MOVE_LIMIT * 100:.0f}% a single past price change can vouch for. "
+                                   "Test it first: charge it to new customers or in one area for 4–6 weeks, then enter the result as a past price change.")
     if lead.get("untested_channels"):
         names = lead["untested_channels"]
         listed = names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]

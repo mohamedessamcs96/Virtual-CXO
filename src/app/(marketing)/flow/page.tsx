@@ -129,7 +129,10 @@ const planText = (id: string) =>
     .map(([ch, v]) => `${ch === "meta" ? "Meta" : "Google"} ${n0(v)}`)
     .join(" · ");
 const adsOpts = A.options.map((o) => ({ ...o, title: o.option_id === "opt-optimal" ? "Solver's best mix" : o.title }));
-const arc = (P.inputs.units - P.inputs.past_units) / P.inputs.past_units / ((P.inputs.price - P.inputs.past_price) / P.inputs.past_price);
+// Arc elasticity as the engine computes it: each change against the midpoint of old and new.
+const dU = (P.inputs.units - P.inputs.past_units) / ((P.inputs.units + P.inputs.past_units) / 2);
+const dP = (P.inputs.price - P.inputs.past_price) / ((P.inputs.price + P.inputs.past_price) / 2);
+const arc = dU / dP;
 const locSmall = L.options.find((o) => o.option_id === "loc-small")!;
 const locOpen = L.options.find((o) => o.option_id === "loc-open")!;
 const locPilot = L.options.find((o) => o.option_id === "loc-pilot")!;
@@ -141,9 +144,9 @@ const METHODS: [string, string, string, string][] = [
   ["Monte Carlo simulation", "Runs every option through 10,000 possible futures where the inputs are a bit better or worse than expected, to show a range instead of one number.", "Questions 1, 2, 3", "10,000 paired draws, fixed seed (the same question gives the same numbers); lognormal priors"],
   ["Percentiles (P10, P50, P90)", "Summarise the 10,000 futures: a bad case, the typical case and a good case.", "All tables and bands", "P10 = 1 in 10 futures is worse; P50 = median"],
   ["Chance constraint with stress tuning", "No plan may push cash below your floor in more than 1 future in 10. The solver is re-run with a tougher stress level until that holds.", "Questions 1 and 3", "breach ≤ 10% of simulations"],
-  ["Bayesian updating (normal–normal)", "Combines what is typical for businesses with what your own history shows, weighting each by how certain it is.", "Question 2", "price sensitivity prior −1.0 ± 0.5, updated with your past price change"],
+  ["Bayesian updating (normal–normal)", "Combines what is typical for businesses with what your own history shows, weighting each by how certain it is.", "Question 2", "price sensitivity starts from a sector prior (± 0.5); a past price change counts only as much as the business's own monthly noise allows"],
   ["Arc elasticity", "Measures how strongly buyers reacted to a past price change.", "Question 2", "% change in units ÷ % change in price, each against the midpoint of old and new"],
-  ["Sample average approximation", "Tries every candidate price in all 10,000 futures and keeps the one with the highest average profit.", "Question 2", "prices 70% to 160% of today's, in round steps"],
+  ["Sample average approximation", "Tries every candidate price in all 10,000 futures and keeps the one with the highest average profit.", "Question 2", "prices 70% to 160% of today's, in steps of about 1%"],
   ["Discounted cash flow and payback", "Adds up 36 months of cash from a new site, valuing later money less, and finds the month it pays back.", "Question 3", "net present value at 22% a year; break-even customers = fixed costs ÷ margin per customer"],
   ["Real option (pilot)", "Values a 3-month trial that only continues if the trial shows enough customers.", "Question 3", "continue if revealed demand ≥ 1.1 × break-even"],
   ["Thompson sampling", "Splits a small test budget between channels in proportion to each one's chance of being the best, so the test learns fast without wasting money.", "Question 1", "chance of being best = share of the 10,000 futures a channel wins; under 10% gets nothing"],
@@ -305,9 +308,9 @@ export default function FlowPage() {
         </Step>
 
         <Step who="math" title="How strongly students react to price (elasticity)">
-          <p className="text-sm text-muted-foreground">When the price went from 500 to 600 (+20%), students went from 46 to 40 (−13%). That one observation is combined with what is typical for any business.</p>
+          <p className="text-sm text-muted-foreground">When the price went from 500 to 600 (+20%), students went from 46 to 40 (−13%). That one observation is combined with what is typical for businesses like this one, and trusted only as far as normal month-to-month swings allow.</p>
           <Formula>
-            From your history: −13% ÷ +20% = {dec(arc)} &nbsp;·&nbsp; typical: −1.0 ± 0.5 &nbsp;→&nbsp; combined: {dec(P.elasticity.mean)} ± {P.elasticity.sd.toFixed(2)}
+            From your history: {pct(dU).replace("-", "−")} ÷ +{pct(dP)} = {dec(arc)} ± {P.elasticity.observation?.sd.toFixed(2)} &nbsp;·&nbsp; typical for {P.elasticity.prior?.sector}: {dec(P.elasticity.prior?.mean ?? -1)} ± 0.5 &nbsp;→&nbsp; combined: {dec(P.elasticity.mean)} ± {P.elasticity.sd.toFixed(2)}
           </Formula>
           <p className="text-sm text-muted-foreground">
             {`So a 10% higher price loses about ${Math.round(-P.elasticity.mean * 10)}% of students. The model tries every price from ${n0(P.grid.from)} to ${n0(P.grid.to)} in steps of ${P.grid.step}, in all ${n0(F.draws)} futures, and keeps the one with the highest average profit.`}
@@ -322,7 +325,7 @@ export default function FlowPage() {
 
         <Step who="code" title="How sure can the answer be?">
           <Verdict tier={P.tier} reason={P.reason} />
-          <p className="text-sm text-muted-foreground">A small rise is slightly better on average but close to a coin toss. Trying 670 on the next intake, and counting registrations, would settle it.</p>
+          <p className="text-sm text-muted-foreground">{`The best average price is ${n0(P.options[0].price)} (+${Math.round((P.options[0].price / P.inputs.price - 1) * 100)}% on today's), further than one past price change can vouch for. Trying it on the next intake, and counting registrations, would settle it.`}</p>
         </Step>
       </Question>
 

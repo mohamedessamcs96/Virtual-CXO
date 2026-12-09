@@ -208,20 +208,20 @@ export const MODELS: Model[] = [
     ],
     formula: "posterior = (prior × w₁ + data × w₂) ÷ (w₁ + w₂),   w = 1 ÷ spread²",
     example: {
-      setup: { en: "Price sensitivity: typical is −1.0 ± 0.5 (the engine's prior). Your past change said −1.36, which the engine also treats as ± 0.5.", ar: "حساسية السعر: المعتاد −1.0 ± 0.5 (المعرفة المسبقة في المحرك). وتغييرك السابق قال −1.36، ويعامله المحرك أيضًا بانتشار ± 0.5." },
+      setup: { en: "Ride-hailing fee: the sector's typical price sensitivity is −1.6 ± 0.5. One past fee change said −0.91, but rides swing about 8% a month on their own and the fee moved only 9.5%, so that observation is uncertain by ± 8% × 1.41 ÷ 9.5% = ± 1.18.", ar: "عمولة تطبيق مشاوير: حساسية السعر المعتادة في القطاع −1.6 ± 0.5. تغيير سابق واحد في العمولة قال −0.91، لكن المشاوير تتذبذب نحو 8% شهريًا من تلقاء نفسها والعمولة تغيّرت 9.5% فقط، لذا عدم اليقين في هذه الملاحظة ± 8% × 1.41 ÷ 9.5% = ± 1.18." },
       lines: [
-        { en: "Weights: 1 ÷ 0.5² = 4 for the prior and 4 for your data: equal trust.", ar: "الأوزان: 1 ÷ 0.5² = 4 للمعرفة المسبقة و4 لبياناتك: ثقة متساوية." },
-        { en: "Combined: (−1.0 × 4 + −1.36 × 4) ÷ 8 = −1.18.", ar: "المدمج: (−1.0 × 4 + −1.36 × 4) ÷ 8 = −1.18." },
-        { en: "New spread: 1 ÷ √8 = ± 0.35, narrower than either source alone.", ar: "الانتشار الجديد: 1 ÷ √8 = ± 0.35، أضيق من كل مصدر وحده." },
+        { en: "Weights: 1 ÷ 0.5² = 4 for the sector, 1 ÷ 1.18² = 0.72 for the one observation.", ar: "الأوزان: 1 ÷ 0.5² = 4 للقطاع، و1 ÷ 1.18² = 0.72 للملاحظة الواحدة." },
+        { en: "Combined: (−1.6 × 4 + −0.91 × 0.72) ÷ 4.72 = −1.50.", ar: "المدمج: (−1.6 × 4 + −0.91 × 0.72) ÷ 4.72 = −1.50." },
+        { en: "New spread: 1 ÷ √4.72 = ± 0.46.", ar: "الانتشار الجديد: 1 ÷ √4.72 = ± 0.46." },
       ],
-      result: { en: "The board uses −1.18 ± 0.35: halfway to your data. Our test showed this can still be too trusting with one noisy price change; a fix is planned.", ar: "يستخدم المجلس −1.18 ± 0.35: في منتصف الطريق إلى بياناتك. وأظهر اختبارنا أن هذا قد يظل ثقة زائدة بتغيير سعر واحد مشوّش؛ والإصلاح مخطط." },
+      result: { en: "The board uses −1.50 ± 0.46, close to the true −1.7 in our test. Before this fix the observation got a fixed ± 0.5, the estimate came out −0.95, and a losing fee rise was labelled Recommended.", ar: "يستخدم المجلس −1.50 ± 0.46، قريبًا من القيمة الحقيقية −1.7 في اختبارنا. قبل هذا الإصلاح كانت الملاحظة تأخذ ± 0.5 ثابتة، فخرج التقدير −0.95، ووُصفت زيادة خاسرة في العمولة بأنها «موصى بها»." },
     },
     uses: [
       { who: "quant", why: { en: "Every estimate that mixes benchmarks with your history.", ar: "كل تقدير يمزج المعايير العامة بتاريخك." } },
       { who: "cfo", why: { en: "Pricing: how much to trust one past price change.", ar: "التسعير: إلى أي حد يُوثق بتغيير سعر سابق واحد." } },
     ],
     where: { en: "Pricing questions, and the learning loop (Part 5).", ar: "أسئلة التسعير، وحلقة التعلم (الجزء 5)." },
-    limits: { en: "If the prior is wrong for your industry, it pulls the answer the wrong way until you have more history.", ar: "إذا كانت المعرفة المسبقة خاطئة لمجالك، فستسحب الإجابة في الاتجاه الخطأ حتى يتوفر لديك تاريخ أطول." },
+    limits: { en: "If the sector prior is wrong for your business (a trading app is more price-sensitive than payments in general), it pulls the answer the wrong way until you have more history; that is why big price moves are tested first.", ar: "إذا كانت المعرفة المسبقة للقطاع خاطئة لنشاطك (تطبيق تداول أكثر حساسية للسعر من خدمات الدفع عمومًا)، فستسحب الإجابة في الاتجاه الخطأ حتى يتوفر لديك تاريخ أطول؛ لهذا تُختبر تحركات السعر الكبيرة أولًا." },
   },
   {
     id: "montecarlo",

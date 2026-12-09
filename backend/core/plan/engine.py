@@ -10,6 +10,7 @@ The standing plan: the board's recommendations assembled into one plan it owns a
 
 from __future__ import annotations
 
+import copy
 import time
 from datetime import datetime, timedelta, timezone
 
@@ -19,7 +20,7 @@ import numpy as np
 
 from ..quant.calibration import Z80, stamp
 from ..quant.model import ModelParams, Plan, build_params, current_plan, point_draw, resolve_assumptions, simulate_plan, simulate_point
-from ..quant.quantify import DRAWS, SEED, describe_levers, make_draws, quantify, quantile_sorted, rng_for
+from ..quant.quantify import DRAWS, SEED, describe_levers, make_draws, plan_from_levers, quantify, quantile_sorted, rng_for
 
 
 class PlanError(Exception):
@@ -159,14 +160,19 @@ def _select(company: dict, cands: list[dict], ev: dict, first_quarter: int, fixe
     keep = [x for x in eligible if not (x["key"] == "meta-test" and not any(y["key"] == "meta-cut" for y in eligible))]
     if len(eligible) != len(keep):
         considered.append({"key": "meta-test", "title": "Run a Meta geo-holdout test", "reason": "The move it would unlock is not worth doing."})
+    qs = [q for q in (1, 2, 3, 4) if q >= first_quarter]
+    cum_cap = lambda q: max(0, p.cash0 * 1000 + p.baseNet * 1000 * 3 * q - floor * 1000) * 0.6  # noqa: E731
+    # When the business alone heads below its floor this year there is no cash for a test, so a
+    # reversible move that saves money (a cut) no longer waits for one: it can be undone if sales drop.
+    tight = cum_cap(qs[-1]) <= 0 if qs else False
+    if tight:
+        keep = [({k: v for k, v in x.items() if k != "depends_on"} if x.get("depends_on") and x.get("reversibility") == "free" and ev["out"][x["key"]]["cost"] < 0 else x) for x in keep]
     items = [x for x in keep if not (x.get("depends_on") and not any(y["key"] == x["depends_on"] for y in keep) and x["depends_on"] not in fixed_keys)]
 
-    qs = [q for q in (1, 2, 3, 4) if q >= first_quarter]
     cap_q = 0.3 * headroom  # kEGP an initiative batch may add per quarter
     live = [f for f in fixed if f["status"] not in ("dropped", "reversed")]
     committed_cost = lambda up_to: sum(f["cost"] for f in live if f["quarter"] <= up_to)  # noqa: E731
     committed_in = lambda q: sum(f["cost"] for f in live if f["quarter"] == q)  # noqa: E731
-    cum_cap = lambda q: max(0, p.cash0 * 1000 + p.baseNet * 1000 * 3 * q - floor * 1000) * 0.6  # noqa: E731
 
     def kk(v: float) -> str:
         if abs(v) < 1e-9:
@@ -220,7 +226,11 @@ def _select(company: dict, cands: list[dict], ev: dict, first_quarter: int, fixe
                     picked[x["key"]] = q
     for x in items:
         if x["key"] not in picked:
-            considered.append({"key": x["key"], "title": x["title"], "reason": "Not selected: another initiative uses the same cash or slot with a better return."})
+            cost = ev["out"][x["key"]]["cost"]
+            no_room = cost > 0 and all(cost * _spend_share(q) > max(0, cum_cap(q) - committed_cost(q)) for q in qs)
+            reason = ("Not selected: cash is heading toward your floor this year, so there is no room for its cost. Cash-saving moves come first."
+                      if no_room else "Not selected: another initiative uses the same cash or slot with a better return.")
+            considered.append({"key": x["key"], "title": x["title"], "reason": reason})
     return {"items": items, "picked": picked, "considered": considered, "status": status, "runtime": runtime, "variables": len(items) * len(qs), "constraints": len(cons), "qs": qs, "cap_q": cap_q}
 
 
@@ -532,3 +542,37 @@ def drop_initiative(company: dict, plan: dict, ini_id: str, reason: str) -> dict
         rerun = marked
     at = now_iso()
     return {**rerun, "changelog": [{"at": at, "kind": "edit", "text": f'You dropped "{ini["title"]}"{f": {reason}" if reason else ""}. The open quarters were re-run without it.'}] + rerun["changelog"]}
+
+
+def quick_wins(company: dict, months: int = 3) -> dict:
+    """
+    Which candidate moves raise gross profit within the next `months`, on the same response model and
+    10,000 draws as the 12-month plan but over the short horizon. Ad changes act within weeks through
+    adstock; a new hire costs money from month one and only pays once ramped, so short horizons
+    naturally favour budget moves. Moves that push cash below the floor in more than 10% of draws
+    (where the business alone stays above it) are reported but not counted as wins.
+    """
+    assumptions = resolve_assumptions(company)
+    p = copy.deepcopy(build_params(assumptions, company))
+    p.horizon = months
+    draws = make_draws(p, DRAWS, set(), rng=rng_for(SEED + 3))
+    base = simulate_plan(current_plan(p), p, draws)
+    out = []
+    for x in candidates(company):
+        if x["kind"] not in ("hire", "spend"):
+            continue
+        plan = plan_from_levers(p, x["levers"])
+        sim = simulate_plan(plan, p, draws)
+        gain = (sim.gp - base.gp) * 1000
+        s = np.sort(gain)
+        breach = float(np.mean((sim.minCash < p.floor) & (base.minCash >= p.floor)))
+        p_pos = float(np.mean(gain > 0))
+        feasible = breach <= 0.10
+        tier = "recommended" if feasible and p_pos >= 0.8 and not x.get("untested") else "directional" if feasible else "needs_input"
+        out.append({"key": x["key"], "title": x["title"], "owner": x["owner"], "kind": x["kind"], "levers": x["levers"], "untested": bool(x.get("untested")),
+                    "p10": quantile_sorted(s, 0.1), "p50": quantile_sorted(s, 0.5), "p90": quantile_sorted(s, 0.9), "p_positive": p_pos,
+                    "feasible": feasible, "floor_breach_prob": breach, "tier": tier})
+    out.sort(key=lambda o: (-int(o["feasible"]), -o["p50"]))
+    wins = [o for o in out if o["feasible"] and o["p50"] > 0]
+    return {"months": months, "wins": wins, "considered": out,
+            "note": None if wins else f"No candidate move is expected to raise profit within {months} months; the board would rather not force one."}
