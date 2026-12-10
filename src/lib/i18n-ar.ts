@@ -2192,6 +2192,9 @@ export const AR: Record<string, string> = {
  "Builds a plan for a goal step by step, each time taking the move with the best trade-off across ads, hires, price, retention, partners, supplier costs and overhead, then checks it in # futures.": "يبني خطة لهدف خطوة بخطوة، آخذًا في كل مرة الحركة ذات أفضل مقايضة بين الإعلانات والتعيين والسعر والاحتفاظ والشركاء وتكلفة الموردين والمصاريف الثابتة، ثم يختبرها في # مستقبل محتمل.",
  "keeps profit only if it does so in # of # futures; otherwise a safe plan drops the least certain levers": "يحافظ على الربح فقط إذا فعل ذلك في # من # احتمالات؛ وإلا تُسقط الخطة الآمنة الأدوات الأقل يقينًا",
  "a model must beat the simpler one by #%; range = forecast ± #th percentile of past % misses": "يجب أن يتفوق النموذج على الأبسط بنسبة #٪؛ النطاق = التوقع ± الشريحة المئوية # من نسب الأخطاء السابقة",
+ "Business words explained": "كلمات الأعمال مشروحة",
+ "New to the business words?": "كلمات الأعمال جديدة عليك؟",
+ "Revenue, margin, cash flow, runway, CAC and more, with a worked example each.": "الإيرادات والهامش والتدفق النقدي والمدة المتاحة وCAC وغيرها، مع مثال محلول لكل منها.",
 };
 
 // Month-based phrases (Scenario Lab runway, Data Health freshness), generated for all twelve months.

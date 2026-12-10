@@ -187,6 +187,9 @@ export default function FlowPage() {
                 {label}
               </a>
             ))}
+            <Link href="/flow/concepts" className="inline-flex items-center gap-1 rounded-full border border-primary px-3 py-1 font-medium text-primary hover:bg-primary-soft">
+              Business words explained
+            </Link>
             <Link href="/flow/models" className="inline-flex items-center gap-1 rounded-full bg-primary px-3 py-1 font-medium text-primary-foreground hover:bg-primary/90">
               Learn each model
               <ArrowRight className="size-3.5" aria-hidden />
@@ -485,6 +488,13 @@ export default function FlowPage() {
         <div className="mx-auto max-w-5xl space-y-5 px-4 py-14 sm:px-6">
           <h2 className="font-display text-3xl tracking-[-0.01em]">The statistical methods</h2>
           <p className="max-w-3xl text-muted-foreground">Everything the board says with a number comes from one of these methods, run by code. None of them is AI.</p>
+          <Link href="/flow/concepts" className="flex items-center justify-between gap-3 rounded-md border border-primary/30 bg-primary-soft/50 p-4 text-sm hover:bg-primary-soft">
+            <span>
+              <span className="font-medium text-primary">New to the business words? </span>
+              Revenue, margin, cash flow, runway, CAC and more, with a worked example each.
+            </span>
+            <ArrowRight className="size-4 shrink-0 text-primary" aria-hidden />
+          </Link>
           <Link href="/flow/models" className="flex items-center justify-between gap-3 rounded-md border border-primary/30 bg-primary-soft/50 p-4 text-sm hover:bg-primary-soft">
             <span>
               <span className="font-medium text-primary">Learning these for the first time? </span>
