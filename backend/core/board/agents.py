@@ -152,6 +152,9 @@ BRANCH_RE = re.compile(r"(branch|second (?:location|site|shop|store|gym|clinic|c
 PRICE_RE = re.compile(r"(price|pricing|charge more|raise .*fee|سعر|أسعار|اسعار|تسعير|\d+\s*(?:egp|le|جنيه|ج\.م)?\s*(?:instead of|rather than|بدل|بدلا من|بدلًا من)\s*\d+|cheaper|discount|lower the (?:fee|cost)|خصم|أرخص|ارخص)", re.I)
 
 
+PRODUCT_RE = re.compile(r"(new (?:product|segment|customer segment|line of business|offering)|customi[sz]ed product|product line|منتج جديد|شريحة جديدة|سيجمنت|segment جديد)", re.I)
+
+
 def scripted_frame(question: str) -> dict:
     if BRANCH_RE.search(question):
         return {
@@ -166,6 +169,14 @@ def scripted_frame(question: str) -> dict:
             "framing": "The question is what to charge. The objective is profit from the product over the horizon, given how customers react to price and any capacity limit.",
             "participants_rationale": "Finance owns margin, marketing and sales own how customers respond.",
             "missing_inputs": [],
+        }
+    if PRODUCT_RE.search(question):
+        return {
+            "decision_class": "strategic_choice",
+            "framing": "This is a launch decision: a new product or a new customer segment the company doesn't serve yet. Nothing in the snapshot describes its demand, so the board needs launch figures before it can compare launch, a smaller launch or a pilot.",
+            "participants_rationale": "Finance owns the development cost and cash, marketing and sales own demand in the new segment, operations owns delivering it.",
+            "missing_inputs": ["Expected customers or orders a month in the new segment, ideally from pre-orders or a pilot", "Development or set-up cost, and the monthly cost of the team that runs it",
+                               "Price and unit cost of the new product", "How much of today's sales it would replace (overlap with current customers)"],
         }
     if re.search(r"\b(new market|enter|expand|launch|acquire)\b", question, re.I):
         return {

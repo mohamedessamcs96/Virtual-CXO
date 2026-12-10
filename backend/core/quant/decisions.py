@@ -14,11 +14,15 @@ pricing: changing a price.
     Linear demand calibrated at today's price, q(p) = q0 · (1 + e · (p / p0 − 1)), floored at zero and
     capped by capacity, so e is the price elasticity at today's price and the best price is interior
     (a constant-elasticity curve sends every low-cost product to the bottom of the grid). The
-    elasticity e has a prior of mean −1.0, sd 0.5: small businesses' customers react to price, but
-    near today's price a 10% change usually moves volume by around 10%. A past price change, when the CEO gives one, updates it by a
-    normal–normal Bayesian update. The price is chosen by sample average approximation: every
-    candidate price on a grid is scored on all draws and the one with the highest mean profit wins.
-    A "safer" price is the highest one that beats today's in at least 80% of draws.
+    elasticity e has a prior that depends on the sector (rides and delivery around −1.6, clinics and
+    payment fees around −0.6, −1.0 where we know nothing better), sd 0.5. A past price change, when
+    the CEO gives one, updates it by a normal–normal Bayesian update whose observation sd comes from
+    the data, not a constant: with monthly volume noise s and a price step of |ln(p1/p0)|, the arc
+    elasticity is uncertain by about √2·s / |ln(p1/p0)|. A 10% price change against 8% monthly noise
+    is weak evidence (sd ≈ 1.2) and moves the estimate only a little; the validation run showed that a
+    fixed sd of 0.5 let one quiet month turn a losing price rise into "Recommended". The price is
+    chosen by sample average approximation on a grid fine enough (about 1% of today's price) to land
+    between whole pounds. A "safer" price is the best one that beats today's in at least 80% of draws.
 
 Money is in currency units throughout.
 """
@@ -253,10 +257,52 @@ PRICING_INPUTS = {
     "units": "Units sold per month at that price",
 }
 ELASTICITY_PRIOR = (-1.0, 0.5)
+# Sector starting points for price elasticity at today's price (sd 0.5 each). Matched on keywords so
+# both the onboarding list ("Logistics & transport") and free-text sectors ("ride-hailing") resolve.
+SECTOR_ELASTICITY = (
+    (("transport", "logistics", "ride", "delivery", "bus", "mobility"), -1.6, "transport and delivery"),
+    (("e-commerce", "ecommerce", "grocery", "online store"), -1.4, "online retail"),
+    (("restaurant", "café", "cafe", "tourism", "hospitality", "hotel"), -1.3, "restaurants and hospitality"),
+    (("distribution", "wholesale", "trading"), -1.3, "distribution and wholesale"),
+    (("retail", "real estate", "property", "classified"), -1.2, "retail and property listings"),
+    (("construction", "contracting", "manufacturing"), -1.0, "manufacturing and contracting"),
+    (("professional", "agency", "consult"), -0.8, "professional services"),
+    (("software", "saas", "education", "training", "school"), -0.7, "software and education"),
+    (("clinic", "health", "financ", "payment", "fintech", "insurance"), -0.6, "healthcare and financial services"),
+)
 
 
-def _nice(p0: float) -> float:
-    return 1 if p0 < 50 else 5 if p0 < 300 else 10 if p0 < 1500 else 50 if p0 < 10_000 else 100
+def elasticity_prior(company: dict) -> tuple[float, float, str]:
+    """Sector starting point for price elasticity: (mean, sd, plain-words label)."""
+    ind = ((company.get("profile") or {}).get("industry") or "").lower()
+    for keys, mu, label in SECTOR_ELASTICITY:
+        if any(k in ind for k in keys):
+            return mu, ELASTICITY_PRIOR[1], label
+    return ELASTICITY_PRIOR[0], ELASTICITY_PRIOR[1], "businesses in general"
+
+
+def volume_noise(company: dict) -> float:
+    """Typical month-to-month wobble in volume, from revenue: sd of log changes / √2, bounded 4–25%."""
+    rev = [m["revenue"] for m in (company.get("months") or []) if complete(m) and m["revenue"] > 0][-13:]
+    if len(rev) < 5:
+        return 0.08
+    d = np.diff(np.log(rev))
+    return float(min(0.25, max(0.04, np.std(d, ddof=1) / math.sqrt(2))))
+
+
+def price_step(p0: float) -> float:
+    """Grid step about 1% of today's price, on a nice number, so the best price can fall between whole units."""
+    for s in (0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 25, 50, 100, 250, 500):
+        if s >= p0 * 0.01:
+            return s
+    return 1000
+
+
+def fmt_price(p: float, currency: str = "EGP") -> str:
+    """Prices keep their decimals (EGP 8.18), unlike money totals."""
+    if abs(p) >= 1000:
+        return fmt_money(p, currency)
+    return f"{currency} {p:,.2f}".rstrip("0").rstrip(".")
 
 
 def quantify_pricing(inputs: dict, company: dict, session_id: str, horizon: int = 12, widen: bool = False) -> dict:
@@ -267,26 +313,33 @@ def quantify_pricing(inputs: dict, company: dict, session_id: str, horizon: int 
     c_unit = float(inputs["unit_cost"]) if inputs.get("unit_cost") is not None else p0 * (1 - co["gm"])
     cap = float(inputs["capacity"]) if inputs.get("capacity") else None
 
-    mu, sd = ELASTICITY_PRIOR
-    source = "industry prior"
+    mu, sd, sector = elasticity_prior(company)
+    prior_mu = mu
+    source = f"industry prior for {sector} ({prior_mu:.1f})".replace("-", "−")
+    noise = volume_noise(company)
+    obs = None
     p1, q1 = inputs.get("past_price"), inputs.get("past_units")
     if p1 and q1 and float(p1) > 0 and abs(math.log(float(p1) / p0)) > 0.02:
-        # Arc elasticity between the two observed points.
+        # Arc elasticity between the two observed points, trusted only as far as the step size and
+        # the business's own month-to-month noise allow.
         e_obs = max(-4.0, min(-0.1, ((float(q1) - q0) / ((float(q1) + q0) / 2)) / ((float(p1) - p0) / ((float(p1) + p0) / 2))))
-        obs_sd = 0.5
+        obs_sd = max(0.5, math.sqrt(2) * noise / abs(math.log(float(p1) / p0)))
         prec = 1 / sd**2 + 1 / obs_sd**2
+        weight = (1 / obs_sd**2) / prec
         mu = (mu / sd**2 + e_obs / obs_sd**2) / prec
         sd = math.sqrt(1 / prec)
-        source = f"your past price change ({fmt_money(float(p1))} → {fmt_money(p0)}) combined with the industry prior"
+        obs = {"seen": round(e_obs, 3), "sd": round(obs_sd, 3), "weight": round(weight, 3), "noise": round(noise, 3)}
+        source = (f"your past price change ({fmt_price(float(p1))} → {fmt_price(p0)}, seen {e_obs:.2f}) weighted {weight * 100:.0f}% against the "
+                  f"industry prior for {sector} ({prior_mu:.1f}); monthly volume moves about {noise * 100:.0f}% on its own, so one change is limited evidence").replace("-", "−")
     sd *= 1.5 if widen else 1
 
     g = np.random.default_rng(SEED)
     n = DRAWS
     e = np.clip(mu + sd * g.standard_normal(n), -4.0, -0.2)
-    base_noise = np.exp(0.08 * g.standard_normal(n))  # month-to-month volume noise
+    base_noise = np.exp(noise * g.standard_normal(n))  # month-to-month volume noise, from this business's own history
 
-    step = _nice(p0)
-    grid = np.unique(np.round(np.linspace(0.7 * p0, 1.6 * p0, 91) / step) * step)
+    step = price_step(p0)
+    grid = np.unique(np.round(np.arange(0.7 * p0, 1.6 * p0 + step / 2, step) / step) * step)
     grid = grid[grid > c_unit]
 
     def volume(p):
@@ -304,13 +357,13 @@ def quantify_pricing(inputs: dict, company: dict, session_id: str, horizon: int 
     safe_ok = [(float(pp), m) for pp, m, b in zip(grid, mean_gain, beats) if b >= 0.8 and m > 0]
     p_safe = max(safe_ok, key=lambda x: x[1])[0] if safe_ok else None
 
-    cands = [("price-opt", f"Move to {fmt_money(p_star)}", "The price with the highest expected profit across all simulated customer responses (sample average approximation).", p_star)]
+    cands = [("price-opt", f"Move to {fmt_price(p_star)}", "The price with the highest expected profit across all simulated customer responses (sample average approximation).", p_star)]
     if p_safe and abs(p_safe - p_star) >= step:
-        cands.append(("price-safe", f"Move to {fmt_money(p_safe)} (safer)", "The best price that beats today's in at least 80% of simulations.", p_safe))
+        cands.append(("price-safe", f"Move to {fmt_price(p_safe)} (safer)", "The best price that beats today's in at least 80% of simulations.", p_safe))
     for oid, f in (("price-up10", 1.10), ("price-down10", 0.90)):
         pp = round(p0 * f / step) * step
         if all(abs(pp - x[3]) >= step for x in cands):
-            cands.append((oid, f"{'Raise' if f > 1 else 'Cut'} the price 10% to {fmt_money(pp)}", "A simple step for comparison.", pp))
+            cands.append((oid, f"{'Raise' if f > 1 else 'Cut'} the price 10% to {fmt_price(pp)}", "A simple step for comparison.", pp))
 
     t = np.arange(1, horizon + 1)
     options = []
@@ -319,7 +372,7 @@ def quantify_pricing(inputs: dict, company: dict, session_id: str, horizon: int 
         uplift = gain_m * horizon
         cash = co["cash0"] + co["net"] * t[None, :] + np.cumsum(np.repeat(gain_m[:, None], horizon, axis=1), axis=1)
         vol = volume(pp)
-        levers = [{"lever_id": "price.list", "label": "Price", "delta": f"{fmt_money(p0)} → {fmt_money(pp)}"}]
+        levers = [{"lever_id": "price.list", "label": "Price", "delta": f"{fmt_price(p0)} → {fmt_price(pp)}"}]
         extra = {"price": pp, "volume_p50": float(np.median(vol)), "at_capacity": float(np.mean(vol >= cap * 0.999)) if cap else 0.0}
         options.append(_option(pid, oid, title, summary, uplift, cash, co, 0, levers, f"over {horizon} months", extra))
     options.sort(key=lambda o: (-int(o["feasible"]), -o["uplift"]["p50"]))
@@ -367,9 +420,10 @@ def quantify_pricing(inputs: dict, company: dict, session_id: str, horizon: int 
             "horizon": {"periods": horizon, "unit": "month"},
             "objective": {"sense": "maximize", "terms": [{"metric": "E[(p − c) · q(p)]", "method": "sample average approximation"}]},
             "demand": f"q(p) = max(0, {q0:g} · (1 + e · (p / {p0:g} − 1)))" + (f", capped at {cap:g}" if cap else ""),
-            "elasticity": {"mean": round(mu, 3), "sd": round(sd, 3), "source": source, "bounds": [-4, -0.2]},
+            "elasticity": {"mean": round(mu, 3), "sd": round(sd, 3), "source": source, "bounds": [-4, -0.2], "prior": {"mean": prior_mu, "sector": sector}, "observation": obs},
+            "price_today": p0,
             "grid": {"from": float(grid[0]), "to": float(grid[-1]), "step": step, "points": int(len(grid))},
-            "uncertainty": {"draws": DRAWS, "seed": SEED, "volume_noise_sd": 0.08},
+            "uncertainty": {"draws": DRAWS, "seed": SEED, "volume_noise_sd": round(noise, 3)},
         },
     }
 

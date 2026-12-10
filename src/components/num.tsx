@@ -72,8 +72,7 @@ export function EstimateText({ e, sign, className, rangeClassName, inline }: { e
       <Num prov={e.prov}>{fmtValue(e.p50, e.unit, { sign })}</Num>
       {!same ? (
         <span className={cn("num text-xs font-normal text-muted-foreground", rangeClassName)}>
-          {fmtValue(e.p10, e.unit, { sign })} to {fmtValue(e.p90, e.unit, { sign })}
-          <span className="sr-only"> (likely range)</span>
+          <span>likely</span> {fmtValue(e.p10, e.unit, { sign })} to {fmtValue(e.p90, e.unit, { sign })}
         </span>
       ) : null}
     </span>

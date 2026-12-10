@@ -49,7 +49,7 @@ const SEATS: AgentId[] = ["cfo", "cmo", "cso", "coo", "chro", "risk", "chair", "
 /** Signed numbers and ranges stay LTR inside Arabic text ("−15.7", "10–20"), as in the app's translator. */
 const ISOLATE = /(?<![A-Za-z^\d.])(?:[<>\u2264\u2265]\s?)?[+\u2212-]?\d(?:[\d,.]*\d)?(?:\s?[\u2013-]\s?\d(?:[\d,.]*\d)?)*/g;
 
-function useT() {
+export function useT() {
   const { lang } = useLang();
   return { lang, t: (l: L) => (lang === "ar" ? l.ar.replace(ISOLATE, "\u2066$&\u2069") : l.en) };
 }

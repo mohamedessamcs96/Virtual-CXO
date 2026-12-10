@@ -102,12 +102,27 @@ def _evaluate(p: ModelParams, plan: Plan, draws: Draws, base_runs, program_id: s
         "runway_delta": est(runway, "months", prov("runway_delta", "Change in cash cover at month 12 (months of total cost)")),
         "roi": est(uplift / cost, "ratio", prov("roi", "Uplift ÷ incremental 12-month cost")) if cost > 1000 else None,
         "p_positive": float(np.mean(uplift > 0)),
-        "floor_breach_prob": float(np.mean(r.minCash < p.floor)),
+        # Only breaches this plan causes count: months where the business left as it is stays above the floor.
+        "floor_breach_prob": float(np.mean(((r.path < p.floor) & (base_runs.path >= p.floor)).any(axis=1))),
         "incremental_cost": cost,
     }
 
 
 MAX_BREACH = 0.10  # the optimum may breach the cash floor in at most 10% of simulations
+
+
+def no_worse_than_today(p: ModelParams, plan: Plan) -> bool:
+    """
+    A fixed option that keeps cash at least where doing nothing would leave it, in every month the
+    business alone is under the floor, and above the floor everywhere else. When the business is
+    already heading below its floor, the hard floor rows make every option infeasible, including a
+    cut that saves cash; this lets cash-saving moves through while still blocking anything that
+    adds cost. Outbound spend must still fit what the team can absorb.
+    """
+    base = simulate_point(current_plan(p), p)["path"]
+    path = simulate_point(plan, p)["path"]
+    cap = p.channel("outbound").current + p.outboundAbsorb + p.absorbPerRep * plan.hires
+    return plan.spend.get("outbound", 0) <= cap + 1e-6 and all(v >= min(b, p.floor) - 1e-6 for v, b in zip(path, base))
 Z_MAX, Z_STEPS = 3.0, 24  # safety-margin grid for the chance constraint: z = 0.125, 0.25, ..., 3
 
 
@@ -160,6 +175,20 @@ def solve_robust(p: ModelParams, extra: list[Extra], draws: Draws, kind: str = "
 
 def plan_dict(plan: Plan) -> dict:
     return {"spend": dict(plan.spend), "hires": plan.hires}
+
+
+def _breaks_extra(p: ModelParams, plan: Plan, extra: list[Extra]) -> bool:
+    """Decision-specific limits (hire cap, spend-increase cap) still apply to cash-saving options."""
+    for e in extra:
+        if e.kind == "max_new_hires" and plan.hires > e.value:
+            return True
+        if e.kind == "cap_total_spend_increase" and sum(plan.spend[c.id] - c.current for c in p.channels) > e.value + 1e-6:
+            return True
+        if e.kind == "min_meta_spend" and plan.spend.get("meta", 0) < e.value - 1e-6:
+            return True
+        if e.kind == "protect_cash_end" and simulate_point(plan, p)["path"][-1] < e.value - 1e-6:
+            return True
+    return False
 
 
 def why_infeasible(p: ModelParams, plan: Plan, extra: list[Extra]) -> str:
@@ -249,6 +278,9 @@ def quantify(*, session_id: str, assumptions: list[dict], options: list[dict], c
             binding = list(dict.fromkeys(binding + extra_binding))
         variables, constraints_n = fixed.variables, fixed.constraints
         ev = _evaluate(p, plan, draws, base_runs, program_id, s["option_id"])
+        # Cash-saving moves stay allowed when the business alone is heading below its floor (see no_worse_than_today),
+        # provided they don't cause a breach of their own in more than 10% of simulations.
+        feasible = fixed.feasible or (not is_opt and not _breaks_extra(p, plan, extra) and no_worse_than_today(p, plan) and ev["floor_breach_prob"] <= MAX_BREACH)
         out_options.append(
             {
                 "option_id": s["option_id"],
@@ -257,8 +289,8 @@ def quantify(*, session_id: str, assumptions: list[dict], options: list[dict], c
                 "proposed_by": s["proposed_by"],
                 "plan": plan_dict(plan),
                 "_plan": plan,
-                "feasible": fixed.feasible,
-                "infeasible_reason": None if fixed.feasible else why_infeasible(p, plan, extra),
+                "feasible": feasible,
+                "infeasible_reason": None if feasible else why_infeasible(p, plan, extra),
                 "solve": {"status": fixed.status, "objective": fixed.objective, "runtime_ms": fixed.runtime_ms, "shadow": shadow, "binding": binding},
                 "levers": describe_levers(p, plan),
                 # Channels this option starts from zero: their curves are priors, not evidence.

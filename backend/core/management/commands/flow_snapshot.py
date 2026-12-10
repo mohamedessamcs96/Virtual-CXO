@@ -1,8 +1,8 @@
 """
 Write the worked example shown on the public /flow page.
 
-A small, made-up course business ("Miller Space Lab") with round numbers asks the board three
-questions: more students from ads, the course price, and a second lab. Every number on the page comes
+A small, made-up course business ("Miller Space Lab") with round numbers asks the board four
+questions: more students from ads, the course price, a second lab, and how to grow sales 20%. Every number on the page comes
 from running the real engine on this company, in process, with the scripted advisor text (the text a
 session uses when no GEMINI_API_KEY is set). Nothing is stored in the database.
 
@@ -23,6 +23,7 @@ from core.board.groundedness import check_groundedness, grounded_to_string
 from core.board.llm import model_name, provider
 from core.board.orchestrator import compute_tier
 from core.lib.company import sample_company
+from core.plan.growth import goal
 from core.quant.decisions import quantify_location, quantify_pricing
 from core.quant.model import build_params, hill_scalar, resolve_assumptions
 from core.quant.milp import Extra
@@ -148,6 +149,21 @@ class Command(BaseCommand):
             "reason": reason_l.replace("today's plan", "not doing it"),
         }
 
+        # ---- 4. Grow sales 20% (goal-seek over all seven levers) --------------------------------
+        gs = goal(c, "sales", 0.20, assumptions=a)  # same edited assumptions as question 1: no outbound team
+        pick = lambda r: {"moves": r["moves"], "growth": {k: round(v, 3) for k, v in r["growth"].items()}, "profit": {k: int(round(v)) for k, v in r["profit"].items()}, "breach": round(r["floor_breach_prob"], 3), "levers": r["spec"]["levers"]}  # noqa: E731
+        out["grow"] = {
+            "question": "How do I grow sales 20% without losing profit?",
+            "verdict": gs["verdict"],
+            "text": gs["text"],
+            "target_egp": int(round(gs["target_egp"])),
+            "to_target": pick(gs["to_target"]),
+            "safe": pick(gs["safe"]),
+            "same_as_safe": gs["to_target"]["moves"] == gs["safe"]["moves"],
+            "assumptions": gs["assumptions"],
+            "max_hires": 0,
+        }
+
         # ---- Groundedness: one true number, one invented ------------------------------------
         facts = metric_facts(snap)
         text = f"Revenue is EGP {REVENUE:,} a month. Doubling the ads would add EGP 9,000 a month."
@@ -173,4 +189,4 @@ class Command(BaseCommand):
 
         path = Path(__file__).resolve().parents[4] / "src" / "lib" / "flow-snapshot.json"
         path.write_text(json.dumps(out, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
-        self.stdout.write(f"wrote {path} · ads {tier} · price {tier_p} ({lead['title']}) · lab {tier_l} ({ql['options'][0]['title']})")
+        self.stdout.write(f"wrote {path} · ads {tier} · price {tier_p} ({lead['title']}) · lab {tier_l} ({ql['options'][0]['title']}) · grow {gs['verdict']}")

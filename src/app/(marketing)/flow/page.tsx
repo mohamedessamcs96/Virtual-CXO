@@ -121,6 +121,7 @@ const C = F.company;
 const A = F.ads;
 const P = F.pricing;
 const L = F.location;
+const G = F.grow;
 const gp = C.revenue - C.direct;
 const meta = A.channels.find((c) => c.id === "meta")!;
 const planText = (id: string) =>
@@ -129,7 +130,10 @@ const planText = (id: string) =>
     .map(([ch, v]) => `${ch === "meta" ? "Meta" : "Google"} ${n0(v)}`)
     .join(" · ");
 const adsOpts = A.options.map((o) => ({ ...o, title: o.option_id === "opt-optimal" ? "Solver's best mix" : o.title }));
-const arc = (P.inputs.units - P.inputs.past_units) / P.inputs.past_units / ((P.inputs.price - P.inputs.past_price) / P.inputs.past_price);
+// Arc elasticity as the engine computes it: each change against the midpoint of old and new.
+const dU = (P.inputs.units - P.inputs.past_units) / ((P.inputs.units + P.inputs.past_units) / 2);
+const dP = (P.inputs.price - P.inputs.past_price) / ((P.inputs.price + P.inputs.past_price) / 2);
+const arc = dU / dP;
 const locSmall = L.options.find((o) => o.option_id === "loc-small")!;
 const locOpen = L.options.find((o) => o.option_id === "loc-open")!;
 const locPilot = L.options.find((o) => o.option_id === "loc-pilot")!;
@@ -141,15 +145,16 @@ const METHODS: [string, string, string, string][] = [
   ["Monte Carlo simulation", "Runs every option through 10,000 possible futures where the inputs are a bit better or worse than expected, to show a range instead of one number.", "Questions 1, 2, 3", "10,000 paired draws, fixed seed (the same question gives the same numbers); lognormal priors"],
   ["Percentiles (P10, P50, P90)", "Summarise the 10,000 futures: a bad case, the typical case and a good case.", "All tables and bands", "P10 = 1 in 10 futures is worse; P50 = median"],
   ["Chance constraint with stress tuning", "No plan may push cash below your floor in more than 1 future in 10. The solver is re-run with a tougher stress level until that holds.", "Questions 1 and 3", "breach ≤ 10% of simulations"],
-  ["Bayesian updating (normal–normal)", "Combines what is typical for businesses with what your own history shows, weighting each by how certain it is.", "Question 2", "price sensitivity prior −1.0 ± 0.5, updated with your past price change"],
+  ["Bayesian updating (normal–normal)", "Combines what is typical for businesses with what your own history shows, weighting each by how certain it is.", "Question 2", "price sensitivity starts from a sector prior (± 0.5); a past price change counts only as much as the business's own monthly noise allows"],
   ["Arc elasticity", "Measures how strongly buyers reacted to a past price change.", "Question 2", "% change in units ÷ % change in price, each against the midpoint of old and new"],
-  ["Sample average approximation", "Tries every candidate price in all 10,000 futures and keeps the one with the highest average profit.", "Question 2", "prices 70% to 160% of today's, in round steps"],
+  ["Sample average approximation", "Tries every candidate price in all 10,000 futures and keeps the one with the highest average profit.", "Question 2", "prices 70% to 160% of today's, in steps of about 1%"],
   ["Discounted cash flow and payback", "Adds up 36 months of cash from a new site, valuing later money less, and finds the month it pays back.", "Question 3", "net present value at 22% a year; break-even customers = fixed costs ÷ margin per customer"],
   ["Real option (pilot)", "Values a 3-month trial that only continues if the trial shows enough customers.", "Question 3", "continue if revealed demand ≥ 1.1 × break-even"],
   ["Thompson sampling", "Splits a small test budget between channels in proportion to each one's chance of being the best, so the test learns fast without wasting money.", "Question 1", "chance of being best = share of the 10,000 futures a channel wins; under 10% gets nothing"],
-  ["Forecasting with backtest selection", "Linear trend, damped trend (Holt) and, with 24+ months, a seasonal model (Holt–Winters). Each predicts your past months; the one with the smallest error is used.", "Dashboard and report", "lowest mean absolute error on recent months wins; ties go to the simpler model"],
-  ["Robust outlier check (MAD)", "Flags months far from your usual revenue without letting one odd month distort the test.", "Data Health", "beyond 4 median absolute deviations"],
+  ["Forecasting with backtest selection", "Same as last month, linear trend, damped trend (Holt) and, with 24+ months, a seasonal model (Holt–Winters). Each predicts your past months again and again; a more complex one is used only if it is clearly better. The range comes from its past misses.", "Dashboard and report", "a model must beat the simpler one by 5%; range = forecast ± 85th percentile of past % misses"],
+  ["Robust outlier check (trend + MAD)", "Draws a robust trend line first, then flags months far from it, so growth doesn't look unusual and one odd month can't distort the test.", "Data Health", "beyond 4 median absolute deviations from a Theil–Sen trend"],
   ["Calibration with Bayesian shrinkage", "After decisions are scored, response levels and range widths are adjusted toward what actually happened, only part of the way so one lucky result can't swing the model.", "Learning loop", "prior strength 3 decisions; P10–P90 ranges should contain 80% of results"],
+  ["Goal-seek over seven levers", "Builds a plan for a goal step by step, each time taking the move with the best trade-off across ads, hires, price, retention, partners, supplier costs and overhead, then checks it in 2,000 futures.", "Question 4", "keeps profit only if it does so in 9 of 10 futures; otherwise a safe plan drops the least certain levers"],
   ["Deterministic groundedness check", "Every number the AI writes is matched against computed values; a sentence with an unmatched number is deleted.", "Every AI answer", "match within display rounding; signs must agree"],
 ];
 
@@ -164,15 +169,16 @@ export default function FlowPage() {
       <section className="border-b">
         <div className="mx-auto max-w-5xl space-y-6 px-4 py-16 sm:px-6">
           <p className="text-xs font-semibold uppercase tracking-[0.14em] text-muted-foreground">The flow, step by step</p>
-          <h1 className="max-w-4xl font-display text-4xl leading-tight tracking-[-0.01em] sm:text-5xl">One small course business, three questions, every number shown.</h1>
+          <h1 className="max-w-4xl font-display text-4xl leading-tight tracking-[-0.01em] sm:text-5xl">One small course business, four questions, every number shown.</h1>
           <p className="max-w-3xl text-lg text-muted-foreground">
-            {`${C.name} teaches one course. Its owner asks the board three questions: how to get more students from ads, whether to raise the price, and whether to open a second lab. The numbers below come from running the real engine on this example; the app shows the same ones.`}
+            {`${C.name} teaches one course. Its owner asks the board four questions: how to get more students from ads, whether to raise the price, whether to open a second lab, and how to grow sales 20% without losing profit. The numbers below come from running the real engine on this example; the app shows the same ones.`}
           </p>
           <nav aria-label="Questions" className="flex flex-wrap gap-2 text-sm">
             {[
               ["ads", "1 · More students from ads"],
               ["price", "2 · The course price"],
               ["lab", "3 · A second lab"],
+              ["grow", "4 · Grow sales 20%"],
               ["board", "The board and its prompts"],
               ["methods", "Statistical methods"],
               ["checks", "Safety checks"],
@@ -181,6 +187,9 @@ export default function FlowPage() {
                 {label}
               </a>
             ))}
+            <Link href="/flow/concepts" className="inline-flex items-center gap-1 rounded-full border border-primary px-3 py-1 font-medium text-primary hover:bg-primary-soft">
+              Business words explained
+            </Link>
             <Link href="/flow/models" className="inline-flex items-center gap-1 rounded-full bg-primary px-3 py-1 font-medium text-primary-foreground hover:bg-primary/90">
               Learn each model
               <ArrowRight className="size-3.5" aria-hidden />
@@ -224,7 +233,7 @@ export default function FlowPage() {
               </li>
               <li className="space-y-1">
                 <Badge who="math" />
-                <p className="text-muted-foreground">{`Response curves, an optimiser (HiGHS), ${n0(F.draws)} simulated futures (Monte Carlo), a price model that learns from your past prices, a cash-flow model for a new site, and Thompson sampling for ad tests.`}</p>
+                <p className="text-muted-foreground">{`Response curves, an optimiser (HiGHS), ${n0(F.draws)} simulated futures (Monte Carlo), a price model that learns from your past prices, a cash-flow model for a new site, Thompson sampling for ad tests, and a goal-seek over seven levers.`}</p>
               </li>
               <li className="space-y-1">
                 <Badge who="code" />
@@ -305,9 +314,9 @@ export default function FlowPage() {
         </Step>
 
         <Step who="math" title="How strongly students react to price (elasticity)">
-          <p className="text-sm text-muted-foreground">When the price went from 500 to 600 (+20%), students went from 46 to 40 (−13%). That one observation is combined with what is typical for any business.</p>
+          <p className="text-sm text-muted-foreground">When the price went from 500 to 600 (+20%), students went from 46 to 40 (−13%). That one observation is combined with what is typical for businesses like this one, and trusted only as far as normal month-to-month swings allow.</p>
           <Formula>
-            From your history: −13% ÷ +20% = {dec(arc)} &nbsp;·&nbsp; typical: −1.0 ± 0.5 &nbsp;→&nbsp; combined: {dec(P.elasticity.mean)} ± {P.elasticity.sd.toFixed(2)}
+            From your history: {pct(dU).replace("-", "−")} ÷ +{pct(dP)} = {dec(arc)} ± {P.elasticity.observation?.sd.toFixed(2)} &nbsp;·&nbsp; typical for {P.elasticity.prior?.sector}: {dec(P.elasticity.prior?.mean ?? -1)} ± 0.5 &nbsp;→&nbsp; combined: {dec(P.elasticity.mean)} ± {P.elasticity.sd.toFixed(2)}
           </Formula>
           <p className="text-sm text-muted-foreground">
             {`So a 10% higher price loses about ${Math.round(-P.elasticity.mean * 10)}% of students. The model tries every price from ${n0(P.grid.from)} to ${n0(P.grid.to)} in steps of ${P.grid.step}, in all ${n0(F.draws)} futures, and keeps the one with the highest average profit.`}
@@ -322,7 +331,7 @@ export default function FlowPage() {
 
         <Step who="code" title="How sure can the answer be?">
           <Verdict tier={P.tier} reason={P.reason} />
-          <p className="text-sm text-muted-foreground">A small rise is slightly better on average but close to a coin toss. Trying 670 on the next intake, and counting registrations, would settle it.</p>
+          <p className="text-sm text-muted-foreground">{`The best average price is ${n0(P.options[0].price)} (+${Math.round((P.options[0].price / P.inputs.price - 1) * 100)}% on today's), further than one past price change can vouch for. Trying it on the next intake, and counting registrations, would settle it.`}</p>
         </Step>
       </Question>
 
@@ -360,6 +369,59 @@ export default function FlowPage() {
             {`Opening as planned spends EGP ${n0(L.inputs.setup_cost)} out of EGP ${n0(C.cash)} in the bank, so cash drops under the EGP ${n0(C.floor)} floor in ${pct(locOpen.breach)} of futures. The rule allows at most 10%, so it is ruled out however good its median looks. The pilot is also ruled out (${pct(locPilot.breach)}), even though it says "go" in ${pct(locPilot.p_go ?? 0)} of futures. The smaller format risks the floor in only ${pct(locSmall.breach)}.`}
           </p>
           <Verdict tier={L.tier} reason={L.reason} />
+        </Step>
+      </Question>
+
+      {/* 4. Grow sales 20% */}
+      <Question id="grow" n={4} q={G.question}>
+        <Step who="code" title="The goal becomes a search over seven levers">
+          <p className="text-sm text-muted-foreground">
+            A goal is not one decision but a mix. The board searches seven levers together: ads, sales hires, price, a customer-retention programme, new distribution points or partners, supplier costs and overhead. Hard limits come first:
+            the lab already has its 3 staff, the most the owner allows, so hiring is off; and there is no outbound sales team.
+          </p>
+          <p className="text-sm text-muted-foreground">The levers it has no history for start from stated assumptions, shown with the answer:</p>
+          <ul className="list-disc space-y-1 ps-5 text-sm">
+            {G.assumptions.map((a) => (
+              <li key={a}>{a}</li>
+            ))}
+          </ul>
+        </Step>
+
+        <Step who="math" title="Step by step, the move with the best trade-off">
+          <p className="text-sm text-muted-foreground">
+            At each step the search tries every lever one notch further and keeps the move that adds the most sales per pound of profit given up; moves that raise sales and profit together go first. It stops when sales are up 20%.
+          </p>
+          <ol className="list-decimal space-y-1 ps-5 text-sm">
+            {G.to_target.moves.map((m) => (
+              <li key={m}>{m}</li>
+            ))}
+          </ol>
+        </Step>
+
+        <Step who="math" title="The plan in 2,000 futures">
+          <p className="text-sm text-muted-foreground">
+            Each future draws how strongly each channel responds, how much the retention programme keeps and how much each partner sells. The plan&apos;s result is a range, not one number.
+          </p>
+          <Table
+            head={["Over the next 12 months", "Low (P10)", "Middle (P50)", "High (P90)"]}
+            rows={[
+              ["Sales growth", pct(G.to_target.growth.p10), pct(G.to_target.growth.p50), pct(G.to_target.growth.p90)],
+              ["Extra profit, after the plan's cost", k(G.to_target.profit.p10), k(G.to_target.profit.p50), k(G.to_target.profit.p90)],
+            ]}
+          />
+          <p className="text-xs text-muted-foreground">{`Cash floor at risk in ${pct(G.to_target.breach)} of futures.`}</p>
+        </Step>
+
+        <Step who="code" title="The 9-in-10 rule">
+          <p className="text-sm">
+            &ldquo;Keeps profit&rdquo; must hold in at least 9 of 10 futures, not just the middle one, and the cash floor must hold too. When it doesn&apos;t, the board also gives a safe plan: the most growth that keeps both, dropping the least
+            certain levers first.{G.same_as_safe ? " Here the plan to +20% already passes, so it is also the safe plan." : ""}
+          </p>
+          <div className={cn("rounded-md border p-4 text-sm", G.verdict === "reachable" ? "border-success/40 bg-success/10" : "border-brass/40 bg-brass/10")}>
+            <span className="font-semibold">{G.verdict === "reachable" ? "Reachable." : G.verdict === "at_a_cost" ? "Reachable at a cost." : "Out of reach."} </span>
+            {G.text}
+          </div>
+          <p className="text-xs text-muted-foreground">The retention and partner effects are assumptions until the lab tries them; its first months of results replace them, as they do for the ad channels.</p>
         </Step>
       </Question>
 
@@ -426,6 +488,13 @@ export default function FlowPage() {
         <div className="mx-auto max-w-5xl space-y-5 px-4 py-14 sm:px-6">
           <h2 className="font-display text-3xl tracking-[-0.01em]">The statistical methods</h2>
           <p className="max-w-3xl text-muted-foreground">Everything the board says with a number comes from one of these methods, run by code. None of them is AI.</p>
+          <Link href="/flow/concepts" className="flex items-center justify-between gap-3 rounded-md border border-primary/30 bg-primary-soft/50 p-4 text-sm hover:bg-primary-soft">
+            <span>
+              <span className="font-medium text-primary">New to the business words? </span>
+              Revenue, margin, cash flow, runway, CAC and more, with a worked example each.
+            </span>
+            <ArrowRight className="size-4 shrink-0 text-primary" aria-hidden />
+          </Link>
           <Link href="/flow/models" className="flex items-center justify-between gap-3 rounded-md border border-primary/30 bg-primary-soft/50 p-4 text-sm hover:bg-primary-soft">
             <span>
               <span className="font-medium text-primary">Learning these for the first time? </span>

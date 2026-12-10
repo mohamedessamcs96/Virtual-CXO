@@ -3,7 +3,7 @@
 import * as React from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Bell, Calculator, HeartPulse, Hourglass, LoaderCircle, MessagesSquare, Route, ShieldQuestion, X } from "lucide-react";
+import { Bell, Calculator, HeartPulse, Info, Hourglass, LoaderCircle, MessagesSquare, Route, ShieldQuestion, X } from "lucide-react";
 import { useCreateSession, useDismissRecommendation, usePlanAction } from "@/lib/api";
 import type { Recommendation } from "@/lib/types";
 import { cn, fmtMoney } from "@/lib/utils";
@@ -151,10 +151,16 @@ export function RecommendationCard({ r, compact = false, layout = "card" }: { r:
           {headline ? (
             <div className="shrink-0 md:text-end">
               <p className="num text-3xl font-semibold tracking-tight text-primary">{fmtMoney(headline.p50, { sign: !!r.outcome })}</p>
-              <p className="text-xs text-muted-foreground">{r.outcome ? "worth over the next 12 months" : "at stake over the next 12 months"}</p>
+              <p className="text-xs text-muted-foreground">{r.outcome ? "extra profit over the next 12 months" : "at stake over the next 12 months"}</p>
+              {headline.p10 !== headline.p90 ? (
+                <p className="num text-[11px] text-muted-foreground">
+                  {`likely between ${fmtMoney(headline.p10, { sign: !!r.outcome })} and ${fmtMoney(headline.p90, { sign: !!r.outcome })}`}
+                </p>
+              ) : null}
             </div>
           ) : null}
         </div>
+        <StakeMeaning r={r} className="mt-3" />
         {errBox}
         <div className="mt-4">
           {actions()}
@@ -174,9 +180,10 @@ export function RecommendationCard({ r, compact = false, layout = "card" }: { r:
           </div>
           {headline ? (
             <p className="num mt-0.5 text-xs text-muted-foreground">
-              <span className="font-semibold text-foreground">{fmtMoney(headline.p50, { sign: !!r.outcome })}</span> {r.outcome ? "over 12 months" : "at stake over 12 months"}
+              <span className="font-semibold text-foreground">{fmtMoney(headline.p50, { sign: !!r.outcome })}</span> {r.outcome ? "extra profit over 12 months" : "at stake over 12 months"}
             </p>
           ) : null}
+          <StakeMeaning r={r} className="mt-1" />
           {errBox}
         </div>
         <div className="shrink-0">
@@ -225,11 +232,26 @@ export function RecommendationCard({ r, compact = false, layout = "card" }: { r:
           <EstimateText e={r.value_at_stake} inline className="text-sm font-semibold" />
         </div>
       ) : null}
+      {!compact ? <StakeMeaning r={r} className="mt-2" /> : null}
       {!compact ? <p className="mt-2 text-[11px] text-muted-foreground">Why it ranks here: {r.rank_reason}{r.outcome ? ` · moves ${r.outcome.objective.toLowerCase()}` : ""}</p> : null}
 
       {errBox}
       {actions()}
       {dialog}
     </article>
+  );
+}
+
+/** One plain sentence under a headline figure: what the number is, so nobody has to guess. */
+function StakeMeaning({ r, className }: { r: Recommendation; className?: string }) {
+  if (!r.stake_meaning || !(r.outcome || r.value_at_stake)) return null;
+  return (
+    <p className={cn("flex items-start gap-1.5 text-[11px] leading-relaxed text-muted-foreground", className)}>
+      <Info className="mt-px size-3 shrink-0" aria-hidden />
+      <span>
+        <span className="font-medium text-foreground/80">What this number means: </span>
+        {r.stake_meaning}
+      </span>
+    </p>
   );
 }

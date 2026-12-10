@@ -44,25 +44,25 @@ export const DOMAIN_AGENTS: AgentId[] = ["cfo", "cmo", "cso", "coo", "chro", "ct
 export const TIER_META: Record<Tier, { label: string; hint: string; className: string; dot: string }> = {
   recommended: {
     label: "Recommended",
-    hint: "Quality gates passed, model rung 2+, tight interval, no unresolved objection.",
+    hint: "Safe to act on: your data passed every check, the likely range is narrow, and no advisor objected.",
     className: "bg-success-soft text-success ring-success/25",
     dot: "bg-success",
   },
   directional: {
     label: "Best estimate",
-    hint: "Short history, wide intervals or weak causal evidence. Options compared, not ranked.",
+    hint: "The best guess the data allows, but the range is wide or the history is short. Treat it as direction, ideally test it first.",
     className: "bg-warning-soft text-warning ring-warning/25",
     dot: "bg-warning",
   },
   needs_input: {
     label: "Needs input",
-    hint: "Required data is missing or the Challenger raised an unresolved objection.",
+    hint: "A number is missing or an advisor raised an objection that isn't settled yet. Add the data to get a firm answer.",
     className: "bg-info-soft text-info ring-info/25",
     dot: "bg-info",
   },
   abstain: {
     label: "Abstain",
-    hint: "Quality gates failed. The board will not answer until the data is fixed.",
+    hint: "Your data failed a quality check, so the board won't answer until it is fixed.",
     className: "bg-danger-soft text-danger ring-danger/25",
     dot: "bg-danger",
   },
