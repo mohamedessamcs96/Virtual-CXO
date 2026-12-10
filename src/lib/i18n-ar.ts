@@ -2248,6 +2248,8 @@ export const AR: Record<string, string> = {
  "is where # in # simulated outcomes land: a bad case to a good case.": "هو المدى الذي تقع فيه # من كل # نتائج في المحاكاة: من حالة سيئة إلى حالة جيدة.",
  "Chance of a gain": "احتمال الربح",
  "is how often the option made money in the simulations.": "هو نسبة المرات التي حقق فيها الخيار ربحًا في المحاكاة.",
+ "scripted (AI didn't answer)": "إجابة مُعدّة مسبقًا (لم يرد الذكاء الاصطناعي)",
+ "scripted": "إجابة مُعدّة مسبقًا",
 };
 
 // Month-based phrases (Scenario Lab runway, Data Health freshness), generated for all twelve months.

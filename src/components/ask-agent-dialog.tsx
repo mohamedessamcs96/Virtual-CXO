@@ -3,7 +3,7 @@
 import * as React from "react";
 import { useMutation } from "@tanstack/react-query";
 import { errorText } from "@/lib/api";
-import { LoaderCircle, Send, ShieldCheck } from "lucide-react";
+import { LoaderCircle, Send, ShieldCheck, TriangleExclamationPoint } from "lucide-react";
 import { AGENTS } from "@/lib/agents";
 import { askAgent } from "@/lib/api";
 import type { AgentId } from "@/lib/types";
@@ -102,8 +102,13 @@ function AskForm({ initialAgent }: { initialAgent: AgentId }) {
                 <div className="flex items-center gap-2">
                   <AgentAvatar id={m.data.agent} size="sm" />
                   <span className="text-sm font-medium">{AGENTS[m.data.agent].name}</span>
-                  <span className="ms-auto rounded-full bg-card px-2 py-0.5 text-[11px] text-muted-foreground ring-1 ring-border">{m.data.mode === "live" ? m.data.model : "scripted (no API key)"}</span>
+                  <span className="ms-auto rounded-full bg-card px-2 py-0.5 text-[11px] text-muted-foreground ring-1 ring-border">{m.data.mode === "live" ? m.data.model : m.data.fallback_reason ? "scripted (AI didn't answer)" : "scripted"}</span>
                 </div>
+                {m.data.mode !== "live" && m.data.fallback_reason ? (
+                  <p role="status" className="flex items-start gap-1.5 rounded-lg bg-warning-soft/60 px-2.5 py-1.5 text-xs">
+                    <TriangleExclamationPoint className="mt-0.5 size-3.5 shrink-0 text-warning" aria-hidden /> {m.data.fallback_reason}
+                  </p>
+                ) : null}
                 <p className="text-sm leading-relaxed">{m.data.answer}</p>
                 <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground">
                   <ShieldCheck className="size-3.5 text-success" aria-hidden />

@@ -9,7 +9,7 @@ from ..quant.model import resolve_assumptions
 from .agents import ROLE, MetricId, system_prompt
 from .briefing import assumption_facts, briefing_digest, metric_facts, structural_facts
 from .groundedness import check_groundedness
-from .llm import llm_enabled, model_name
+from .llm import llm_enabled, model_name, scripted_reason
 from .runtime import run_agent
 
 
@@ -82,4 +82,9 @@ def ask_agent(agent: str, question: str, company: dict) -> dict:
     }
     if live and r["ok"]:
         out["model"] = model_name()
+    elif live:
+        # The AI is configured but the call failed: say so, with the real reason, instead of looking like "no key".
+        out["fallback_reason"] = f"{model_name()} didn't answer ({(r.get('error') or 'unknown error')[:240]}), so this is the scripted answer from your numbers."
+    elif not llm_enabled():
+        out["fallback_reason"] = f"Live advisors are off ({scripted_reason()}), so this is the scripted answer from your numbers."
     return out

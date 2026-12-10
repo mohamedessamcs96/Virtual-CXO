@@ -327,7 +327,7 @@ export const usePresets = () =>
 export const simulateScenario = (levers: Record<string, number>) => post<SimResult>("/scenarios/simulate", { levers });
 
 export const askAgent = (agent: AgentId, question: string) =>
-  post<{ agent: AgentId; answer: string; snapshot_version: string; citations: string[]; mode: "live" | "scripted"; model?: string }>(`/agents/${agent}/ask`, { question });
+  post<{ agent: AgentId; answer: string; snapshot_version: string; citations: string[]; mode: "live" | "scripted"; model?: string; fallback_reason?: string }>(`/agents/${agent}/ask`, { question });
 
 export const uploadFile = (name: string) =>
   post<{
