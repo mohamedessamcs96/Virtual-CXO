@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { AnimatePresence, LayoutGroup, motion } from "motion/react";
 import { Check, CircleDashed, Cpu, FileText, LoaderCircle, Sigma, Swords, TriangleExclamationPoint } from "lucide-react";
 import { AGENTS } from "@/lib/agents";
 import type { AgentId, SessionEvent } from "@/lib/types";
@@ -168,9 +169,12 @@ function TranscriptItem({ e, animate }: { e: SessionEvent; animate: boolean }) {
   const isAbstain = e.type === "session.abstained";
 
   return (
-    <li
+    <motion.li
+      initial={animate ? { opacity: 0, y: 12, scale: 0.98 } : false}
+      animate={{ opacity: 1, y: 0, scale: 1 }}
+      transition={{ type: "spring", stiffness: 260, damping: 24 }}
       className={cn(
-        "flex gap-3 rounded-xl border p-3 animate-fade-in",
+        "flex gap-3 rounded-xl border p-3",
         isObjection && "border-warning/40 bg-warning-soft/30",
         isFinding && "border-warning/30",
         isArb && "border-success/40 bg-success-soft/30",
@@ -209,7 +213,7 @@ function TranscriptItem({ e, animate }: { e: SessionEvent; animate: boolean }) {
           </p>
         ) : null}
       </div>
-    </li>
+    </motion.li>
   );
 }
 
@@ -238,7 +242,13 @@ export function LiveOptions({ state }: { state: SessionState }) {
             <p className="text-center text-xs text-muted-foreground">Waiting for the analyst to quantify…</p>
           </div>
         ) : (
-          opts.map((o) => <LiveOptionRow key={o.option_id} o={o} min={min} max={max} leading={state.recommendedOptionId === o.option_id} />)
+          <LayoutGroup>
+            <AnimatePresence initial={false}>
+              {opts.map((o) => (
+                <LiveOptionRow key={o.option_id} o={o} min={min} max={max} leading={state.recommendedOptionId === o.option_id} />
+              ))}
+            </AnimatePresence>
+          </LayoutGroup>
         )}
       </CardContent>
     </Card>
@@ -247,7 +257,14 @@ export function LiveOptions({ state }: { state: SessionState }) {
 
 function LiveOptionRow({ o, min, max, leading }: { o: LiveOption; min: number; max: number; leading: boolean }) {
   return (
-    <div className={cn("space-y-2 rounded-xl border p-3 animate-fade-in", leading && "border-success/40 bg-success-soft/30")}>
+    <motion.div
+      layout
+      initial={{ opacity: 0, y: 10 }}
+      animate={{ opacity: 1, y: 0, scale: leading ? [1, 1.02, 1] : 1 }}
+      exit={{ opacity: 0, scale: 0.96 }}
+      transition={{ layout: { type: "spring", stiffness: 300, damping: 30 }, default: { duration: 0.35 } }}
+      className={cn("space-y-2 rounded-xl border p-3 transition-colors duration-500", leading && "border-success/40 bg-success-soft/30")}
+    >
       <div className="flex items-start justify-between gap-2">
         <p className="text-[13px] font-medium leading-snug">{o.title}</p>
         {o.feasible === false ? <Badge tone="danger">infeasible</Badge> : o.provisional ? <Badge>provisional</Badge> : leading ? <Badge tone="success">leading</Badge> : null}
@@ -257,7 +274,7 @@ function LiveOptionRow({ o, min, max, leading }: { o: LiveOption; min: number; m
         <EstimateText e={o.profit_impact} sign inline className="font-semibold" />
         <span className="num text-muted-foreground">cash cover {fmtValue(o.runway_delta.p50, "months", { sign: true })}</span>
       </div>
-    </div>
+    </motion.div>
   );
 }
 
