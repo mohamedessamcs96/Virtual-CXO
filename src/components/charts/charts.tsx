@@ -105,6 +105,46 @@ export function CashFanChart({ data, floor, height = 240 }: { data: { period: st
   );
 }
 
+/** One monthly measure (revenue, operating profit) on its own axis: median line, likely range shaded, today's level dashed. */
+export function MonthlyFanChart({
+  data,
+  today,
+  name,
+  color = "var(--chart-1)",
+  zeroLine = false,
+  height = 220,
+}: {
+  data: { period: string; p50: number; band: [number, number] }[];
+  today: number;
+  name: string;
+  color?: string;
+  zeroLine?: boolean;
+  height?: number;
+}) {
+  // Pad the axis around the data and today's level, so a flat line still gets readable, distinct ticks.
+  const vals = [today, ...data.flatMap((d) => d.band), ...(zeroLine ? [0] : [])];
+  const lo = Math.min(...vals);
+  const hi = Math.max(...vals);
+  const pad = Math.max((hi - lo) * 0.15, Math.max(Math.abs(lo), Math.abs(hi)) * 0.08, 1000);
+  const domain: [number, number] = [lo - pad, hi + pad];
+  return (
+    <div style={{ height }}>
+      <ResponsiveContainer width="100%" height="100%">
+        <ComposedChart data={data} margin={{ top: 8, right: 8, bottom: 0, left: 0 }}>
+          <CartesianGrid stroke="var(--border)" vertical={false} />
+          <XAxis dataKey="period" tick={AXIS} tickLine={false} axisLine={false} />
+          <YAxis tick={AXIS} tickLine={false} axisLine={false} width={88} tickFormatter={(v) => fmtMoney(v)} domain={domain} tickCount={5} allowDataOverflow />
+          <Tooltip content={<ChartTooltip unit="EGP" />} />
+          {zeroLine ? <ReferenceLine y={0} stroke="var(--muted-foreground)" strokeOpacity={0.6} /> : null}
+          <ReferenceLine y={today} stroke="var(--muted-foreground)" strokeDasharray="4 3" label={{ value: "Today", position: "insideTopLeft", fontSize: 11, fill: "var(--muted-foreground)" }} />
+          <Area dataKey="band" name="Likely range" stroke="none" fill={color} fillOpacity={0.14} isAnimationActive={false} />
+          <Line dataKey="p50" name={name} stroke={color} strokeWidth={2} dot={false} isAnimationActive={false} />
+        </ComposedChart>
+      </ResponsiveContainer>
+    </div>
+  );
+}
+
 /** Category tick that wraps on word boundaries (Recharts' default wrapping drops the spaces). */
 function WrappedTick({ x, y, payload }: { x?: number; y?: number; payload?: { value: string } }) {
   const words = String(payload?.value ?? "").split(" ");

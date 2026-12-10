@@ -80,16 +80,12 @@ function AskForm({ initialAgent }: { initialAgent: AgentId }) {
               rows={3}
               value={q}
               onChange={(e) => setQ(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) submit(e);
-              }}
               placeholder={`e.g. What's driving the change in ${agent === "cmo" ? "CAC" : agent === "cfo" ? "cash runway" : "this metric"}?`}
               aria-label="Your question"
               autoFocus
             />
           </div>
-          <div className="flex items-center justify-between gap-3">
-            <span className="text-xs text-muted-foreground">⌘ + Enter to send</span>
+          <div className="flex items-center justify-end gap-3">
             <Button type="submit" disabled={!q.trim() || m.isPending}>
               {m.isPending ? <LoaderCircle className="animate-spin" /> : <Send />}
               Ask {AGENTS[agent].short}

@@ -294,6 +294,8 @@ class SimResult:
     minCash: np.ndarray
     path: np.ndarray  # shape (n, horizon)
     runway: np.ndarray
+    # Monthly gross profit the plan's channels and reps bring in, before their cost (kEGP, shape (n, horizon)).
+    resp: np.ndarray | None = None
 
     def first(self):
         """Scalar view for a point-estimate (n = 1) run."""
@@ -322,9 +324,11 @@ def simulate_plan(plan: Plan, p: ModelParams, d: Draws) -> SimResult:
     gp = np.zeros(n)
     min_cash = cash.copy()
     path = np.zeros((n, p.horizon))
+    resp = np.zeros((n, p.horizon))
     spend_delta = sum(plan.spend[c.id] - c.current for c in p.channels)
     for t in range(1, p.horizon + 1):
         flow = np.zeros(n)
+        got = np.zeros(n)
         live = plan.flight is None or t <= plan.flight
         for c in p.channels:
             x = plan.spend[c.id] if live else c.current
@@ -332,10 +336,12 @@ def simulate_plan(plan: Plan, p: ModelParams, d: Draws) -> SimResult:
             adstock[c.id] = eff + c.lam * adstock[c.id]
             y = d.M[c.id] * hill(adstock[c.id], d.k[c.id], c.alpha)
             flow = flow + y - y_base[c.id] - (x - c.current)
+            got = got + y - y_base[c.id]
         if plan.hires:
             phi = rep_phi(t, p.rep, d.ramp)
             for i in range(plan.hires):
                 flow = flow + d.repGp * p.rep.decay**i * phi - p.rep.cost
+                got = got + d.repGp * p.rep.decay**i * phi
         if t == 1:
             flow = flow - p.rep.hireCost * plan.hires
         gp += flow
@@ -343,8 +349,9 @@ def simulate_plan(plan: Plan, p: ModelParams, d: Draws) -> SimResult:
         cash = cash + p.baseNet + flow
         min_cash = np.minimum(min_cash, cash)
         path[:, t - 1] = cash
+        resp[:, t - 1] = got
     outflow = p.committedOutflow + spend_delta + p.rep.cost * plan.hires
-    return SimResult(disc, gp, cash, min_cash, path, cash / max(1e-9, outflow))
+    return SimResult(disc, gp, cash, min_cash, path, cash / max(1e-9, outflow), resp)
 
 
 def simulate_point(plan: Plan, p: ModelParams, d: Draws | None = None) -> dict:

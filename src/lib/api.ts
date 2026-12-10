@@ -112,6 +112,11 @@ export type SimResult = {
   cash_floor: number;
   floor_breach_month: string | null;
   cash_path: { period: string; p50: number; p10: number; p90: number; band: [number, number] }[];
+  /** Monthly revenue and operating profit on this plan (older backends don't send them). */
+  revenue_path?: { period: string; p50: number; p10: number; p90: number; band: [number, number] }[];
+  profit_path?: { period: string; p50: number; p10: number; p90: number; band: [number, number] }[];
+  /** Today's monthly run-rate (average of the last 3 months), the level both curves start from. */
+  monthly_today?: { revenue: number; profit: number };
   /** When the median cash path crosses the floor and zero; past month 12 it extrapolates month 12's pace. */
   lasts?: { floor: RunwayCross; zero: RunwayCross; monthly_change_m12: number; lookahead: number };
   cash_in?: { amount: number; month: number; label: string } | null;

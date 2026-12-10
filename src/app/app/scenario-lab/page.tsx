@@ -10,7 +10,7 @@ import type { Lever } from "@/lib/types";
 import { cn, fmtMoney, fmtValue } from "@/lib/utils";
 import { AgentAvatar } from "@/components/agent-avatar";
 import { DataFix, GATE_FIX_KIND } from "@/components/data-fix";
-import { CashFanChart, TornadoChart } from "@/components/charts/charts";
+import { CashFanChart, MonthlyFanChart, TornadoChart } from "@/components/charts/charts";
 import { EstimateText, Num } from "@/components/num";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -298,6 +298,41 @@ export default function ScenarioLabPage() {
               {r ? <CashFanChart data={r.cash_path} floor={r.cash_floor} /> : <Skeleton className="h-60" />}
             </CardContent>
           </Card>
+
+          {!r || (r.revenue_path && r.profit_path && r.monthly_today) ? (
+            <div className="grid gap-4 xl:grid-cols-2">
+              <Card>
+                <CardHeader>
+                  <div>
+                    <CardTitle>Revenue per month, next 12 months</CardTitle>
+                    <CardDescription>Starts from your average of the last 3 months (dashed) and moves with the levers. Shaded: the likely range.</CardDescription>
+                  </div>
+                </CardHeader>
+                <CardContent className={cn("transition-opacity", computing && "opacity-60")}>
+                  {r?.revenue_path && r.monthly_today ? (
+                    <MonthlyFanChart data={r.revenue_path} today={r.monthly_today.revenue} name="Median revenue" color="var(--chart-4)" />
+                  ) : (
+                    <Skeleton className="h-56" />
+                  )}
+                </CardContent>
+              </Card>
+              <Card>
+                <CardHeader>
+                  <div>
+                    <CardTitle>Operating profit per month, next 12 months</CardTitle>
+                    <CardDescription>Revenue less direct costs, operating costs and what the levers cost. Below the solid line is a loss.</CardDescription>
+                  </div>
+                </CardHeader>
+                <CardContent className={cn("transition-opacity", computing && "opacity-60")}>
+                  {r?.profit_path && r.monthly_today ? (
+                    <MonthlyFanChart data={r.profit_path} today={r.monthly_today.profit} name="Median operating profit" color="var(--chart-2)" zeroLine />
+                  ) : (
+                    <Skeleton className="h-56" />
+                  )}
+                </CardContent>
+              </Card>
+            </div>
+          ) : null}
 
           <Card>
             <CardHeader>

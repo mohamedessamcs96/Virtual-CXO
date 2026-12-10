@@ -16,6 +16,7 @@ const LINKS = [
   { href: "/#engine", label: "The engine" },
   { href: "/model", label: "The model" },
   { href: "/flow", label: "The flow" },
+  { href: "/flow/concepts", label: "Business concepts" },
   { href: "/#trust", label: "Trust" },
   { href: "/pricing", label: "Pricing" },
 ];

@@ -132,6 +132,28 @@ def simulate_scenario(levers: dict, company: dict) -> dict:
         col = paths[:, t]
         lo, hi = q(col, 0.1), q(col, 0.9)
         cash_path.append({"period": period, "p50": q(col, 0.5), "p10": lo, "p90": hi, "band": [lo, hi]})
+    # Monthly revenue and operating profit on this plan. Today's run-rate (last months' average) plus what the
+    # levers change: the channels' and reps' response, the rule-based add-ons spread evenly, and the levers' cost.
+    start = np.full((N, 1), p.cash0)
+    step_a = np.diff(a.path, axis=1, prepend=start) - p.baseNet  # the plan's own monthly profit change (kEGP)
+    step_b = np.diff(b.path, axis=1, prepend=start) - p.baseNet
+    profit_m = (p.baseNet + step_a - step_b + extra_draw[:, None] / 12) * 1000
+    gm = max(0.05, p.grossMargin)
+    rev_rules = (price_gp + util_gp + disc_gp + loss_gp) / 12 / gm - removed_reps * p.rep.gpPerMonth / gm
+    rev_now = sum((m.get("revenue") or 0) for m in company["months"][-3:]) / max(1, len(company["months"][-3:])) / 1000  # same last-3-month basis as baseNet
+    revenue_m = (rev_now + (a.resp - b.resp) / gm + rev_rules) * 1000
+
+    def monthly(arr):
+        out = []
+        for t in range(p.horizon):
+            col = arr[:, t]
+            lo, hi = q(col, 0.1), q(col, 0.9)
+            out.append({"period": _short(_future(company, t + 1)), "p50": q(col, 0.5), "p10": lo, "p90": hi, "band": [lo, hi]})
+        return out
+
+    profit_path, revenue_path = monthly(profit_m), monthly(revenue_m)
+    today = {"revenue": rev_now * 1000, "profit": p.baseNet * 1000}
+
     floor = p.floor * 1000
     breach_t = next((t for t, c in enumerate(cash_path) if c["p10"] < floor), None)
     breach = long_label(_future(company, breach_t + 1)) if breach_t is not None else None
@@ -187,6 +209,9 @@ def simulate_scenario(levers: dict, company: dict) -> dict:
         "cash_floor": floor,
         "floor_breach_month": breach,
         "cash_path": cash_path,
+        "profit_path": profit_path,
+        "revenue_path": revenue_path,
+        "monthly_today": today,
         "lasts": runway_answer(company, [c["p50"] for c in cash_path], floor),
         "cash_in": {"amount": raise_k * 1000, "month": raise_t, "label": long_label(_future(company, raise_t))} if raise_k > 0 else None,
         "tornado": tornado,

@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import { useRouter } from "next/navigation";
-import { ChevronRight, CircleCheck, History, Layers, Lock, LockOpen, LoaderCircle, RefreshCw, Route, Trash2, TriangleExclamationPoint } from "lucide-react";
+import { ArrowRight, Check, ChevronRight, CircleCheck, History, Layers, ListChecks, Lock, LockOpen, LoaderCircle, PartyPopper, RefreshCw, Route, Trash2, TriangleExclamationPoint } from "lucide-react";
 import { useActions, usePlan, usePlanAction, useUpdateAction } from "@/lib/api";
 import type { PlanInitiative, StandingPlan, TrackedAction } from "@/lib/types";
 import { cn, fmtDate, fmtMoney } from "@/lib/utils";
@@ -36,6 +36,34 @@ const STEP: { id: Exclude<TrackedAction["status"], "cancelled">; label: string }
 ];
 const todayIso = () => new Date().toISOString().slice(0, 10);
 
+/** "3 days overdue", "due today", "due in 5 days": what the owner needs to know about a date. */
+function dueText(due: string) {
+  const days = Math.round((Date.parse(due + "T00:00:00Z") - Date.parse(todayIso() + "T00:00:00Z")) / 86_400_000);
+  if (days < 0) return { text: `${-days} day${days === -1 ? "" : "s"} overdue`, late: true };
+  if (days === 0) return { text: "due today", late: false };
+  if (days === 1) return { text: "due tomorrow", late: false };
+  return { text: `due in ${days} days`, late: false };
+}
+
+/** One click to tick a step off (or back on). */
+function DoneBox({ s }: { s: TrackedAction }) {
+  const update = useUpdateAction();
+  const done = s.status === "done";
+  return (
+    <button
+      type="button"
+      role="checkbox"
+      aria-checked={done}
+      aria-label={done ? `Mark not done: ${s.text}` : `Mark done: ${s.text}`}
+      title={done ? "Mark not done" : "Mark done"}
+      onClick={() => update.mutate({ id: s.id, status: done ? "todo" : "done" })}
+      className={cn("flex size-5 shrink-0 items-center justify-center rounded-md border-2 transition-colors", done ? "border-success bg-success text-white" : "border-muted-foreground/40 hover:border-success hover:bg-success/10")}
+    >
+      {done ? <Check className="size-3.5" strokeWidth={3} aria-hidden /> : null}
+    </button>
+  );
+}
+
 /** Progress for a set of steps: one bar and one sentence, details only when something is late. */
 function progressOf(steps: TrackedAction[]) {
   const live = steps.filter((s) => s.status !== "cancelled");
@@ -55,15 +83,15 @@ export default function PlanPage() {
     <div className="space-y-6">
       <PageHeader
         title="Plan"
-        description="The board's standing plan: one annual goal and the initiatives that reach it, a quarter at a time. Approve a quarter and its monthly actions and weekly steps are generated for you."
+        description="Your goal for the year, the initiatives that get you there, and the steps to do next. Tick steps off as you go; the board keeps the rest up to date."
         actions={
           plan ? (
             <div className="flex flex-wrap gap-2">
-              <Button variant="secondary" onClick={() => act.mutate({ path: "reforecast" })} disabled={act.isPending}>
-                <RefreshCw /> Monthly re-forecast
+              <Button variant="secondary" size="sm" onClick={() => act.mutate({ path: "reforecast" })} disabled={act.isPending} title="Re-estimate every initiative from your latest numbers. Nothing approved changes.">
+                {act.isPending ? <LoaderCircle className="animate-spin" /> : <RefreshCw />} Refresh estimates
               </Button>
-              <Button variant="secondary" onClick={() => act.mutate({ path: "replan" })} disabled={act.isPending}>
-                <Layers /> Re-plan open quarters
+              <Button variant="secondary" size="sm" onClick={() => act.mutate({ path: "replan" })} disabled={act.isPending} title="Pick the best initiatives again for the quarters you haven't approved yet. Approved quarters stay as they are.">
+                <Layers /> Re-plan coming quarters
               </Button>
             </div>
           ) : null
@@ -110,6 +138,9 @@ function PlanView({ plan, busy, run }: { plan: StandingPlan; busy: boolean; run:
   const currentIdx = Math.max(0, plan.quarters.findIndex((q, i) => q.start <= t && (plan.quarters[i + 1]?.start ?? "9999") > t));
   const focus = plan.quarters.slice(currentIdx, currentIdx + 2);
   const later = plan.quarters.filter((q) => !focus.includes(q));
+  const planSteps = steps.filter((s) => plan.initiatives.some((i) => i.id === s.initiative_id));
+  const all = progressOf(planSteps);
+  const waiting = plan.quarters.filter((q) => q.status !== "locked" && plan.initiatives.some((i) => i.quarter === q.q && i.status !== "dropped"));
   return (
     <>
       <Card>
@@ -121,13 +152,25 @@ function PlanView({ plan, busy, run }: { plan: StandingPlan; busy: boolean; run:
             </div>
             <h2 className="font-display text-2xl font-medium leading-snug tracking-tight">{goalHeadline(g)}</h2>
             <p className="text-[13px] text-muted-foreground">Measured as {g.metric.toLowerCase()}. {g.tier_reason}</p>
+            {all.total ? (
+              <div className="space-y-1 pt-2">
+                <div className="flex justify-between text-xs text-muted-foreground">
+                  <span>
+                    Work done: {all.done} of {all.total} steps
+                  </span>
+                  <span className="num">{Math.round((all.done / all.total) * 100)}%</span>
+                </div>
+                <Progress value={(all.done / all.total) * 100} label="Plan progress" tone={all.overdue ? "warning" : "primary"} />
+              </div>
+            ) : null}
           </div>
           <dl className="grid grid-cols-2 gap-3 text-sm">
             <div className="rounded-xl bg-muted/50 p-3">
               <dt className="text-xs text-muted-foreground">Today&apos;s run-rate</dt>
               <dd className="num mt-1 text-lg font-semibold">{fmtMoney(g.baseline)}</dd>
             </div>
-            <div className="rounded-xl bg-primary-soft/60 p-3">
+            <div className="relative rounded-xl bg-primary-soft/60 p-3">
+              <ArrowRight className="absolute -start-3 top-1/2 size-4 -translate-y-1/2 rounded-full bg-card text-primary ring-1 ring-border" aria-hidden />
               <dt className="text-xs text-muted-foreground">With the plan</dt>
               <dd className="num mt-1 text-lg font-semibold">{fmtMoney(g.target)}</dd>
               <dd className="num text-xs text-muted-foreground">at worst {fmtMoney(g.target_low)}</dd>
@@ -135,6 +178,8 @@ function PlanView({ plan, busy, run }: { plan: StandingPlan; busy: boolean; run:
           </dl>
         </CardContent>
       </Card>
+
+      <NextSteps plan={plan} steps={planSteps} waiting={waiting} />
 
       <div className="space-y-4">
         {focus.map((q, i) => (
@@ -176,6 +221,66 @@ function PlanView({ plan, busy, run }: { plan: StandingPlan; busy: boolean; run:
 
       <Changelog plan={plan} />
     </>
+  );
+}
+
+/** The first thing to see: what to do now. Overdue first, then the soonest due; quarters waiting for approval on top. */
+function NextSteps({ plan, steps, waiting }: { plan: StandingPlan; steps: TrackedAction[]; waiting: StandingPlan["quarters"] }) {
+  const [more, setMore] = React.useState(false);
+  const open = steps.filter((s) => s.status !== "done" && s.status !== "cancelled").sort((a, b) => a.due.localeCompare(b.due));
+  const list = more ? open : open.slice(0, 5);
+  const title = (id?: string) => plan.initiatives.find((i) => i.id === id)?.title ?? "";
+  return (
+    <Card>
+      <CardHeader>
+        <div>
+          <CardTitle className="flex items-center gap-2">
+            <ListChecks className="size-4 text-primary" aria-hidden /> Your next steps
+          </CardTitle>
+          <CardDescription>Tick a step when it&apos;s done. Late ones come first.</CardDescription>
+        </div>
+      </CardHeader>
+      <CardContent className="space-y-3">
+        {waiting.map((q) => (
+          <a key={q.q} href={`#quarter-${q.q}`} className="flex items-center gap-3 rounded-lg border border-primary/30 bg-primary-soft/40 px-3 py-2.5 text-[13px] hover:bg-primary-soft">
+            <CircleCheck className="size-4 shrink-0 text-primary" aria-hidden />
+            <span className="flex-1">
+              <span className="font-medium">{q.label} is waiting for your approval.</span> <span className="text-muted-foreground">Approve it and its steps are created for you.</span>
+            </span>
+            <ChevronRight className="size-4 text-muted-foreground" aria-hidden />
+          </a>
+        ))}
+        {open.length === 0 ? (
+          <p className="flex items-center gap-2 py-2 text-[13px] text-muted-foreground">
+            <PartyPopper className="size-4 text-success" aria-hidden /> {steps.length ? "All caught up. Nothing is open right now." : "No steps yet. They appear when you approve a quarter."}
+          </p>
+        ) : (
+          <ul className="divide-y rounded-lg border">
+            {list.map((s) => {
+              const d = dueText(s.due);
+              return (
+                <li key={s.id} className={cn("flex items-center gap-3 px-3 py-2.5 text-[13px]", s.status === "blocked" && "bg-warning-soft/30")}>
+                  <DoneBox s={s} />
+                  <span className="min-w-0 flex-1">
+                    <span className="block font-medium">{s.text}</span>
+                    <span className="block truncate text-xs text-muted-foreground">
+                      {title(s.initiative_id)} · {s.owner}
+                      {s.status === "blocked" ? " · blocked" : s.status === "doing" ? " · in progress" : ""}
+                    </span>
+                  </span>
+                  <span className={cn("shrink-0 text-xs", d.late ? "font-medium text-danger" : "text-muted-foreground")}>{d.text}</span>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+        {open.length > 5 ? (
+          <Button variant="link" size="sm" className="px-0" onClick={() => setMore((x) => !x)}>
+            {more ? "Show fewer" : `Show all ${open.length} open steps`}
+          </Button>
+        ) : null}
+      </CardContent>
+    </Card>
   );
 }
 
@@ -236,7 +341,7 @@ function QuarterSection({ plan, q, steps, busy, run, defaultOpen, current }: { p
   const end = new Date(q.start + "T00:00:00Z");
   end.setUTCMonth(end.getUTCMonth() + 3, 0);
   return (
-    <Card className={cn(locked && "border-primary/40")}>
+    <Card id={`quarter-${q.q}`} className={cn("scroll-mt-24", locked && "border-primary/40")}>
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2 px-5 py-4">
         <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open} className="flex min-w-0 flex-1 items-center gap-2 text-start">
           <ChevronRight className={cn("size-4 shrink-0 text-muted-foreground transition-transform", open && "rotate-90")} aria-hidden />
@@ -490,7 +595,7 @@ function InitiativeRow({ i, steps, run, locked }: { i: PlanInitiative; steps: Tr
 }
 
 function MonthRow({ month, steps }: { month: string; steps: TrackedAction[] }) {
-  const [open, setOpen] = React.useState(false);
+  const [open, setOpen] = React.useState(month === todayIso().slice(0, 7));
   const pr = progressOf(steps);
   const monthly = steps.filter((s) => s.level !== "weekly");
   const weeks = React.useMemo(() => {
@@ -542,6 +647,7 @@ function WeekRow({ week, steps }: { week: number; steps: TrackedAction[] }) {
           const overdue = !cancelled && s.status !== "done" && s.due < todayIso();
           return (
             <li key={s.id} className={cn("flex flex-wrap items-center gap-2 text-xs", cancelled && "opacity-50")}>
+              {cancelled ? null : <DoneBox s={s} />}
               <span className={cn("min-w-0 flex-1", s.status === "done" && "line-through")}>{s.text}</span>
               {cancelled ? (
                 <Badge>Cancelled</Badge>
