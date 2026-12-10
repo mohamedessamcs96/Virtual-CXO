@@ -2240,6 +2240,14 @@ export const AR: Record<string, string> = {
  "Mark not done": "إلغاء الإنجاز",
  " · blocked": " · متوقفة",
  " · in progress": " · قيد التنفيذ",
+ "How to read the numbers:": "كيف تقرأ الأرقام:",
+ "Expected": "المتوقع",
+ "is the extra operating profit": "هو الربح التشغيلي الإضافي",
+ "over # months": "خلال # شهرًا",
+ "compared with changing nothing, after the option's own cost (a minus means you lose money).": "مقارنةً بعدم تغيير أي شيء، بعد خصم تكلفة الخيار نفسه (السالب يعني خسارة).",
+ "is where # in # simulated outcomes land: a bad case to a good case.": "هو المدى الذي تقع فيه # من كل # نتائج في المحاكاة: من حالة سيئة إلى حالة جيدة.",
+ "Chance of a gain": "احتمال الربح",
+ "is how often the option made money in the simulations.": "هو نسبة المرات التي حقق فيها الخيار ربحًا في المحاكاة.",
 };
 
 // Month-based phrases (Scenario Lab runway, Data Health freshness), generated for all twelve months.

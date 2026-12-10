@@ -802,14 +802,29 @@ function CommitForm({ pkg, onClose }: { pkg: DecisionPackage; onClose: () => voi
           >
             <fieldset className="space-y-2">
               <legend className="mb-1 text-[13px] font-medium">Which option are you committing to?</legend>
+              <p className="mb-2 rounded-lg bg-muted/60 px-3 py-2 text-xs leading-relaxed text-muted-foreground">
+                <span className="font-medium text-foreground">How to read the numbers:</span> <span className="font-medium text-foreground">Expected</span> is the extra operating profit {pkg.card?.horizon_label ?? "over 12 months"} compared with changing nothing, after the option&apos;s own cost (a minus means you lose money). <span className="font-medium text-foreground">Likely range</span> is where 8 in 10 simulated outcomes land: a bad case to a good case. <span className="font-medium text-foreground">Chance of a gain</span> is how often the option made money in the simulations.
+              </p>
               {pkg.options.map((o) => (
                 <label key={o.option_id} className={cn("flex items-start gap-3 rounded-xl border p-3", o.feasible ? "cursor-pointer" : "cursor-not-allowed opacity-70", option === o.option_id && o.feasible && "border-primary bg-primary-soft/50")}>
                   <input type="radio" name="option" className="mt-1 accent-[var(--primary)]" checked={option === o.option_id && o.feasible} disabled={!o.feasible} onChange={() => setOption(o.option_id)} />
                   <span className="text-sm">
                     <span className="font-medium">{o.title}</span>
-                    <span className="num block text-xs text-muted-foreground">
-                      {fmtValue(o.profit_impact.p50, "EGP", { sign: true })} ({fmtMoney(o.profit_impact.p10)} to {fmtMoney(o.profit_impact.p90)})
-                      {o.option_id === pkg.recommended_option_id && pkg.tier === "recommended" ? " · recommended" : ""}
+                    <span className="mt-1 flex flex-wrap gap-x-4 gap-y-0.5 text-xs text-muted-foreground">
+                      <span>
+                        Expected{" "}
+                        <span className={cn("num font-semibold", o.profit_impact.p50 < 0 ? "text-danger" : "text-foreground")}>{fmtValue(o.profit_impact.p50, "EGP", { sign: true })}</span>
+                      </span>
+                      <span>
+                        Likely range{" "}
+                        <span className="num text-foreground">
+                          {fmtMoney(o.profit_impact.p10, { sign: true })} to {fmtMoney(o.profit_impact.p90, { sign: true })}
+                        </span>
+                      </span>
+                      <span>
+                        Chance of a gain <span className="num text-foreground">{Math.round(o.p_positive * 100)}%</span>
+                      </span>
+                      {o.option_id === pkg.recommended_option_id && pkg.tier === "recommended" ? <span className="font-medium text-primary">Recommended</span> : null}
                     </span>
                     {!o.feasible ? <span className="mt-1 block text-xs text-danger">Can&apos;t be approved: {o.infeasible_reason ?? "it breaks one of your limits."}</span> : null}
                   </span>
