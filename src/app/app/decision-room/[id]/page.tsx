@@ -6,9 +6,9 @@ import { useParams, useRouter } from "next/navigation";
 import { ArrowLeft, CalendarCheck, CircleCheck, HeartPulse, ListChecks, MessagesSquare, RotateCcw, ShieldCheck, Swords } from "lucide-react";
 import { usePackage, useSession, ApiError, errorText } from "@/lib/api";
 import { useBoardSession } from "@/lib/use-board-session";
-import { AgentColumn, LiveOptions, PhaseStepper, StatusLine, Transcript } from "@/components/board-session";
+import { LiveOptions, PhaseStepper, StatusLine, Transcript } from "@/components/board-session";
 import { DecisionPackageView, PackageAudit, PackageWork } from "@/components/decision-package";
-import { BoardTable } from "@/components/board-table";
+import { BoardMeeting } from "@/components/board-meeting";
 import { DataFix, type FixKind } from "@/components/data-fix";
 import { TierBadge } from "@/components/tier-badge";
 import { Button } from "@/components/ui/button";
@@ -99,15 +99,8 @@ export default function SessionPage() {
               </CardContent>
             </Card>
           ) : null}
-          <Card className="hidden overflow-visible md:block">
-            <CardContent className="px-2 pb-2 pt-4">
-              <BoardTable state={state} />
-            </CardContent>
-          </Card>
+          <BoardMeeting state={state} question={session.data?.question} />
           <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_340px]">
-            <div className="md:hidden">
-              <AgentColumn state={state} />
-            </div>
             <Transcript state={state} />
             <LiveOptions state={state} />
           </div>

@@ -2195,6 +2195,21 @@ export const AR: Record<string, string> = {
  "Business words explained": "كلمات الأعمال مشروحة",
  "New to the business words?": "كلمات الأعمال جديدة عليك؟",
  "Revenue, margin, cash flow, runway, CAC and more, with a worked example each.": "الإيرادات والهامش والتدفق النقدي والمدة المتاحة وCAC وغيرها، مع مثال محلول لكل منها.",
+ "Live now": "مباشر الآن",
+ "Meeting ended": "انتهى الاجتماع",
+ "Board meeting": "اجتماع المجلس",
+ "Agenda # of #": "البند # من #",
+ "Thinking": "يفكّر",
+ "Presenting": "يعرض الآن",
+ "Quant Analyst is presenting": "المحلل الكمي يعرض الآن",
+ "Building the model from the board's options": "يبني النموذج من خيارات المجلس",
+ "Searching every mix and simulating thousands of futures": "يبحث في كل التركيبات ويحاكي آلاف السيناريوهات",
+ "Options ranked by #-month profit": "الخيارات مرتبة حسب ربح # شهرًا",
+ "The board stopped": "توقف المجلس",
+ "Preparing a position": "يُعدّ موقفه",
+ "Frames the question, arbitrates, writes the package": "يصوغ السؤال ويحكم بين الآراء ويكتب حزمة القرار",
+ "Systems cost, automation": "تكلفة الأنظمة والأتمتة",
+ "Product mix, roadmap value": "مزيج المنتجات وقيمة خارطة الطريق",
 };
 
 // Month-based phrases (Scenario Lab runway, Data Health freshness), generated for all twelve months.

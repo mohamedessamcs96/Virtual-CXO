@@ -42,6 +42,8 @@ export type AgentState = {
   saidKind?: "position" | "objection" | "finding" | "verdict";
   /** seq of the latest contribution, used to replay the "beam" animation */
   pulse?: number;
+  /** When that contribution reached this screen (ms), so the meeting view knows how long it is "speaking". */
+  at?: number;
 };
 
 export type LiveOption = {
@@ -64,7 +66,7 @@ export type SessionState = {
   options: LiveOption[];
   recommendedOptionId?: string;
   tier?: Tier;
-  quant: { state: "idle" | "compiling" | "solving" | "solved"; label?: string; best?: LiveOption };
+  quant: { state: "idle" | "compiling" | "solving" | "solved"; label?: string; best?: LiveOption; solvedAt?: number };
   packageId?: string;
   abstain?: { text: string; needs: string[] };
   startedAt: number;
@@ -114,7 +116,7 @@ function reducer(s: SessionState, a: Action): SessionState {
       if (agent && agent in s.agents)
         next.agents = {
           ...s.agents,
-          [agent]: { ...s.agents[agent], state: "spoke", said: String(p.text ?? p.kind ?? ""), saidKind: e.type === "challenger.finding" ? "finding" : e.type === "arbitration.result" ? "verdict" : "position", pulse: e.seq },
+          [agent]: { ...s.agents[agent], state: "spoke", said: String(p.text ?? p.kind ?? ""), saidKind: e.type === "challenger.finding" ? "finding" : e.type === "arbitration.result" ? "verdict" : "position", pulse: e.seq, at: Date.now() },
         };
       next.transcript = [...s.transcript, e];
       if (e.type === "arbitration.result") {
@@ -123,7 +125,7 @@ function reducer(s: SessionState, a: Action): SessionState {
       }
       break;
     case "agent.objection":
-      if (agent) next.agents = { ...s.agents, [agent]: { ...s.agents[agent], state: "objected", said: String(p.text ?? ""), saidKind: "objection", pulse: e.seq } };
+      if (agent) next.agents = { ...s.agents, [agent]: { ...s.agents[agent], state: "objected", said: String(p.text ?? ""), saidKind: "objection", pulse: e.seq, at: Date.now() } };
       next.transcript = [...s.transcript, e];
       break;
     case "program.compiled":
@@ -141,7 +143,7 @@ function reducer(s: SessionState, a: Action): SessionState {
       if (agent) next.agents = { ...s.agents, [agent]: { ...s.agents[agent], state: "spoke" } };
       next.options = p.options as LiveOption[];
       const best = next.options.find((o) => o.feasible !== false) ?? next.options[0];
-      next.quant = { state: "solved", label: `Optimal · gap ${p.gap_pct}%`, best };
+      next.quant = { state: "solved", label: `Optimal · gap ${p.gap_pct}%`, best, solvedAt: Date.now() };
       next.transcript = [...s.transcript, e];
       break;
     }
